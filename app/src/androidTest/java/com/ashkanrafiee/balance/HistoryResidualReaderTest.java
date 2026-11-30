@@ -114,6 +114,26 @@ public class HistoryResidualReaderTest {
             HistoryResidualReader.read(context, MELLAT, null, 2, 20));
     }
 
+    @Test public void zaminUnassignedMovementsDoNotCreateUnaccountedGaps() throws Exception {
+        String account = "200-809-0123456-1";
+        long d = epoch(2026, 9, 10);
+        List<Transaction> stored = Arrays.asList(
+            new Transaction("Zamin", account, d, -100L, 1000L, "named-open", null),
+            new Transaction("Zamin", null, d + DAY, -100L, 900L, "unassigned-open", null),
+            new Transaction("Zamin", account, d + 2 * DAY, -100L, 800L, "named-close", null),
+            new Transaction("Zamin", null, d + 3 * DAY, -100L, 700L, "unassigned-close", null),
+            new Transaction("Zamin", account, d + 4 * DAY, -100L, 600L, "later-open", null),
+            new Transaction("Zamin", account, d + 5 * DAY, -100L, 480L, "later-close", null));
+        assertTrue(BalanceData.writeTransactions(context, stored));
+
+        List<Residual> expected = Residual.between(stored);
+        assertEquals(1, expected.size());
+        assertEquals(d + 4 * DAY, expected.get(0).fromDate);
+        assertEquals(d + 5 * DAY, expected.get(0).toDate);
+        assertResidualsEqual(expected, HistoryResidualReader.read(context, null, null, 1, 20));
+        assertResidualsEqual(expected, HistoryResidualReader.read(context, "Zamin", account, 2, 20));
+    }
+
     @Test public void consumerFailure_isPropagatedAndAllTemporaryFilesAreRemoved() throws Exception {
         long d = epoch(2026, 9, 10);
         assertTrue(TransactionStore.replace(context, Arrays.asList(

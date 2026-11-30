@@ -566,8 +566,10 @@ final class HistoryReader {
                         if (cancel != null) cancel.throwIfCanceled();
                         // Scope narrowing precedes all other filters. Residual detection needs the
                         // whole bank/account scope, so staging happens before narrowing predicates.
-                        if (!inScope(transaction, request)) return;
-                        if (!CashStore.isCash(transaction)) {
+                        boolean inScope = inScope(transaction, request);
+                        boolean residualContext = BalanceData.isUnassignedZamin(transaction)
+                            && (request.banks.isEmpty() || request.banks.contains("Zamin"));
+                        if ((inScope || residualContext) && !CashStore.isCash(transaction)) {
                             if (residualStaging != null) residualStaging.add(transaction);
                             if (memoryScope != null) {
                                 if (memoryScope.size() >= MEMORY_RESIDUAL_LIMIT)
@@ -575,7 +577,7 @@ final class HistoryReader {
                                 memoryScope.add(transaction);
                             }
                         }
-                        if (!matchesMovementFilter(transaction, request)) return;
+                        if (!inScope || !matchesMovementFilter(transaction, request)) return;
                         matchingBatch.add(transaction);
                         if (matchingBatch.size() == batchSize) {
                             matcher.addMatchingTransactions(matchingBatch, accumulator);
@@ -634,9 +636,10 @@ final class HistoryReader {
         List<Transaction> scope = new ArrayList<>();
         List<Transaction> bankScope = new ArrayList<>();
         forEachInScope(context, request, request.pageSize, transaction -> {
-            if (!inScope(transaction, request)) return;
-            scope.add(transaction);
-            if (!CashStore.isCash(transaction)) bankScope.add(transaction);
+            boolean inScope = inScope(transaction, request);
+            if (inScope) scope.add(transaction);
+            if (!CashStore.isCash(transaction) && (inScope || (BalanceData.isUnassignedZamin(transaction)
+                    && (request.banks.isEmpty() || request.banks.contains("Zamin"))))) bankScope.add(transaction);
         });
 
         // Residual detection uses the full bank scope before direction/date/tag/search narrowing.

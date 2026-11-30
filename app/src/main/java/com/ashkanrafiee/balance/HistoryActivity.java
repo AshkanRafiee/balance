@@ -1168,7 +1168,9 @@ public final class HistoryActivity extends Activity {
                                 HistoryResidualReader.Staging.open(app)) {
                             if (!(banks.size() == 1 && banks.contains(CashStore.KEY))) {
                                 TransactionStore.forEach(app, CsvExport.STREAM_PAGE_SIZE, transaction -> {
-                                    if (inExportScope(transaction, banks, accounts)) {
+                                    if (inExportScope(transaction, banks, accounts)
+                                            || (BalanceData.isUnassignedZamin(transaction)
+                                                && (banks.isEmpty() || banks.contains("Zamin")))) {
                                         staging.add(transaction);
                                     }
                                     if (exportMovementMatches(app, transaction, banks, accounts,

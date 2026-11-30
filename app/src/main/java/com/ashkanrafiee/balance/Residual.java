@@ -94,8 +94,13 @@ final class Residual {
         List<Residual> out = new ArrayList<>();
         if (txs == null || txs.isEmpty()) return out;
         Map<String, List<Transaction>> bySlot = new LinkedHashMap<>();
+        java.util.TreeSet<Long> unassignedZaminDates = new java.util.TreeSet<>();
         for (Transaction t : txs) {
             if (t == null) continue;
+            if (BalanceData.isUnassignedZamin(t)) {
+                unassignedZaminDates.add(t.date);
+                continue;
+            }
             bySlot.computeIfAbsent(BalanceData.storageKey(t.bank, t.account), k -> new ArrayList<>())
                 .add(t);
         }
@@ -103,7 +108,7 @@ final class Residual {
         for (List<Transaction> slot : bySlot.values()) {
             List<Transaction> sorted = new ArrayList<>(slot);
             sorted.sort((a, b) -> Long.compare(a.date, b.date));
-            walk(sorted, found);
+            walk(sorted, found, unassignedZaminDates);
         }
         found.sort((a, b) -> {
             int byDate = Long.compare(a.toDate, b.toDate);
@@ -120,7 +125,8 @@ final class Residual {
      *  spectacularly wrong one, and reporting it as fact is the one outcome worse than staying
      *  silent. Real rial totals sit many orders of magnitude below the bound, so the guard costs
      *  nothing in practice. */
-    private static void walk(List<Transaction> sorted, List<Residual> out) {
+    private static void walk(List<Transaction> sorted, List<Residual> out,
+            java.util.NavigableSet<Long> unassignedZaminDates) {
         Transaction open = null;    // the last movement that stated a balance
         long inside = 0;            // sum of movements received after it, up to the current one
         int count = 0;
@@ -216,7 +222,9 @@ final class Residual {
                 } catch (ArithmeticException overflow) {
                     gap = 0;
                 }
-                if (gap != 0) {
+                // An unassigned Zamin movement inside this bracket could already explain the gap.
+                Long uncertain = "Zamin".equals(closer.bank) ? unassignedZaminDates.ceiling(open.date) : null;
+                if (gap != 0 && (uncertain == null || uncertain > closer.date)) {
                     out.add(new Residual(closer.bank, closer.account, open.date, closer.date, gap, count));
                 }
             }

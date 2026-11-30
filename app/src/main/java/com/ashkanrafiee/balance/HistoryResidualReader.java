@@ -242,7 +242,8 @@ final class HistoryResidualReader {
                 if (nextOrdinal[0] < 0) throw new IllegalStateException("transaction ordinal exhausted");
                 long ordinal = nextOrdinal[0];
                 nextOrdinal[0] = ordinal == Long.MAX_VALUE ? -1 : ordinal + 1;
-                if (!inScope(transaction, bank, account)) return;
+                if (!inScope(transaction, bank, account) && !(BalanceData.isUnassignedZamin(transaction)
+                        && (bank == null || "Zamin".equals(bank)))) return;
                 String slot = stage.slot(transaction);
                 stage.insertTransaction(slot, transaction.date, ordinal, transaction);
             });
@@ -260,6 +261,7 @@ final class HistoryResidualReader {
         stage.db.beginTransactionNonExclusive();
         try {
             Group group = null;
+            String unassignedZaminSlot = stage.slot("Zamin", null);
             long[] nextResidualOrdinal = {0};
             try (CursorPage page = new CursorPage(stage.db, TRANSACTIONS, pageSize)) {
                 while (page.next()) {
@@ -269,23 +271,26 @@ final class HistoryResidualReader {
                         long date = page.cursor.getLong(1);
                         long ordinal = page.cursor.getLong(2);
                         String payload = page.cursor.getString(3);
+                        page.remember(slot, date, ordinal);
+                        // Keep these dates available as barriers, without opening an account bracket.
+                        if (slot.equals(unassignedZaminSlot)) continue;
                         if (group == null || !group.same(slot, date)) {
-                            if (group != null) finishGroup(stage, group, nextResidualOrdinal);
+                            if (group != null) finishGroup(stage, group, nextResidualOrdinal, unassignedZaminSlot);
                             group = new Group(stage, slot, date);
                         }
                         group.add(ordinal, payload);
-                        page.remember(slot, date, ordinal);
                     }
                 }
             }
-            if (group != null) finishGroup(stage, group, nextResidualOrdinal);
+            if (group != null) finishGroup(stage, group, nextResidualOrdinal, unassignedZaminSlot);
             stage.db.setTransactionSuccessful();
         } finally {
             stage.db.endTransaction();
         }
     }
 
-    private static void finishGroup(Stage stage, Group group, long[] nextResidualOrdinal)
+    private static void finishGroup(Stage stage, Group group, long[] nextResidualOrdinal,
+            String unassignedZaminSlot)
             throws Exception {
         if (group.state == null) {
             if (group.balances == 1) {
@@ -316,7 +321,8 @@ final class HistoryResidualReader {
             } catch (ArithmeticException overflow) {
                 gap = 0;
             }
-            if (gap != 0) {
+            if (gap != 0 && (!"Zamin".equals(group.closer.bank)
+                    || !stage.hasTransactionBetween(unassignedZaminSlot, group.state.open.date, group.closer.date))) {
                 if (nextResidualOrdinal[0] < 0)
                     throw new IllegalStateException("residual ordinal exhausted");
                 long ordinal = nextResidualOrdinal[0];
@@ -698,8 +704,11 @@ final class HistoryResidualReader {
         String slot(Transaction transaction) throws Exception {
             if (transaction == null || transaction.bank == null || transaction.bank.isEmpty())
                 throw new IllegalArgumentException("transaction must have a bank");
-            byte[] input = BalanceData.storageKey(transaction.bank, transaction.account)
-                .getBytes(StandardCharsets.UTF_8);
+            return slot(transaction.bank, transaction.account);
+        }
+
+        String slot(String bank, String account) {
+            byte[] input = BalanceData.storageKey(bank, account).getBytes(StandardCharsets.UTF_8);
             byte[] digest = null;
             try {
                 digest = slotMac.doFinal(input);
@@ -707,6 +716,14 @@ final class HistoryResidualReader {
             } finally {
                 Arrays.fill(input, (byte) 0);
                 if (digest != null) Arrays.fill(digest, (byte) 0);
+            }
+        }
+
+        boolean hasTransactionBetween(String slot, long from, long to) {
+            try (Cursor cursor = db.rawQuery("SELECT 1 FROM " + TRANSACTIONS
+                    + " WHERE slot=? AND date BETWEEN ? AND ? LIMIT 1",
+                    new String[]{slot, Long.toString(from), Long.toString(to)})) {
+                return cursor.moveToFirst();
             }
         }
 
