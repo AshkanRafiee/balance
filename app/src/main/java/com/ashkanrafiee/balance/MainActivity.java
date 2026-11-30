@@ -3118,6 +3118,7 @@ public class MainActivity extends Activity {
         private void applySaved(LinkedHashMap<String, Bank> saved, Context app, String statusText) {
             banks.clear();
             banks.putAll(saved);
+            BalanceData.limitZaminBalancesForDisplay(banks);
             excluded.clear();
             excluded.addAll(BalanceData.getExcluded(app));
             recalcTotal();
@@ -3357,6 +3358,7 @@ public class MainActivity extends Activity {
                     LinkedHashMap<String, Bank> saved = BalanceData.read(app);
                     if (hydrateInitial) {
                         final LinkedHashMap<String, Bank> initial = new LinkedHashMap<>(saved);
+                        BalanceData.limitZaminBalancesForDisplay(initial);
                         post(() -> {
                             if (isFinishing() || isDestroyed()) return;
                             if (!initial.isEmpty()) {

@@ -1357,6 +1357,27 @@ final class BalanceData {
         setExcluded(context, excluded);
     }
 
+    /** An unassigned Zamin balance may overlap a named account. With one named account, show
+     *  the fresher snapshot with its actual identity. With several, only the named balances can
+     *  safely be added. Apply this to display copies so neither evidence nor snapshots are lost. */
+    static void limitZaminBalancesForDisplay(Map<String, Bank> balances) {
+        Bank unassigned = balances.get("Zamin");
+        if (unassigned == null) return;
+        Map.Entry<String, Bank> onlyAccount = null;
+        for (Map.Entry<String, Bank> entry : balances.entrySet()) {
+            if (!entry.getKey().startsWith("Zamin|")) continue;
+            if (onlyAccount != null) {
+                balances.remove("Zamin");
+                return;
+            }
+            onlyAccount = entry;
+        }
+        if (onlyAccount != null) {
+            balances.remove(unassigned.date > onlyAccount.getValue().date
+                ? onlyAccount.getKey() : "Zamin");
+        }
+    }
+
     /** Orders the supplied banks for display: included banks first (sorted by the given mode),
      *  followed by excluded accounts (also sorted among themselves). The input map's own order is
      *  never modified. */
@@ -1598,8 +1619,9 @@ final class BalanceData {
         // watermark, so a plain incremental read would skip every one of them. Treat that as a full
         // rescan, which re-reads the whole inbox and re-pins the watermark under the current clock.
         long now = System.currentTimeMillis();
+        boolean rulesChanged = prefs.getInt(KEY_RULES_VERSION, -1) != rulesVersion;
         boolean full = resetWasPending || watermark == 0 || watermark > now
-            || prefs.getInt(KEY_RULES_VERSION, -1) != rulesVersion
+            || rulesChanged
             || retrySourceEvidence(context, KEY_SOURCE_PENDING_BALANCE,
                 KEY_SOURCE_FAILURE_BALANCE, KEY_SOURCE_RETRY_BALANCE);
         if (full) {
@@ -1663,7 +1685,7 @@ final class BalanceData {
                     evidence.balanceAccount = BankRules.extractAccount(bank, body);
                     evidence.balanceDate = eventDate;
                     evidence.balance = value;
-                    String key = storageKey(bank, BankRules.extractAccount(bank, body));
+                    String key = storageKey(bank, evidence.balanceAccount);
                     rowsByKey.computeIfAbsent(key, k -> new ArrayList<>())
                         .add(new Object[]{sender, body, eventDate});
                 }
@@ -1676,7 +1698,11 @@ final class BalanceData {
         // Wepod only recently gained account keys. Its newest SMS may already be gone from the
         // inbox, so upgrade a source-proven retained snapshot before the legacy-slot cleanup can
         // replace it with an older message (possibly belonging to a different account).
-        if (full) matched += migrateRetainedWepodBalance(context, current, sourceRows, now);
+        if (full)
+            matched += Math.max(0, migrateRetainedAccountBalance(context, current, sourceRows, now, "Wepod"));
+        int zaminMigration = rulesChanged
+            ? migrateRetainedAccountBalance(context, current, sourceRows, now, "Zamin") : 0;
+        matched += Math.max(0, zaminMigration);
         // A full re-scan that re-keys a bank's messages per account supersedes the legacy plain
         // bank slot (which pre-dates account extraction): drop it so the old merged balance is not
         // kept next to — and summed with — the new per-account slots. Banks with no account-bearing
@@ -1688,6 +1714,9 @@ final class BalanceData {
                 int bar = k.indexOf('|');
                 if (bar > 0) splitBanks.add(k.substring(0, bar));
             }
+            // Zamin still sends accountless movements. Keep their snapshots unless source proof
+            // replaces them; the dashboard and widget avoid adding them to named accounts.
+            splitBanks.remove("Zamin");
             if (!splitBanks.isEmpty()) current.keySet().removeIf(splitBanks::contains);
         }
 
@@ -1773,7 +1802,7 @@ final class BalanceData {
             windows.put(key, pruneWindow(merged));
         }
         boolean sourceOk = captureSources(context, sourceRows, BankRules.VERSION,
-            KEY_SOURCE_PENDING_BALANCE, KEY_SOURCE_FAILURE_BALANCE);
+            KEY_SOURCE_PENDING_BALANCE, KEY_SOURCE_FAILURE_BALANCE) && zaminMigration >= 0;
         boolean holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_BALANCE, sourceOk);
         if (progress != null) progress.stage(R.string.scan_stage_saving);
         if (!write(context, current) || (updateWindow && !saveRecentMovements(context, windows)))
@@ -1824,18 +1853,18 @@ final class BalanceData {
         return contentHash(sender, body) + "|" + arrival;
     }
 
-    /** Only exact, unique source proof may assign a retained bank-wide Wepod balance to an account.
+    /** Only exact, unique source proof may assign a retained bank-wide balance to an account.
      *  Missing or competing evidence deliberately leaves the existing legacy-slot fallback alone. */
-    private static int migrateRetainedWepodBalance(Context context, Map<String, Bank> current,
-            List<SourceEvidence> sources, long now) {
-        Bank saved = current.get("Wepod");
-        if (saved == null || !"Wepod".equals(saved.name) || saved.account != null) return 0;
+    private static int migrateRetainedAccountBalance(Context context, Map<String, Bank> current,
+            List<SourceEvidence> sources, long now, String bank) {
+        Bank saved = current.get(bank);
+        if (saved == null || !bank.equals(saved.name) || saved.account != null) return 0;
         SourceStore.Source[] candidate = {null};
         int[] matches = {0};
         try {
             SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
                 for (SourceStore.BalanceObservation old : balances) {
-                    if ("Wepod".equals(old.bank) && old.account == null
+                    if (bank.equals(old.bank) && old.account == null
                             && old.date == saved.date && old.balance == saved.amount) {
                         // Count physical sources, not parser revisions of the same source. Even a
                         // competing source that cannot be parsed today makes the assignment unsafe.
@@ -1846,32 +1875,42 @@ final class BalanceData {
                 }
             });
         } catch (Exception e) {
-            Log.w(TAG, "retained Wepod source lookup failed", e);
-            return 0;
+            Log.w(TAG, "retained account source lookup failed", e);
+            return -1;
         }
         if (matches[0] != 1) return 0;
         SourceStore.Source source = candidate[0];
-        if (!"Wepod".equals(source.bank) || !"Wepod".equals(BankRules.resolve(source.sender))
+        if (!bank.equals(source.bank) || !bank.equals(BankRules.resolve(source.sender))
                 || source.arrivalTime <= 0 || source.arrivalTime > now) return 0;
-        String account = BankRules.extractAccount("Wepod", source.rawBody);
-        long balance = extract("Wepod", source.rawBody);
+        String account = BankRules.extractAccount(bank, source.rawBody);
+        long balance = extract(bank, source.rawBody);
         if (account == null || account.isEmpty() || balance < 0 || balance != saved.amount) return 0;
         // In particular, a year-less date must use the original physical arrival, not today's year.
-        long date = MessageDate.eventTime(source.rawBody, source.arrivalTime, BankRules.calendar("Wepod"));
-        String key = storageKey("Wepod", account);
+        long date = MessageDate.eventTime(source.rawBody, source.arrivalTime, BankRules.calendar(bank));
+        String key = storageKey(bank, account);
+        if ("Zamin".equals(bank)) {
+            // A deleted SMS cannot be replayed from the inbox after its plain slot is gone.
+            // Make the new observation durable before replacing that slot.
+            try {
+                SourceStore.observeBalance(context, source, BankRules.VERSION, bank, account, date, balance);
+            } catch (Exception e) {
+                Log.w(TAG, "retained account observation failed", e);
+                return -1;
+            }
+        } else {
+            // Wepod uses the ordinary scan capture batch.
+            SourceEvidence evidence = new SourceEvidence(source.sender, source.rawBody, source.arrivalTime);
+            evidence.balanceBank = bank;
+            evidence.balanceAccount = account;
+            evidence.balanceDate = date;
+            evidence.balance = balance;
+            sources.add(evidence);
+        }
         Bank target = current.get(key);
         if (target == null || date > target.date)
-            current.put(key, new Bank("Wepod", balance, date, source.sender, account));
-        current.remove("Wepod");
+            current.put(key, new Bank(bank, balance, date, source.sender, account));
+        current.remove(bank);
 
-        // Append the new interpretation through the ordinary capture batch; never replace the raw
-        // source or its old plain-account observation, including when the SMS has been deleted.
-        SourceEvidence evidence = new SourceEvidence(source.sender, source.rawBody, source.arrivalTime);
-        evidence.balanceBank = "Wepod";
-        evidence.balanceAccount = account;
-        evidence.balanceDate = date;
-        evidence.balance = balance;
-        sources.add(evidence);
         return 1;
     }
 
@@ -2466,7 +2505,12 @@ final class BalanceData {
                         // remaining stores rather than skipping them with the duplicate row.
                         String legacyKey = legacyEntryKey(t);
                         Transaction duplicate = findMovement(seenMovements, t);
-                        if (duplicate == null) duplicate = seenLegacy.get(legacyKey);
+                        if (duplicate == null) {
+                            Transaction legacy = seenLegacy.get(legacyKey);
+                            if (legacy != null && (!isUnassignedZamin(t)
+                                    || matchesStatedMovement(legacy, t)))
+                                duplicate = legacy;
+                        }
                         boolean keep = duplicate == null;
                         if (duplicate != null) t = duplicate;
                         // Remember the account-free fingerprint of every fresh account-bearing parse.
@@ -2635,10 +2679,13 @@ final class BalanceData {
                         for (Transaction f : fresh) {
                             if (f.account == null) continue;
                             String free = freeByFresh.get(f);
-                            if (free != null)
-                                byContent.putIfAbsent(f.bank + "|" + f.date + "|" + free, f);
                             if (f.content != null)
                                 byDigest.putIfAbsent(f.bank + "|" + f.date + "|" + f.content, f);
+                            // For Zamin, even the same time, amount and balance can belong to
+                            // a different account. Require source evidence or the body digest.
+                            if ("Zamin".equals(f.bank)) continue;
+                            if (free != null)
+                                byContent.putIfAbsent(f.bank + "|" + f.date + "|" + free, f);
                             byAmount.putIfAbsent(f.bank + "|" + f.date + "|" + f.amount, f);
                         }
                         for (Transaction s : stored) {
@@ -2681,8 +2728,31 @@ final class BalanceData {
                         String key = transactionCompositeKey(t) + "|" + t.date;
                         Integer left = budget.get(key);
                         if (left != null && left > 0) {
-                            budget.put(key, left - 1);
                             java.util.ArrayDeque<Transaction> pool = budgetPool.get(key);
+                            // The unassigned Zamin slot can contain unrelated accounts. A
+                            // coincident time and amount cannot replace a differing snapshot.
+                            if (isUnassignedZamin(t)) {
+                                Transaction match = null;
+                                if (pool != null) {
+                                    for (Transaction candidate : pool) {
+                                        if (!matchesStatedMovement(t, candidate)) continue;
+                                        if (match != null) {
+                                            match = null;
+                                            break;
+                                        }
+                                        match = candidate;
+                                    }
+                                }
+                                if (match == null) {
+                                    rebuilt.add(t);
+                                } else {
+                                    budget.put(key, left - 1);
+                                    pool.remove(match);
+                                    metadataReplacements.put(t, match);
+                                }
+                                continue;
+                            }
+                            budget.put(key, left - 1);
                             if (pool != null && !pool.isEmpty()) {
                                 Transaction claim = null;
                                 int amountMatches = 0;
@@ -3548,6 +3618,14 @@ final class BalanceData {
         return t.account == null ? base : base + "|" + t.account;
     }
 
+    static boolean isUnassignedZamin(Transaction t) {
+        return t.account == null && "Zamin".equals(t.bank);
+    }
+
+    private static boolean matchesStatedMovement(Transaction a, Transaction b) {
+        return a.amount == b.amount && a.balance != null && a.balance.equals(b.balance);
+    }
+
     /** Applies any product scope before accepting a known sender's stated balance. */
     static long extract(String bank, String raw) {
         return BankRules.acceptsBalance(bank, raw) ? extract(raw) : -1;
@@ -3749,8 +3827,10 @@ final class BalanceData {
         if (body == null) return null;
         long stated = extract(bank, body);
         if (stated < 0) return null;
+        String account = BankRules.extractAccount(bank, body);
         Long txn = extractTransaction(body);
         if (txn == null) {
+            if ("Zamin".equals(bank) && account == null) return null;
             String n = normalizeLetters(digits(body.replace("\u066C", ",").replace("\u060C", ",")));
             if (!containsAny(n, SmsPatterns.DEPOSIT_KEYWORDS)
                     && !containsAny(n, SmsPatterns.WITHDRAWAL_KEYWORDS)) return null;
@@ -3759,7 +3839,6 @@ final class BalanceData {
             if (delta == 0) return null;
             txn = delta;
         }
-        String account = BankRules.extractAccount(bank, body);
         // The balance the message reported travels with the movement, so the history can prove a
         // missing message later without ever touching the inbox again (see Residual).
         return new Transaction(bank, account, date, txn,

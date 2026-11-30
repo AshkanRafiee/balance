@@ -529,12 +529,29 @@ public class BankRulesTest {
         assertNull(BankRules.extractAccount("Mellat", ""));
     }
 
+    @Test public void extractAccount_zaminReadsTheLeadingAccountBeforeTheSignedAmount() {
+        String account = "200-809-0123456-1";
+        assertEquals(account, BankRules.extractAccount("Zamin",
+            "\u202A" + account + "\u202C\n-180,950\nمانده 432,491\n1405/8/29-2:47"));
+        assertEquals(account, BankRules.extractAccount("Zamin",
+            "\t\u2066۲۰۰-۸۰۹-٠١٢٣٤٥٦-۱\u2069 \r\n +200,000\r\nمانده 632,491"));
+    }
+
+    @Test public void extractAccount_zaminRejectsMissingAndUnrelatedNumbers() {
+        String movement = "-180,950\nمانده 367,511\n1405/9/6-21:22";
+        assertNull(BankRules.extractAccount("Zamin", movement));
+        assertNull(BankRules.extractAccount("Zamin", "200-809-0123456-12\n" + movement));
+        assertNull(BankRules.extractAccount("Zamin", "ref 200-809-0123456-1\n" + movement));
+        assertNull(BankRules.extractAccount("Zamin", movement + "\n200-809-0123456-1"));
+        assertNull(BankRules.extractAccount("Zamin", "200-809-0123456-1\nمانده 367,511"));
+    }
+
     @Test public void accountTable_rowsReferenceKnownBanks_uniqueAndShapely() {
         java.util.Set<String> known = BankRules.supportedNames();
         java.util.Set<String> shapes = new java.util.HashSet<>(java.util.Arrays.asList(
             "label-glued", "label-colon", "label-colon-line", "bare-mablagh", "bare-bidi",
             "dotted", "dotted-line", "dotted-labeled", "dash-labeled", "withdrawal-line",
-            "slash-line", "credit-line"));
+            "slash-line", "credit-line", "dash-before-amount"));
         java.util.Set<String> banksSeen = new java.util.HashSet<>();
         for (String[] row : BankRules.accountRulesTestOnly()) {
             assertEquals(4, row.length);
@@ -549,7 +566,7 @@ public class BankRulesTest {
             String shape = row[1];
             if (shape.equals("dotted") || shape.equals("dotted-line")
                     || shape.equals("dotted-labeled") || shape.equals("dash-labeled")
-                    || shape.equals("slash-line")) {
+                    || shape.equals("slash-line") || shape.equals("dash-before-amount")) {
                 assertEquals("", row[2]);
                 assertEquals("", row[3]);
                 continue;

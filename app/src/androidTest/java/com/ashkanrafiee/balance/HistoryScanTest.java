@@ -868,6 +868,71 @@ public class HistoryScanTest {
         }
     }
 
+    @Test public void zaminRuleUpgradeRekeysOldMovementWithoutClaimingUnassignedHistory() throws Exception {
+        long arrival = at(2026, 11, 20, 2, 48);
+        String account = "200-809-0123456-1";
+        String otherAccount = "200-809-0123457-1";
+        String movement = "-180,950\nمانده 432,491\n1405/8/29-2:47";
+        String body = "\u202A" + account + "\u202C\n" + movement;
+        seed("IZBANK", body, arrival);
+        seed("IZBANK", otherAccount + "\n" + movement, arrival);
+        seed("IZBANK", movement.replace("432,491", "367,511"), arrival);
+
+        long event = at(2026, 11, 20, 2, 47);
+        Transaction legacy = new Transaction("Zamin", null, event, -180_950L, 432_491L,
+            BalanceData.messageSig("IZBANK", body), BalanceData.contentHash("IZBANK", body));
+        // Time, amount and balance match both named accounts, but this is an unassigned SMS
+        // with its own body digest and must retain its own History row.
+        Transaction deleted = new Transaction("Zamin", null, event, -180_950L, 432_491L,
+            BalanceData.messageSig("IZBANK", movement), BalanceData.contentHash("IZBANK", movement));
+        assertTrue(BalanceData.writeTransactions(ctx, java.util.Arrays.asList(legacy, deleted)));
+        BalanceData.setNote(ctx, legacy, "keep Zamin note");
+        BalanceData.setTags(ctx, legacy, Collections.singletonList("keep"));
+        assertTrue(ctx.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE).edit()
+            .putInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1)
+            .putLong(BalanceData.KEY_HISTORY_THROUGH, arrival + 1000).commit());
+
+        assertTrue(BalanceData.scanHistory(ctx) >= 0);
+        java.util.LinkedHashMap<String, Bank> balances = new java.util.LinkedHashMap<>();
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass != 0) assertTrue(BalanceData.reReadBankMessages(ctx, balances, null).succeeded());
+            List<Transaction> rows = BalanceData.readTransactions(ctx);
+            assertEquals(4, rows.size());
+            java.util.Set<String> accounts = new java.util.HashSet<>();
+            int unassigned = 0;
+            for (Transaction row : rows) {
+                assertEquals(event, row.date);
+                assertEquals(-180_950L, row.amount);
+                if (row.account == null) unassigned++;
+                else assertTrue(accounts.add(row.account));
+                if (account.equals(row.account)) {
+                    assertEquals("keep Zamin note", BalanceData.getNote(ctx, row));
+                    assertEquals(Collections.singletonList("keep"), BalanceData.getTags(ctx, row));
+                } else {
+                    assertNull(BalanceData.getNote(ctx, row));
+                }
+            }
+            assertEquals(2, unassigned);
+            assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(account, otherAccount)), accounts);
+        }
+    }
+
+    @Test public void zaminIncrementalScanDoesNotDropNewBalanceAtLegacyMovementTime() throws Exception {
+        seed("IZBANK", "-100\nمانده 500", T);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+
+        long later = T + 1000;
+        Transaction deleted = new Transaction("Zamin", null, later, -100L, 300L, null, null);
+        List<Transaction> stored = new java.util.ArrayList<>(BalanceData.readTransactions(ctx));
+        stored.add(deleted);
+        assertTrue(BalanceData.writeTransactions(ctx, stored));
+        seed("IZBANK", "-100\nمانده 400", later);
+
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        assertEquals(3, BalanceData.readTransactions(ctx).size());
+        assertEquals(0, BalanceData.scanHistory(ctx));
+    }
+
     @Test public void dottedAccountPadding_keepsMovementsInOneAccount() throws Exception {
         String[] senders = {"+985000114", "b.pasargad"};
         String[] banks = {"Wepod", "Pasargad"};

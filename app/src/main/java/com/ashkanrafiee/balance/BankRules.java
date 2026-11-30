@@ -583,6 +583,7 @@ final class BankRules {
         {"Gardeshgari", "dotted-labeled", "", ""},
         {"Eghtesad Novin", "dash-labeled", "", ""},
         {"Shahr",  "withdrawal-line", "6",  "24"},
+        {"Zamin",  "dash-before-amount", "", ""},
     };
 
     /** Builds the matcher for one {@link #ACCOUNT_RULES} row. Each shape carries the guards — the
@@ -620,6 +621,9 @@ final class BankRules {
                 // dates, times and grouped figures out. The body is letter-folded before it is
                 // matched, so either spelling of the label still reads.
                 return Pattern.compile("(?m)^[ \\t]*(?:\u0628\u0631\u062f\u0627\u0634\u062A|\u0648\u0627\u0631\u06CC\u0632)[ \\t]*:[ \\t]*([0-9]{3}-[0-9]{3}-[0-9]{7}-[0-9])(?![0-9-])");
+            case "dash-before-amount":   // Zamin: the first line is the account, then a signed amount.
+                return Pattern.compile("\\A[ \\t]*([0-9]{3}-[0-9]{3}-[0-9]{7}-[0-9])[ \\t]*\\r?\\n"
+                    + "[ \\t]*[+-][ \\t]*[0-9][0-9,]*[ \\t]*(?=\\r?\\n|\\z)");
             case "slash-line":    // Middle East: branch/account identifier, e.g. 020/002863516
                 return Pattern.compile("(?m)^([0-9]{3}/[0-9]{9})[ \\t]*\\r?$");
             case "withdrawal-line":   // Shahr: the debited account behind "برداشت از:".

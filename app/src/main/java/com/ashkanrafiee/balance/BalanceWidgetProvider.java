@@ -249,6 +249,7 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
     static Map<String, Bank> widgetBalances(Context context) {
         synchronized (BalanceData.class) {
             Map<String, Bank> balances = BalanceData.read(context);
+            BalanceData.limitZaminBalancesForDisplay(balances);
             Bank cash = CashStore.visibleBalance(context);
             if (cash != null && cash.date != 0) balances.put(CashStore.KEY, cash);
             return balances;

@@ -451,6 +451,66 @@ public class BalanceScanTest {
         assertEquals("123.456.78901234.5", acct.account);
     }
 
+    @Test public void zaminRuleUpgradeReReadsOlderSmsAndKeepsNewerUnassignedBalance() throws Exception {
+        String first = "Zamin|200-809-0123456-1";
+        String second = "Zamin|200-809-0123457-1";
+        seed("IZBANK", "\u202A200-809-0123456-1\u202C\n-180,950\nمانده 432,491", T);
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        saved.put("Zamin", new Bank("Zamin", 367_511L, T + 1000, "IZBANK", null));
+        assertTrue(BalanceData.write(ctx, saved));
+        assertTrue(prefs().edit().putLong(BalanceData.KEY_SCANNED_THROUGH, T + 1000)
+            .putInt(BalanceData.KEY_RULES_VERSION, -1).commit());
+
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertEquals(432_491L, saved.get(first).amount);
+        assertEquals(367_511L, saved.get("Zamin").amount);
+        assertEquals(BankRules.VERSION, prefs().getInt(BalanceData.KEY_RULES_VERSION, -1));
+        LinkedHashMap<String, Bank> display = new LinkedHashMap<>(saved);
+        BalanceData.limitZaminBalancesForDisplay(display);
+        assertEquals(1, display.size());
+        assertNull(display.get("Zamin").account);
+        assertEquals(367_511L, display.get("Zamin").amount);
+        assertNull(BalanceWidgetProvider.widgetBalances(ctx).get(first));
+
+        seed("IZBANK", "200-809-0123456-1\n-100,000\nمانده 267,511", T + 2000);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertEquals(267_511L, BalanceWidgetProvider.widgetBalances(ctx).get(first).amount);
+        assertNull(BalanceWidgetProvider.widgetBalances(ctx).get("Zamin"));
+
+        seed("IZBANK", "200-809-0123457-1\n-200,000\nمانده 1,758,461", T + 3000);
+        seed("IZBANK", "-200,000\nمانده 167,511", T + 4000);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertEquals(167_511L, saved.get("Zamin").amount);
+        assertEquals(267_511L, saved.get(first).amount);
+        assertEquals(1_758_461L, saved.get(second).amount);
+        display = BalanceData.read(ctx);
+        BalanceData.limitZaminBalancesForDisplay(display);
+        assertEquals(2, display.size());
+        assertNull(display.get("Zamin"));
+        assertNotNull(display.get(first));
+        assertNotNull(display.get(second));
+    }
+
+    @Test public void zaminRuleUpgradeRekeysNewerDeletedBalanceWithSourceProof() throws Exception {
+        String account = "200-809-0123456-1";
+        String deleted = account + "\n-180,950\nمانده 367,511";
+        long newer = T + 1000;
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        saved.put("Zamin", new Bank("Zamin", 367_511L, newer, "IZBANK", null));
+        assertTrue(BalanceData.write(ctx, saved));
+        SourceStore.Source source = SourceStore.capture(ctx, "IZBANK", deleted, newer, 0);
+        assertNotNull(source);
+        assertTrue(SourceStore.observeBalance(ctx, source, 0, "Zamin", null, newer, 367_511L));
+        seed("IZBANK", account + "\n-200,000\nمانده 548,461", T);
+
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertNull(saved.get("Zamin"));
+        Bank migrated = saved.get("Zamin|" + account);
+        assertNotNull(migrated);
+        assertEquals(367_511L, migrated.amount);
+        assertEquals(newer, migrated.date);
+    }
+
     @Test public void wepodDottedAccounts_fullScanSeparatesBalancesAndRemovesLegacySlot() throws Exception {
         LinkedHashMap<String, Bank> legacy = new LinkedHashMap<>();
         legacy.put("Wepod", new Bank("Wepod", 42L, T, "+985000114", null));
