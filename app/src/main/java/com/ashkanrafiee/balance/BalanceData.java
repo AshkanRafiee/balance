@@ -73,6 +73,7 @@ final class BalanceData {
     static final String KEY_SCANNED_RAW_THROUGH = "scanned_raw_through";
     static final String KEY_SCANNED_ID = "scanned_id";
     static final String KEY_RULES_VERSION = "rules_version";
+    private static final String KEY_ZAMIN_BALANCE_RETRY = "zamin_balance_retry";
     static final String KEY_HISTORY_THROUGH = "history_through";
     static final String KEY_HISTORY_RAW_THROUGH = "history_raw_through";
     static final String KEY_HISTORY_ID = "history_id";
@@ -1239,6 +1240,7 @@ final class BalanceData {
             .remove(KEY_SCANNED_RAW_THROUGH)
             .remove(KEY_SCANNED_ID)
             .remove(KEY_RULES_VERSION)
+            .remove(KEY_ZAMIN_BALANCE_RETRY)
             .remove(KEY_HISTORY_THROUGH)
             .remove(KEY_HISTORY_RAW_THROUGH)
             .remove(KEY_HISTORY_ID)
@@ -1619,9 +1621,8 @@ final class BalanceData {
         // watermark, so a plain incremental read would skip every one of them. Treat that as a full
         // rescan, which re-reads the whole inbox and re-pins the watermark under the current clock.
         long now = System.currentTimeMillis();
-        boolean rulesChanged = prefs.getInt(KEY_RULES_VERSION, -1) != rulesVersion;
         boolean full = resetWasPending || watermark == 0 || watermark > now
-            || rulesChanged
+            || prefs.getInt(KEY_RULES_VERSION, -1) != rulesVersion
             || retrySourceEvidence(context, KEY_SOURCE_PENDING_BALANCE,
                 KEY_SOURCE_FAILURE_BALANCE, KEY_SOURCE_RETRY_BALANCE);
         if (full) {
@@ -1700,7 +1701,8 @@ final class BalanceData {
         // replace it with an older message (possibly belonging to a different account).
         if (full)
             matched += Math.max(0, migrateRetainedAccountBalance(context, current, sourceRows, now, "Wepod"));
-        int zaminMigration = rulesChanged
+        boolean retryZamin = prefs.getBoolean(KEY_ZAMIN_BALANCE_RETRY, false);
+        int zaminMigration = full || retryZamin
             ? migrateRetainedAccountBalance(context, current, sourceRows, now, "Zamin") : 0;
         matched += Math.max(0, zaminMigration);
         // A full re-scan that re-keys a bank's messages per account supersedes the legacy plain
@@ -1802,11 +1804,19 @@ final class BalanceData {
             windows.put(key, pruneWindow(merged));
         }
         boolean sourceOk = captureSources(context, sourceRows, BankRules.VERSION,
-            KEY_SOURCE_PENDING_BALANCE, KEY_SOURCE_FAILURE_BALANCE) && zaminMigration >= 0;
+            KEY_SOURCE_PENDING_BALANCE, KEY_SOURCE_FAILURE_BALANCE);
         boolean holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_BALANCE, sourceOk);
         if (progress != null) progress.stage(R.string.scan_stage_saving);
         if (!write(context, current) || (updateWindow && !saveRecentMovements(context, windows)))
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
+        // A saved-source migration can retry without rescanning the inbox. Its failures must
+        // not create a pending inbox identity for a message that is no longer there.
+        if (zaminMigration < 0 && !retryZamin) {
+            if (!prefs.edit().putBoolean(KEY_ZAMIN_BALANCE_RETRY, true).commit())
+                return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
+        } else if (zaminMigration >= 0 && retryZamin) {
+            prefs.edit().remove(KEY_ZAMIN_BALANCE_RETRY).apply();
+        }
         // A full scan that finds no bank message at all could not have re-derived anything, so it
         // must not confirm the rules version or advance the watermark: the stored balances may be
         // stale (the messages they came from are gone, or the SMS store is not available yet) and

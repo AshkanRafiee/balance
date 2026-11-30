@@ -491,7 +491,7 @@ public class BalanceScanTest {
         assertNotNull(display.get(second));
     }
 
-    @Test public void zaminRuleUpgradeRekeysNewerDeletedBalanceWithSourceProof() throws Exception {
+    @Test public void zaminRuleUpgradeRetriesDeletedBalanceAfterSourceWriteFailure() throws Exception {
         String account = "200-809-0123456-1";
         String deleted = account + "\n-180,950\nمانده 367,511";
         long newer = T + 1000;
@@ -503,6 +503,21 @@ public class BalanceScanTest {
         assertTrue(SourceStore.observeBalance(ctx, source, 0, "Zamin", null, newer, 367_511L));
         seed("IZBANK", account + "\n-200,000\nمانده 548,461", T);
 
+        // Fail only writes for the retained SMS. Inbox capture and its checkpoint still work.
+        try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
+                DataGeneration.context(ctx).getDatabasePath(SourceStore.DB_NAME).getPath(), null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("CREATE TRIGGER fail_zamin_rekey BEFORE INSERT ON " + SourceStore.BALANCE_TABLE
+                + " WHEN NEW.source_id = " + source.id + " BEGIN SELECT RAISE(ABORT, 'test'); END");
+            try {
+                assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+                assertEquals(367_511L, saved.get("Zamin").amount);
+                assertEquals(BankRules.VERSION, storedRulesVersion());
+                assertEquals(T, watermark());
+            } finally {
+                db.execSQL("DROP TRIGGER fail_zamin_rekey");
+            }
+        }
         assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
         assertNull(saved.get("Zamin"));
         Bank migrated = saved.get("Zamin|" + account);
