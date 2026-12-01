@@ -1,3 +1,3 @@
-• Iran Zamin balances and transactions are now grouped by account. Balance rechecks older messages still on your phone to identify their accounts.
+• Iran Zamin balances and transactions are now grouped by account when the message identifies it. Balance rechecks older messages still on your phone.
 • Read what changed in this version from the About screen, even offline.
 • The app now appears as «بالانس» in Persian.
