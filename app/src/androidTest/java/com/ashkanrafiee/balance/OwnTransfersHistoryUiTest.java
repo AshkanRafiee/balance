@@ -1,5 +1,6 @@
 package com.ashkanrafiee.balance;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -49,7 +50,7 @@ public class OwnTransfersHistoryUiTest {
     private boolean exclusionWasSet;
     private boolean originalExclusion;
 
-    @Before public void setUp() throws Exception {
+    @Before public void setUp() {
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         preferences = context.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
         originalLanguage = LocaleHelper.currentTag(context);
@@ -62,6 +63,9 @@ public class OwnTransfersHistoryUiTest {
         LocaleHelper.setLanguage(context, "en");
         CurrencyHelper.setCurrency(context, CurrencyHelper.CURRENCY_RIAL);
         CashStore.setEnabled(context, false);
+    }
+
+    private long seedHistoryCursor() {
         long now = System.currentTimeMillis();
         // Opening History scans the inbox; start after existing SMS so the exact totals come from
         // this fixture and there is no dependency on inbox seeding or SMS permissions.
@@ -73,14 +77,7 @@ public class OwnTransfersHistoryUiTest {
             .putInt(BalanceData.KEY_HISTORY_RULES_VERSION, BalanceData.historyRulesVersion())
             .putInt(BalanceData.KEY_HISTORY_SCHEMA, BalanceData.HISTORY_SCHEMA)
             .commit());
-        TransactionStore.replace(context, Arrays.asList(
-            new Transaction("Mellat", DEBIT_ACCOUNT, now, -AMOUNT, "ui-transfer-debit", "ui-body-debit"),
-            new Transaction("Melli", CREDIT_ACCOUNT, now, AMOUNT, "ui-transfer-credit", "ui-body-credit"),
-            new Transaction("Refah", OTHER_ACCOUNT, now, AMOUNT, "ui-transfer-other", "ui-body-other")));
-        scenario = ActivityScenario.launch(new Intent(context, HistoryActivity.class));
-        await("combined History and all three transactions", activity ->
-            row(activity, DEBIT_ACCOUNT) != null
-                && row(activity, CREDIT_ACCOUNT) != null && row(activity, OTHER_ACCOUNT) != null);
+        return now;
     }
 
     @After public void tearDown() {
@@ -95,7 +92,17 @@ public class OwnTransfersHistoryUiTest {
         editor.commit();
     }
 
-    @Test public void confirmsSelectedCounterpartUpdatesSummaryAndUnlinksFromTheOtherLeg() {
+    @Test public void confirmsSelectedCounterpartUpdatesSummaryAndUnlinksFromTheOtherLeg()
+            throws Exception {
+        long now = seedHistoryCursor();
+        TransactionStore.replace(context, Arrays.asList(
+            new Transaction("Mellat", DEBIT_ACCOUNT, now, -AMOUNT, "ui-transfer-debit", "ui-body-debit"),
+            new Transaction("Melli", CREDIT_ACCOUNT, now, AMOUNT, "ui-transfer-credit", "ui-body-credit"),
+            new Transaction("Refah", OTHER_ACCOUNT, now, AMOUNT, "ui-transfer-other", "ui-body-other")));
+        scenario = ActivityScenario.launch(new Intent(context, HistoryActivity.class));
+        await("combined History and all three transactions", activity ->
+            row(activity, DEBIT_ACCOUNT) != null
+                && row(activity, CREDIT_ACCOUNT) != null && row(activity, OTHER_ACCOUNT) != null);
         scenario.onActivity(activity -> {
             assertNull(summarySwitch(activity));
             assertSummary(activity, 2 * AMOUNT, AMOUNT);
@@ -168,6 +175,44 @@ public class OwnTransfersHistoryUiTest {
                 && row(activity, CREDIT_ACCOUNT) != null && !hasBadge(activity, DEBIT_ACCOUNT)
                 && !hasBadge(activity, CREDIT_ACCOUNT) && summaryHas(activity, 2 * AMOUNT, AMOUNT));
         assertTrue(OwnTransfers.snapshot(context).isEmpty());
+    }
+
+    @Test public void linksAcrossBanksWhenNeitherMessageIdentifiesAnAccount() throws Exception {
+        long now = seedHistoryCursor();
+        Transaction debit = new Transaction("Mellat", null, now, -AMOUNT, "ui-debit", "body-debit");
+        Transaction credit = new Transaction("Melli", null, now, AMOUNT, "ui-credit", "body-credit");
+        TransactionStore.replace(context, Arrays.asList(debit, credit));
+        scenario = ActivityScenario.launch(new Intent(context, HistoryActivity.class)
+            .putExtra(HistoryActivity.EXTRA_BANK, debit.bank));
+        await("bank-wide withdrawal", activity ->
+            row(activity, BankRules.displayName(activity, debit.bank)) != null);
+        scenario.onActivity(activity -> {
+            assertNull(row(activity, BankRules.displayName(activity, credit.bank)));
+            click(row(activity, BankRules.displayName(activity, debit.bank)));
+        });
+        clickDialogButton(AlertDialog.BUTTON_NEGATIVE, R.string.own_transfer_link);
+        await("bank-wide counterpart", activity -> {
+            ListView choices = candidateList(activity);
+            return choices != null && choices.getCount() == choices.getHeaderViewsCount() + 1;
+        });
+        scenario.onActivity(activity -> {
+            ListView choices = candidateList(activity);
+            int position = choices.getHeaderViewsCount();
+            Transaction selected = (Transaction) choices.getItemAtPosition(position);
+            assertNotNull(selected);
+            assertEquals(credit.bank, selected.bank);
+            assertNull(selected.account);
+            View item = choices.getChildAt(position - choices.getFirstVisiblePosition());
+            assertTrue(choices.performItemClick(item, position, choices.getItemIdAtPosition(position)));
+            String details = dialogMessage(activity);
+            assertTrue(details.contains(activity.getString(R.string.own_transfer_editor_confirm_unknown)));
+        });
+        clickDialogButton(AlertDialog.BUTTON_POSITIVE, R.string.own_transfer_editor_link);
+        await("bank-wide withdrawal is linked", activity ->
+            hasBadge(activity, BankRules.displayName(activity, debit.bank)));
+        Transaction linked = OwnTransfers.snapshot(context).counterpart(debit);
+        assertNotNull(linked);
+        assertEquals(credit.sig, linked.sig);
     }
 
     private void clickDialogButton(int which, int label) {

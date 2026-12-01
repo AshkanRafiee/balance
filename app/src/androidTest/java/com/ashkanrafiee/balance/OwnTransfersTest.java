@@ -9,11 +9,15 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.net.Uri;
+import android.util.JsonReader;
+import android.util.JsonWriter;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import java.io.File;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -49,7 +53,7 @@ public class OwnTransfersTest {
     @Test public void candidatesAreExactAndDoNotAutomaticallyLinkLookalikes() throws Exception {
         Transaction nearer = leg("Mellat", "1002", JANUARY + 60_000L, AMOUNT, "nearer");
         Transaction sameAccount = leg("Mellat", debit.account, FEBRUARY, AMOUNT, "same-account");
-        Transaction unknown = leg("Melli", null, FEBRUARY, AMOUNT, "unknown-account");
+        Transaction unknown = leg("Mellat", null, FEBRUARY, AMOUNT, "unknown-account");
         Transaction wrongSign = leg("Melli", "2001", FEBRUARY, -AMOUNT, "wrong-sign");
         Transaction wrongAmount = leg("Melli", "2001", FEBRUARY, AMOUNT + 1, "wrong-amount");
         Transaction cash = new Transaction(CashStore.KEY, "3001", FEBRUARY, AMOUNT,
@@ -58,7 +62,7 @@ public class OwnTransfersTest {
 
         assertTrue(OwnTransfers.isEligible(debit));
         assertTrue(OwnTransfers.isEligible(credit));
-        assertFalse(OwnTransfers.isEligible(unknown));
+        assertTrue(OwnTransfers.isEligible(unknown));
         assertFalse(OwnTransfers.isEligible(cash));
         assertFalse(OwnTransfers.isEligible(leg("Melli", "2001", FEBRUARY, 0, "zero")));
         assertFalse(OwnTransfers.isEligible(
@@ -80,6 +84,50 @@ public class OwnTransfersTest {
         assertNull(OwnTransfers.link(context, debit, wrongAmount));
         assertTrue(OwnTransfers.snapshot(context).isEmpty());
         assertEquals(revision, OwnTransfers.revision(context));
+    }
+
+    @Test public void crossBankLinksCanOmitAccountNumbersAndSurviveBackupMerge() throws Exception {
+        Transaction outgoing = leg("Mellat", null, JANUARY, -AMOUNT, "bank-wide-out");
+        Transaction incoming = leg("Melli", null, FEBRUARY, AMOUNT, "bank-wide-in");
+        Transaction sameBank = leg("Mellat", null, FEBRUARY, AMOUNT, "same-bank-in");
+        writeHistory(outgoing, incoming, sameBank);
+
+        List<Transaction> choices = OwnTransfers.candidates(context, outgoing);
+        assertEquals(1, choices.size());
+        assertLeg(incoming, choices.get(0));
+        assertTrue(OwnTransfers.snapshot(context).isEmpty());
+        assertNull(OwnTransfers.link(context, outgoing, sameBank));
+        assertNotNull(OwnTransfers.link(context, outgoing, incoming));
+        assertPair(OwnTransfers.snapshot(context), outgoing, incoming);
+
+        StringWriter encoded = new StringWriter();
+        try (JsonWriter json = new JsonWriter(encoded)) {
+            json.beginObject();
+            OwnTransfers.writeBackup(context, json);
+            json.endObject();
+        }
+        OwnTransfers.Link restored;
+        try (JsonReader json = new JsonReader(new StringReader(encoded.toString()))) {
+            json.beginObject();
+            assertEquals("ownTransfers", json.nextName());
+            json.beginArray();
+            restored = OwnTransfers.readBackupLink(json);
+            json.endArray();
+            json.endObject();
+        }
+        clearData();
+        writeHistory(outgoing, incoming);
+        assertTrue(OwnTransfers.mergeBackup(context, Arrays.asList(restored)));
+        assertPair(OwnTransfers.snapshot(context), outgoing, incoming);
+    }
+
+    @Test public void sameBankLinksRequireTwoDifferentRecognizedAccountNumbers() throws Exception {
+        Transaction otherAccount = leg("Mellat", "1002", FEBRUARY, AMOUNT, "other-account");
+        Transaction missingAccount = leg("Mellat", null, FEBRUARY, AMOUNT, "unknown-account");
+        writeHistory(debit, otherAccount, missingAccount);
+        assertNull(OwnTransfers.link(context, debit, missingAccount));
+        assertNotNull(OwnTransfers.link(context, debit, otherAccount));
+        assertPair(OwnTransfers.snapshot(context), debit, otherAccount);
     }
 
     @Test public void duplicateAndStaleLegsCannotBeLinked() throws Exception {

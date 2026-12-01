@@ -41,10 +41,11 @@ can lack a source, and Balance does not pick one when several messages match.
 
 Open a bank transaction in History and choose **Link transfer**. Pick the
 matching withdrawal or deposit from your other account and confirm. Balance
-suggests equal amounts but does not link them for you. Balance needs two
-identifiable entries from different bank accounts. If a fee was recorded separately,
-leave it as its own withdrawal. Transfers with a fee included in the withdrawal
-and a different amount deposited can’t be linked.
+suggests equal amounts but does not link them for you. For two entries at the
+same bank, Balance needs to recognize two different account numbers. For
+different banks, you can confirm a link even when an account number is missing.
+Leave a separately recorded fee as its own withdrawal. If the withdrawal
+includes a fee and the amount deposited is different, the entries can’t be linked.
 
 In all-accounts History, turn on **Exclude linked transfers** to leave both
 entries out of the summary, even if they fall on different dates. Unaccounted

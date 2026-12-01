@@ -512,14 +512,17 @@ final class OwnTransfers {
         }
 
         boolean opposite(Leg other) {
-            return amount == -other.amount && (!bank.equals(other.bank) || !account.equals(other.account));
+            // Different banks establish separate endpoints even if one SMS omits its account.
+            // Within one bank both account numbers must distinguish the endpoints.
+            return amount == -other.amount && (!bank.equals(other.bank)
+                || (account != null && other.account != null && !account.equals(other.account)));
         }
 
         @Override public boolean equals(Object value) {
             if (!(value instanceof Leg)) return false;
             Leg other = (Leg) value;
             return date == other.date && amount == other.amount && bank.equals(other.bank)
-                && account.equals(other.account) && Objects.equals(sig, other.sig)
+                && Objects.equals(account, other.account) && Objects.equals(sig, other.sig)
                 && Objects.equals(content, other.content);
         }
 
@@ -627,7 +630,7 @@ final class OwnTransfers {
     private static void writeLeg(JsonWriter json, Leg leg) throws IOException {
         json.beginObject();
         json.name("bank").value(leg.bank);
-        json.name("account").value(leg.account);
+        if (leg.account != null) json.name("account").value(leg.account);
         json.name("date").value(leg.date);
         json.name("amount").value(leg.amount);
         if (leg.sig != null) json.name("sig").value(leg.sig);
@@ -680,7 +683,7 @@ final class OwnTransfers {
 
     private static boolean bankSlot(String bank, String account) {
         return text(bank) && !CashStore.KEY.equals(bank) && bank.indexOf('|') < 0
-            && text(account) && account.indexOf('|') < 0;
+            && (account == null || (text(account) && account.indexOf('|') < 0));
     }
 
     private static boolean text(String value) {

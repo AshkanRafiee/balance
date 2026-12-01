@@ -4,12 +4,14 @@
     <string name="own_transfer_editor_source">Selected transaction</string>
     <string name="own_transfer_editor_choose_help">Choose the other transaction. Results include matches outside your History filters, with the closest dates first.</string>
     <string name="own_transfer_editor_search">Search bank, account ending, or date</string>
-    <string name="own_transfer_editor_no_candidates">No eligible transactions found.</string>
+    <string name="own_transfer_editor_no_candidates">No matching entry found. Look for an unlinked deposit and withdrawal with the same exact amount. A fee included in the withdrawal can make the amounts differ. At the same bank, both entries need different recognized account numbers.</string>
     <string name="own_transfer_editor_no_search_matches">No matches for this search.</string>
     <string name="own_transfer_editor_amount">%1$s: %2$s</string>
     <string name="own_transfer_editor_bank_account">%1$s · Account %2$s</string>
+    <string name="own_transfer_editor_bank_unknown_account">%1$s · Account number not recognized</string>
     <string name="own_transfer_editor_confirm_title">Link these transactions?</string>
     <string name="own_transfer_editor_confirm_help">Only link these transactions if both accounts are yours. Both entries stay in History. You can leave them out of the combined summary.</string>
+    <string name="own_transfer_editor_confirm_unknown">Balance couldn’t identify one or both account numbers. Check the entries against your bank records before linking.</string>
     <string name="own_transfer_editor_link">Link</string>
     <string name="own_transfer_editor_open_other">Open other transaction</string>
     <string name="own_transfer_editor_unlink_title">Unlink this transfer?</string>

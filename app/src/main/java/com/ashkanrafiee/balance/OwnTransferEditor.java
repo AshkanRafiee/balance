@@ -97,9 +97,12 @@ final class OwnTransferEditor {
             Runnable confirmed) {
         AlertDialog.Builder builder = new AlertDialog.Builder(activity);
         Context context = builder.getContext();
+        String help = context.getString(R.string.own_transfer_editor_confirm_help);
+        if (source.account == null || partner.account == null) {
+            help += "\n\n" + context.getString(R.string.own_transfer_editor_confirm_unknown);
+        }
         return builder.setTitle(R.string.own_transfer_editor_confirm_title)
-            .setMessage(context.getString(R.string.own_transfer_editor_confirm_help) + "\n\n"
-                + pairDetails(context, source, partner))
+            .setMessage(pairDetails(context, source, partner) + "\n\n" + help)
             .setPositiveButton(R.string.own_transfer_editor_link, onAction(confirmed))
             .setNegativeButton(R.string.lock_cancel, null)
             .create();
@@ -145,14 +148,17 @@ final class OwnTransferEditor {
             ? R.string.history_withdrawal : R.string.history_deposit);
         String amount = NotificationAmounts.format(context, transaction.amount);
         String bank = BankRules.displayName(context, transaction.bank);
-        String account = maskedAccount(context, transaction.account);
+        String account = transaction.account == null
+            ? context.getString(R.string.own_transfer_editor_bank_unknown_account, bank)
+            : context.getString(R.string.own_transfer_editor_bank_account,
+                bank, maskedAccount(context, transaction.account));
         return context.getString(R.string.own_transfer_editor_amount, direction, amount) + "\n"
-            + context.getString(R.string.own_transfer_editor_bank_account, bank, account) + "\n"
+            + account + "\n"
             + FigureExplanation.time(context, transaction.date);
     }
 
     private static String maskedAccount(Context context, String account) {
-        String digits = account == null ? "" : Digits.ascii(account).replaceAll("[^0-9]", "");
+        String digits = Digits.ascii(account).replaceAll("[^0-9]", "");
         // Even a short stored account number must never be displayed in full.
         int visibleDigits = Math.min(4, Math.max(0, digits.length() - 1));
         String suffix = digits.substring(digits.length() - visibleDigits);
