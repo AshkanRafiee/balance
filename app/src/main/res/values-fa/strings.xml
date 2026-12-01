@@ -129,13 +129,13 @@
     <string name="onboarding_sms_denied">بعداً هم می‌توانید دسترسی به پیامک را فعال کنید. پول نقد و تعهدات بدون این مجوز هم کار می‌کنند.</string>
     <string name="onboarding_banks_title">موجودی‌های بانکی</string>
     <string name="onboarding_balance_example">نمونه · مجموع موجودی</string>
-    <string name="onboarding_banks_body">صفحهٔ اصلی آخرین موجودی ثبت‌شده در پیامک‌های بانکی را نشان می‌دهد. اگر شمارهٔ حساب در پیامک باشد، موجودی هر حساب جدا نمایش داده می‌شود.</string>
+    <string name="onboarding_banks_body">آخرین موجودی‌های پیامک‌شده را ببینید. اگر شمارهٔ حساب در پیامک باشد، موجودی هر حساب جدا نمایش داده می‌شود.</string>
     <string name="onboarding_history_title">تاریخچهٔ تراکنش‌ها</string>
-    <string name="onboarding_history_body">برای دیدن واریزها و برداشت‌ها، «دیدن تاریخچهٔ تراکنش‌ها» را بزنید. می‌توانید تراکنش‌ها را بر اساس تاریخ، بانک، حساب یا نوع تراکنش فیلتر کنید.</string>
+    <string name="onboarding_history_body">برای دیدن و فیلتر کردن واریزها و برداشت‌ها، «دیدن تاریخچهٔ تراکنش‌ها» را بزنید.</string>
     <string name="onboarding_mask_title">مخفی کردن موجودی‌ها</string>
     <string name="onboarding_mask_body">برای مخفی کردن یا نمایش دوبارهٔ مبلغ موجودی‌ها، روی نماد چشم در بالای صفحهٔ اصلی بزنید.</string>
     <string name="onboarding_exclude_title">انتخاب حساب‌هایی که در مجموع لحاظ می‌شوند</string>
-    <string name="onboarding_exclude_body">از منوی سه‌نقطهٔ حساب، «خارج کردن از مجموع» را بزنید. حساب همچنان نمایش داده می‌شود. برای برگرداندن آن به مجموع، «لحاظ کردن در مجموع» را بزنید.</string>
+    <string name="onboarding_exclude_body">در منوی سه‌نقطهٔ حساب، «خارج کردن از مجموع» را بزنید. موجودی و تاریخچهٔ حساب همچنان قابل مشاهده‌اند.</string>
     <string name="onboarding_cash_title">پول نقد</string>
     <string name="onboarding_tools_title">پول نقد و تعهدات</string>
     <string name="onboarding_cash_body">در کارت پول نقد، برای تعیین مقدار پول نقدی که دارید «اصلاح موجودی» و برای ثبت واریز یا برداشت نقدی «افزودن تراکنش» را بزنید.</string>

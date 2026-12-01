@@ -156,6 +156,7 @@ public final class OnboardingActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setScrollbarFadingEnabled(false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(0, dp(16), 0, dp(16));
@@ -356,7 +357,7 @@ public final class OnboardingActivity extends Activity {
 
         TextView heading = guideHeading(title, 34);
         heading.setGravity(Gravity.CENTER);
-        content.addView(heading, margin(0, 0, 0, dp(12)));
+        content.addView(heading, margin(0, 0, 0, dp(10)));
         addCenteredParagraph(body, muted);
     }
 
@@ -372,7 +373,7 @@ public final class OnboardingActivity extends Activity {
         addParagraph(content, R.string.onboarding_banks_body, muted);
         if (firstRun && !hasSmsAccess()) addParagraph(content, R.string.onboarding_sms_denied, fg);
         addBalancePreview();
-        addGuideRow(R.drawable.ic_history_empty, null, R.string.onboarding_history_title,
+        addGuideRow(R.drawable.ic_onboarding_history, null, R.string.onboarding_history_title,
             R.string.onboarding_history_body);
         addGuideRow(R.drawable.ic_visibility, null, R.string.onboarding_mask_title,
             R.string.onboarding_mask_body);
@@ -394,10 +395,11 @@ public final class OnboardingActivity extends Activity {
         preview.setBackground(rounded(color(R.color.expressive_primary_container), 20));
         int ink = color(R.color.expressive_on_primary_container);
         preview.addView(paragraph(getString(R.string.onboarding_balance_example), 13, ink));
-        TextView amount = paragraph(CurrencyHelper.display(this, 2_450_000L), 32, ink);
+        TextView amount = paragraph(CurrencyHelper.amount(this, 2_450_000L), 32, ink);
         amount.setTypeface(Fonts.text(this), Typeface.BOLD);
         preview.addView(amount, margin(0, dp(4), 0, dp(4)));
-        content.addView(preview, margin(0, dp(8), 0, dp(16)));
+        preview.addView(paragraph(CurrencyHelper.label(this), 13, ink));
+        content.addView(preview, margin(0, dp(6), 0, dp(12)));
     }
 
     private void addHeading(int label) {
@@ -406,12 +408,14 @@ public final class OnboardingActivity extends Activity {
 
     private TextView guideHeading(int label, int size) {
         TextView heading = ExpressiveUi.heading(this, getString(label), size);
+        heading.setIncludeFontPadding(false);
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         return heading;
     }
 
     private void addParagraph(LinearLayout parent, int label, int color) {
         TextView body = paragraph(getString(label), 16, color);
+        body.setIncludeFontPadding(false);
         body.setLineSpacing(dp(3), 1.05f);
         parent.addView(body, margin(0, dp(4), 0, dp(8)));
     }
@@ -419,7 +423,7 @@ public final class OnboardingActivity extends Activity {
     private void addGuideRow(int icon, String symbol, int title, int... descriptions) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.TOP);
-        row.setPadding(0, dp(14), 0, 0);
+        row.setPadding(0, dp(12), 0, 0);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         View mark;
