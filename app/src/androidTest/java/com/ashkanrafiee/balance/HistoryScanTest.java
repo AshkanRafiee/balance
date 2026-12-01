@@ -941,12 +941,20 @@ public class HistoryScanTest {
         String second = movement + "\nپیام دوم";
         seed("IZBANK", first, arrival);
         assertEquals(1, BalanceData.scanHistory(ctx));
+        Transaction prior = BalanceData.readTransactions(ctx).get(0);
+        String oldSignature = "e2:" + BalanceData.messageSig("IZBANK", first) + ":d::" + prior.date;
+        Transaction beforeUpgrade = new Transaction(prior.bank, prior.account, prior.date, prior.amount,
+            prior.balance, oldSignature, prior.content);
+        assertTrue(BalanceData.writeTransactions(ctx, java.util.Collections.singletonList(beforeUpgrade)));
+        BalanceData.setNote(ctx, beforeUpgrade, "keep the original note");
+        clearInbox();
         seed("IZBANK", first, arrival + 1000);
         seed("IZBANK", second, arrival + 2000);
         assertEquals(1, BalanceData.scanHistory(ctx));
         List<Transaction> rows = BalanceData.readTransactions(ctx);
         assertEquals(2, rows.size());
         assertFalse(BalanceData.noteKey(rows.get(0)).equals(BalanceData.noteKey(rows.get(1))));
+        assertEquals("keep the original note", BalanceData.getNote(ctx, beforeUpgrade));
         assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
         assertEquals(2, BalanceData.readTransactions(ctx).size());
     }

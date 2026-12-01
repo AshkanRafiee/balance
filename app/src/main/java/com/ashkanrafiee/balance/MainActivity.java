@@ -2734,6 +2734,7 @@ public class MainActivity extends Activity {
          *  reused like {@link #p}, so drawing frames never fabricate a font. */
         final Paint a = new Paint(3);
         final LinkedHashMap<String, Bank> banks = new LinkedHashMap<>();
+        private final LinkedHashMap<String, Bank> savedBanks = new LinkedHashMap<>();
         final java.util.Set<String> excluded = new java.util.HashSet<>();
         final float d = getResources().getDisplayMetrics().density;
         /** System font scale, applied to every text the canvas draws (the canvas otherwise renders in
@@ -3116,11 +3117,9 @@ public class MainActivity extends Activity {
          *  order to be usable, and all of which used to happen inside the frame that painted the
          *  balances the user came to see. */
         private void applySaved(LinkedHashMap<String, Bank> saved, Context app, String statusText) {
-            banks.clear();
-            banks.putAll(saved);
-            excluded.clear();
-            excluded.addAll(BalanceData.getExcluded(app));
-            BalanceData.limitZaminBalancesForDisplay(banks, excluded);
+            savedBanks.clear();
+            savedBanks.putAll(saved);
+            updateDisplayedBanks(app);
             recalcTotal();
             status = statusText;
             refreshing = false;
@@ -3130,6 +3129,14 @@ public class MainActivity extends Activity {
             if (dashboard != null) dashboard.render();
             final Context appContext = app.getApplicationContext();
             new Thread(() -> BalanceWidgetProvider.push(appContext), "balance-widget").start();
+        }
+
+        private void updateDisplayedBanks(Context context) {
+            excluded.clear();
+            excluded.addAll(BalanceData.getExcluded(context));
+            banks.clear();
+            banks.putAll(savedBanks);
+            BalanceData.limitZaminBalancesForDisplay(banks, excluded);
         }
 
         /** Recomputes whether the stale-data strip belongs on screen and keeps the scroll position
@@ -3361,10 +3368,9 @@ public class MainActivity extends Activity {
                         post(() -> {
                             if (isFinishing() || isDestroyed()) return;
                             if (!initial.isEmpty()) {
-                                banks.putAll(initial);
-                                excluded.clear();
-                                excluded.addAll(BalanceData.getExcluded(app));
-                                BalanceData.limitZaminBalancesForDisplay(banks, excluded);
+                                savedBanks.clear();
+                                savedBanks.putAll(initial);
+                                updateDisplayedBanks(app);
                                 recalcTotal();
                                 status = getString(R.string.status_loaded_from_saved);
                                 updateSmsBanner();
@@ -4105,8 +4111,7 @@ public class MainActivity extends Activity {
                 .setItems(options, (d, which) -> {
                     if (which == 0) {
                         BalanceData.toggleExcluded(MainActivity.this, key);
-                        excluded.clear();
-                        excluded.addAll(BalanceData.getExcluded(MainActivity.this));
+                        updateDisplayedBanks(MainActivity.this);
                         recalcTotal();
                         invalidate();
                         if (dashboard != null) dashboard.render();

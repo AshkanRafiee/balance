@@ -532,6 +532,13 @@ public class BalanceScanTest {
         assertEquals(event, migrated.date);
         assertTrue(BalanceData.isExcluded(ctx, "Zamin|" + account));
         assertTrue(BalanceData.isExcluded(ctx, "Zamin"));
+
+        seed("IZBANK", account + "\n-50,000\nمانده 460,000" + dateLine, older + 500);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertEquals(367_511L, saved.get("Zamin|" + account).amount);
+        seed("IZBANK", account + "\n-50,000\nمانده 317,511" + dateLine, newer + 1000);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertEquals(317_511L, saved.get("Zamin|" + account).amount);
     }
 
     @Test public void zaminUnassignedBalanceCannotReplaceAnExcludedAccountOnDisplay() throws Exception {

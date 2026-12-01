@@ -1735,13 +1735,10 @@ final class BalanceData {
         // inbox, so upgrade a source-proven retained snapshot before the legacy-slot cleanup can
         // replace it with an older message (possibly belonging to a different account).
         if (full)
-            matched += Math.max(0, migrateRetainedAccountBalance(context, current, sourceRows, now,
-                "Wepod", java.util.Collections.emptyMap()));
+            matched += Math.max(0, migrateRetainedAccountBalance(context, current, sourceRows, now, "Wepod"));
         boolean retryZamin = prefs.getBoolean(KEY_ZAMIN_BALANCE_RETRY, false);
-        Map<String, Long> rekeyedZaminArrivals = new HashMap<>();
         int zaminMigration = full || retryZamin
-            ? migrateRetainedAccountBalance(context, current, sourceRows, now,
-                "Zamin", rekeyedZaminArrivals) : 0;
+            ? migrateRetainedAccountBalance(context, current, sourceRows, now, "Zamin") : 0;
         matched += Math.max(0, zaminMigration);
         // A full re-scan that re-keys a bank's messages per account supersedes the legacy plain
         // bank slot (which pre-dates account extraction): drop it so the old merged balance is not
@@ -1807,19 +1804,9 @@ final class BalanceData {
                 boolean changed = existing == null || chosen.date > existing.date
                     || (!full && chosen.date == existing.date
                         && (Long) newestArr[2] == chosen.date);
-                Long rekeyedArrival = rekeyedZaminArrivals.get(key);
-                if (rekeyedArrival != null && existing != null && chosen.date == existing.date) {
-                    // On a migration retry, apply the same raw-arrival comparison as on the
-                    // full scan. A late-delivered older inbox snapshot must not replace it.
-                    changed = false;
-                    for (SourceEvidence source : sourceRows) {
-                        if (source.balance != null && source.balance == chosen.balance
-                                && key.equals(storageKey(source.balanceBank, source.balanceAccount))
-                                && source.balanceDate == chosen.date && source.arrival > rekeyedArrival) {
-                            changed = true;
-                            break;
-                        }
-                    }
+                if ("Zamin".equals(bank) && existing != null && existing.account != null
+                        && chosen.date == existing.date && chosen.balance != existing.amount) {
+                    changed = zaminBalanceArrivedLater(context, existing, key, chosen, sourceRows);
                 }
                 // A rules reparse may correct the same physical source to an earlier date or a
                 // different amount/account. Only prior observations proving the saved snapshot came
@@ -1921,7 +1908,7 @@ final class BalanceData {
     /** Only exact, unique source proof may assign a retained bank-wide balance to an account.
      *  Missing or competing evidence deliberately leaves the existing legacy-slot fallback alone. */
     private static int migrateRetainedAccountBalance(Context context, Map<String, Bank> current,
-            List<SourceEvidence> sources, long now, String bank, Map<String, Long> rekeyedArrivals) {
+            List<SourceEvidence> sources, long now, String bank) {
         Bank saved = current.get(bank);
         if (saved == null || !bank.equals(saved.name) || saved.account != null) return 0;
         SourceStore.Source[] candidate = {null};
@@ -1964,13 +1951,9 @@ final class BalanceData {
                     Long competingArrival = uniqueBalanceArrival(context, target);
                     if (competingArrival == null || competingArrival == source.arrivalTime) return 0;
                     replaceTarget = source.arrivalTime > competingArrival;
-                    rekeyedArrivals.put(key, Math.max(source.arrivalTime, competingArrival));
-                } else if (replaceTarget) {
-                    rekeyedArrivals.put(key, source.arrivalTime);
                 }
                 SourceStore.observeBalance(context, source, BankRules.VERSION, bank, account, date, balance);
             } catch (Exception e) {
-                rekeyedArrivals.remove(key);
                 Log.w(TAG, "retained account observation failed", e);
                 return -1;
             }
@@ -2005,6 +1988,22 @@ final class BalanceData {
             }
         });
         return matches[0] == 1 ? arrival[0] : null;
+    }
+
+    private static boolean zaminBalanceArrivedLater(Context context, Bank existing, String key,
+            Reconcile.Entry chosen, List<SourceEvidence> sources) {
+        try {
+            Long savedArrival = uniqueBalanceArrival(context, existing);
+            if (savedArrival == null) return false;
+            for (SourceEvidence source : sources) {
+                if (source.balance != null && source.balance == chosen.balance
+                        && key.equals(storageKey(source.balanceBank, source.balanceAccount))
+                        && source.balanceDate == chosen.date && source.arrival > savedArrival) return true;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "could not order equal-time Iran Zamin balances", e);
+        }
+        return false;
     }
 
     private static Map<SourceEvidence, String> balanceSourceReplacements(Context context,
@@ -2125,7 +2124,7 @@ final class BalanceData {
                 if (dateDistance(old.date, candidate.date) <= DUPLICATE_DELIVERY_MS)
                     matches.add(candidate);
             if (old.sig != null && old.sig.startsWith("e2:")) {
-                List<Transaction> familyMatches = byFamily.get(signatureFamily(old.sig));
+                List<Transaction> familyMatches = byFamily.get(movementFamily(old));
                 if (familyMatches != null) for (Transaction candidate : familyMatches)
                     if (sameMovement(old, candidate)) matches.add(candidate);
             } else if (old.sig != null) {
@@ -3271,22 +3270,28 @@ final class BalanceData {
         try {
             Map<String, String> ready = new LinkedHashMap<>();
             Set<String> conflicted = new HashSet<>();
+            Set<String> unclassified = new HashSet<>();
             Map<String, String> sourceNotes = new HashMap<>();
             Map<String, Integer> sourcesPerDestination = new HashMap<>();
             if (residual) {
-                readResidualNoteProvenance(context).forEach((key, old) -> {
+                Map<String, Residual> provenance = readResidualNoteProvenance(context);
+                provenance.forEach((key, old) -> {
                     if (old.isUnassignedZamin() && pending.containsKey(key)) conflicted.add(key);
                 });
                 for (Map.Entry<String, String> entry : pending.entrySet()) {
                     if (conflicted.contains(entry.getKey())
                             || !transactionKeys.contains(entry.getValue())) continue;
                     String note = MetadataStore.getNote(context, entry.getKey());
+                    if (note != null && !provenance.containsKey(entry.getKey())) {
+                        unclassified.add(entry.getKey());
+                        continue;
+                    }
                     sourceNotes.put(entry.getKey(), note);
                     if (note != null) sourcesPerDestination.merge(entry.getValue(), 1, Integer::sum);
                 }
             }
             for (Map.Entry<String, String> entry : pending.entrySet()) {
-                if (conflicted.contains(entry.getKey())
+                if (conflicted.contains(entry.getKey()) || unclassified.contains(entry.getKey())
                         || !transactionKeys.contains(entry.getValue())) continue;
                 // A retry can run long after its source text was committed. Keep conflicting
                 // residual words and provenance unattached instead of letting local-first metadata
@@ -3653,7 +3658,12 @@ final class BalanceData {
         if (a.sig == null || b.sig == null)
             return legacyEntryKey(a).equals(legacyEntryKey(b))
                 && (!isUnassignedZamin(a) || matchesStatedMovement(a, b));
-        return sameMovementSig(a.sig, a.date, b.sig, b.date);
+        if (sameMovementSig(a.sig, a.date, b.sig, b.date)) return true;
+        if (!isUnassignedZamin(a) || a.content == null || !a.content.equals(b.content)
+                || !a.sig.startsWith("e2:") || !b.sig.startsWith("e2:")) return false;
+        String family = movementFamily(a);
+        return family.equals(movementFamily(b)) && (a.date == b.date
+            || (family.contains(":a:") && dateDistance(a.date, b.date) <= DUPLICATE_DELIVERY_MS));
     }
 
     private static boolean sameMovementSig(String a, long aDate, String b, long bDate) {
@@ -3667,7 +3677,7 @@ final class BalanceData {
     }
 
     private static Transaction findMovement(Map<String, List<Transaction>> byFamily, Transaction t) {
-        List<Transaction> candidates = byFamily.get(signatureFamily(t.sig));
+        List<Transaction> candidates = byFamily.get(movementFamily(t));
         if (candidates != null)
             for (Transaction candidate : candidates) if (sameMovement(candidate, t)) return candidate;
         return null;
@@ -3675,7 +3685,17 @@ final class BalanceData {
 
     private static void indexMovement(Map<String, List<Transaction>> byFamily, Transaction t) {
         if (t.sig != null)
-            byFamily.computeIfAbsent(signatureFamily(t.sig), ignored -> new ArrayList<>()).add(t);
+            byFamily.computeIfAbsent(movementFamily(t), ignored -> new ArrayList<>()).add(t);
+    }
+
+    private static String movementFamily(Transaction transaction) {
+        String family = signatureFamily(transaction.sig);
+        if (family == null || !isUnassignedZamin(transaction) || transaction.content == null)
+            return family;
+        String bodySuffix = "." + transaction.content;
+        // Bridge old and new signatures for redeliveries. sameMovement still requires matching
+        // content for that bridge; the stored identities and their annotation keys stay distinct.
+        return family.endsWith(bodySuffix) ? family.substring(0, family.length() - bodySuffix.length()) : family;
     }
 
     /** A parse-independent digest of the message text itself (sender + normalized body), unlike

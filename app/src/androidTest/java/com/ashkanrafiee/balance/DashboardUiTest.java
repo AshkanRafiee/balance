@@ -412,6 +412,32 @@ public final class DashboardUiTest {
             "••••••")));
     }
 
+    @Test public void includingZaminAccountReevaluatesTheNewerUnassignedBalance() {
+        String account = "200-809-0123456-1";
+        String key = "Zamin|" + account;
+        long now = System.currentTimeMillis();
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        saved.put(key, new Bank("Zamin", 548_461L, now - 1000, "IZBANK", account));
+        saved.put("Zamin", new Bank("Zamin", 367_511L, now, "IZBANK", null));
+        assertTrue(BalanceData.write(context, saved));
+        BalanceData.setExcluded(context, java.util.Collections.singleton(key));
+        launch();
+        await(() -> hasTextContaining(currentRoot(), "548,461"), 10_000);
+        scenario.onActivity(activity -> {
+            View menu = findDescription(activity.getWindow().getDecorView(), activity.getString(
+                R.string.dashboard_bank_actions, BankRules.displayName(activity, "Zamin")));
+            assertNotNull(menu);
+            menu.performClick();
+            android.app.AlertDialog dialog = activeDialog(activity);
+            assertNotNull(dialog);
+            assertEquals(activity.getString(R.string.action_include),
+                dialog.getListView().getAdapter().getItem(0));
+            dialog.getListView().performItemClick(null, 0, 0);
+        });
+        await(() -> hasTextContaining(currentRoot(), "367,511"), 10_000);
+        assertEquals(367_511L, BalanceWidgetProvider.widgetBalances(context).get("Zamin").amount);
+    }
+
     private static void openAccountExplanation(MainActivity activity) {
         View menu = findDescription(activity.getWindow().getDecorView(), activity.getString(
             R.string.dashboard_bank_actions, BankRules.displayName(activity, "Tejarat")));
