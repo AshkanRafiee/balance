@@ -1,4 +1,39 @@
+import java.nio.file.Files
+
 plugins { id 'com.android.application' }
+
+abstract class GenerateReleaseNotes extends DefaultTask {
+    @Input abstract Property<Integer> getVersionCode()
+    @Input abstract Property<Boolean> getRequireTranslations()
+    @Input abstract Property<String> getEnglish()
+    @Input abstract Property<String> getPersian()
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void generate() {
+        String english = getEnglish().get().strip()
+        String persian = getPersian().get().strip()
+        if (requireTranslations.get() && (english.isEmpty() || persian.isEmpty())) {
+            throw new GradleException(
+                "Add English and Persian Fastlane release notes for version code ${versionCode.get()}.")
+        }
+
+        // Keep the default resource ID available in development builds without notes.
+        write('raw', english)
+        File localized = outputDirectory.file('raw-fa/release_notes.txt').get().asFile
+        if (persian.isEmpty()) {
+            Files.deleteIfExists(localized.toPath())
+        } else {
+            write('raw-fa', persian)
+        }
+    }
+
+    private void write(String directory, String text) {
+        File file = outputDirectory.file("${directory}/release_notes.txt").get().asFile
+        Files.createDirectories(file.parentFile.toPath())
+        Files.writeString(file.toPath(), text)
+    }
+}
 
 android { namespace 'com.ashkanrafiee.balance'; compileSdk 36
     defaultConfig { applicationId 'com.ashkanrafiee.balance'; minSdk 26; targetSdk 36; versionCode 35000; versionName '1.25.0'
@@ -35,6 +70,25 @@ android { namespace 'com.ashkanrafiee.balance'; compileSdk 36
         // configured Google Maven repository. Keep release assembly reproducible; lint remains
         // available as a separate developer check when the matching artifact is available.
         checkReleaseBuilds = false
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (variant.outputs.size() != 1) {
+            throw new GradleException("Release notes require a single version code per variant.")
+        }
+        def versionCode = variant.outputs[0].versionCode
+        def metadata = rootProject.layout.projectDirectory.dir('fastlane/metadata/android')
+        def englishFile = versionCode.map { code -> metadata.file("en-US/changelogs/${code}.txt") }
+        def persianFile = versionCode.map { code -> metadata.file("fa/changelogs/${code}.txt") }
+        def notes = tasks.register("generate${variant.name.capitalize()}ReleaseNotes", GenerateReleaseNotes) {
+            it.versionCode.set(versionCode)
+            it.requireTranslations.set(variant.buildType == 'release')
+            it.english.set(providers.fileContents(englishFile).asText.orElse(''))
+            it.persian.set(providers.fileContents(persianFile).asText.orElse(''))
+        }
+        variant.sources.res.addGeneratedSourceDirectory(notes) { it.outputDirectory }
     }
 }
 

@@ -1,20 +1,34 @@
 package com.ashkanrafiee.balance;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Resources;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.BidiFormatter;
+import android.text.Spannable;
+import android.text.SpannableStringBuilder;
+import android.text.TextDirectionHeuristics;
 import android.text.TextUtils;
+import android.text.style.BulletSpan;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 public final class AboutActivity extends Activity {
     private static final String TAG = "About";
@@ -23,8 +37,8 @@ public final class AboutActivity extends Activity {
     static final String DONATION_URL = "https://balance.ashkanrafiee.com/#donate";
     int bg, card, muted, accent, heroColor, link, footerColor, fg;
     private LockOverlay lockOverlay;
-    /** The debug menu belongs to this activity and must not remain above its lock overlay. */
-    private android.app.AlertDialog activeDialog;
+    /** About dialogs belong to this activity and must not remain above its lock overlay. */
+    private AlertDialog activeDialog;
     /** Version taps towards the hidden debug menu; reset once it unlocks. */
     int versionTaps;
 
@@ -58,12 +72,15 @@ public final class AboutActivity extends Activity {
     }
 
     /** Shows the one About dialog and remembers it across the activity lifecycle. */
-    private void showDialog(android.app.AlertDialog dialog) {
+    private void showDialog(AlertDialog dialog) {
         if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
         activeDialog = dialog;
         dialog.setOnDismissListener(d -> {
             if (activeDialog == d) activeDialog = null;
         });
+        if (LockManager.isEnabled(this)) {
+            dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
         dialog.show();
     }
 
@@ -169,6 +186,7 @@ public final class AboutActivity extends Activity {
             color(R.color.expressive_on_primary_container)));
         body.addView(hero, margin(0, 0, 0, 22));
 
+        body.addView(whatsNewRow(rtl), margin(0, 0, 0, 14));
         body.addView(section(getString(R.string.about_section_heading), getString(R.string.about_section_body)), margin(0, 0, 0, 10));
         body.addView(info(getString(R.string.about_created_by_label), "Ashkan Rafiee", "https://AshkanRafiee.com/"), margin(0, 0, 0, 8));
         body.addView(info(getString(R.string.about_license_label), "GNU General Public License v3.0",
@@ -198,6 +216,86 @@ public final class AboutActivity extends Activity {
         body.addView(footerView);
     }
 
+    private View whatsNewRow(boolean rtl) {
+        String title = getString(R.string.about_whats_new);
+        String subtitle = getString(R.string.about_whats_new_summary);
+        LinearLayout row = new LinearLayout(this) {
+            @Override public CharSequence getAccessibilityClassName() {
+                return Button.class.getName();
+            }
+        };
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setId(R.id.about_whats_new_row);
+        row.setMinimumHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
+        row.setPaddingRelative(dp(16), dp(13), dp(16), dp(13));
+        row.setBackground(ExpressiveUi.ripple(this,
+            ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CONTROL)));
+        row.setFocusable(true);
+        row.setContentDescription(title + "\n" + subtitle);
+        row.setOnClickListener(v -> showReleaseNotes());
+
+        LinearLayout labels = ExpressiveUi.column(this);
+        labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        labels.addView(ExpressiveUi.heading(this, title, 16));
+        TextView summary = text(subtitle, 14, muted);
+        summary.setPadding(0, dp(3), 0, 0);
+        labels.addView(summary);
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView chevron = text(rtl ? "‹" : "›", 24, accent);
+        chevron.setTextDirection(View.TEXT_DIRECTION_LTR);
+        chevron.setPaddingRelative(dp(12), 0, 0, 0);
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(chevron, new LinearLayout.LayoutParams(-2, -2));
+        return row;
+    }
+
+    private void showReleaseNotes() {
+        if (isFinishing() || isDestroyed()
+                || (LockManager.isEnabled(this) && LockManager.isSessionLocked())) return;
+        String version = BidiFormatter.getInstance(
+            getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL)
+            .unicodeWrap(appVersion(), TextDirectionHeuristics.LTR);
+        showDialog(new AlertDialog.Builder(this)
+            .setTitle(getString(R.string.about_whats_new_in_version, version))
+            .setMessage(readReleaseNotes())
+            .setPositiveButton(R.string.about_whats_new_close, null)
+            .create());
+    }
+
+    AlertDialog activeDialogForTest() {
+        return activeDialog;
+    }
+
+    private CharSequence readReleaseNotes() {
+        SpannableStringBuilder notes = new SpannableStringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                getResources().openRawResource(R.raw.release_notes), StandardCharsets.UTF_8))) {
+            String line;
+            boolean paragraphBreak = false;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty()) {
+                    paragraphBreak = true;
+                    continue;
+                }
+                boolean bullet = line.startsWith("• ");
+                if (notes.length() > 0) notes.append(bullet || paragraphBreak ? "\n\n" : "\n");
+                int start = notes.length();
+                notes.append(bullet ? line.substring(2) : line);
+                if (bullet) {
+                    notes.setSpan(new BulletSpan(dp(8)), start, notes.length(),
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                paragraphBreak = false;
+            }
+        } catch (IOException | Resources.NotFoundException e) {
+            Log.w(TAG, "Could not read bundled release notes", e);
+            notes.clear();
+        }
+        return notes.length() > 0 ? notes : getString(R.string.about_whats_new_unavailable);
+    }
+
     /** Hidden diagnostics menu: currently only the expand-everything history switch, which is
      *  slow by design and therefore kept out of the Display menu. */
     void debugDialog() {
@@ -209,7 +307,7 @@ public final class AboutActivity extends Activity {
         expandAll.setChecked(BalanceData.getExpandAllHistory(this));
         expandAll.setOnCheckedChangeListener((b, on) -> BalanceData.setExpandAllHistory(this, on));
         box.addView(expandAll, new LinearLayout.LayoutParams(-1, -2));
-        showDialog(new android.app.AlertDialog.Builder(this)
+        showDialog(new AlertDialog.Builder(this)
             .setTitle(getString(R.string.debug_menu_title))
             .setView(box)
             .setPositiveButton(android.R.string.ok, null)
@@ -277,8 +375,8 @@ public final class AboutActivity extends Activity {
     /** For as long as the lock is enabled the screen content stays hidden from recents and
      *  screenshots, regardless of the current unlock state — see {@link MainActivity}. */
     private void updateSecureFlag() {
-        if (LockManager.isEnabled(this)) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        if (LockManager.isEnabled(this)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
 
     TextView section(String h, String b) {

@@ -212,6 +212,11 @@
 
     <string name="about_title">درباره</string>
     <string name="about_back">بازگشت</string>
+    <string name="about_whats_new">تازه‌ها</string>
+    <string name="about_whats_new_summary">تغییرات این نسخه را ببینید</string>
+    <string name="about_whats_new_in_version">تازه‌های نسخهٔ %1$s</string>
+    <string name="about_whats_new_unavailable">یادداشت‌های انتشار این نسخه در دسترس نیست.</string>
+    <string name="about_whats_new_close">بستن</string>
     <string name="about_show_intro_label">معرفی برنامه</string>
     <string name="about_show_intro_value">نمایش دوبارهٔ معرفی برنامه</string>
     <string name="tagline_offline_bank_balance">موجودی بانکی، بدون اینترنت</string>

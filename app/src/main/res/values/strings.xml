@@ -212,6 +212,11 @@
 
     <string name="about_title">About</string>
     <string name="about_back">Back</string>
+    <string name="about_whats_new">What’s new</string>
+    <string name="about_whats_new_summary">See what changed in this version</string>
+    <string name="about_whats_new_in_version">What’s new in %1$s</string>
+    <string name="about_whats_new_unavailable">Release notes aren’t available for this version.</string>
+    <string name="about_whats_new_close">Close</string>
     <string name="about_show_intro_label">Introduction</string>
     <string name="about_show_intro_value">Show the first-run introduction again</string>
     <string name="tagline_offline_bank_balance">Offline bank balance</string>

@@ -52,7 +52,7 @@ Make it yours with **Persian or English**, Persian or Gregorian calendars, Toman
 
 Balance needs **SMS access** to read supported messages. It does not connect to your bank: missing messages can leave gaps, and the latest SMS balance may not be your current balance. Accounts are shown separately when Balance can recognize their account numbers. Android restrictions can delay reminders.
 
-Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can keep GitHub downloads updated.
+Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can keep GitHub downloads updated. See what changed in your installed version under **About → What’s new**, even offline.
 
 ## Help Balance grow
 

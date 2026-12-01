@@ -9,4 +9,5 @@
     <item name="dashboard_bank_list" type="id" />
     <item name="dashboard_empty_state" type="id" />
     <item name="dashboard_action_dock" type="id" />
+    <item name="about_whats_new_row" type="id" />
 </resources>
