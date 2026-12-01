@@ -1,0 +1,16 @@
+<resources>
+    <string name="own_transfer_label">انتقال بین حساب‌های خودتان</string>
+    <string name="own_transfer_link">پیوند انتقال</string>
+    <string name="own_transfer_view">مشاهدهٔ انتقال</string>
+    <string name="own_transfer_loading">در حال یافتن تراکنش‌های هم‌مبلغ…</string>
+    <string name="own_transfer_load_failed">جزئیات انتقال بارگیری نشد. دوباره تلاش کنید.</string>
+    <string name="own_transfer_stale">این تراکنش‌ها تغییر کرده‌اند یا از قبل پیوند دارند. تاریخچه را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="own_transfer_save_failed">تغییر انتقال ذخیره نشد. دوباره تلاش کنید.</string>
+    <string name="own_transfer_linked">انتقال پیوند خورد</string>
+    <string name="own_transfer_unlinked">پیوند انتقال برداشته شد</string>
+    <string name="own_transfer_summary_switch">حذف انتقال‌های پیوندخورده از مجموع</string>
+    <string name="own_transfer_summary_hint">این خلاصه انتقال‌های پیوندخورده را حساب نمی‌کند. فهرست تراکنش‌ها، جمع‌های آن و خروجی CSV همچنان مبلغ‌های اصلی را نشان می‌دهند.</string>
+    <string name="own_transfer_unaccounted_separate">اختلاف موجودی · جدا از مجموع‌های خلاصه</string>
+    <string name="own_transfer_unaccounted_in">ورودی: %1$s</string>
+    <string name="own_transfer_unaccounted_out">خروجی: %1$s</string>
+</resources>

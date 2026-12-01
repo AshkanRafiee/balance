@@ -253,6 +253,7 @@ public final class HistoryActivity extends Activity {
     private boolean historyScanRunning, historyScanAgain;
     private int historyScanStarts;
     private String renderedTransactionsRevision, renderedCashRevision, renderedMetadataRevision,
+        renderedTransferRevision,
         renderedState;
     private String renderingState;
     private static volatile CountDownLatch renderGateStarted;
@@ -632,6 +633,7 @@ public final class HistoryActivity extends Activity {
     /** Drops every dialog window before the activity can be covered by the lock or destroyed. */
     private void dismissDialogs() {
         residualNoteUiEpoch++;
+        clearTransferUndo();
         cashEditor.dismiss();
         // Invalidate progress posts before dismissing windows. Neither operation ends the worker.
         exportUiGen++;
@@ -2868,6 +2870,7 @@ public final class HistoryActivity extends Activity {
         final String previousTransactions = renderedTransactionsRevision;
         final String previousCash = renderedCashRevision;
         final String previousMetadata = renderedMetadataRevision;
+        final String previousTransfers = renderedTransferRevision;
         final WorkProgress renderProgress = new WorkProgress() {
             @Override public void stage(int stageResId) {
                 setLoadingStage(gen, uiGen, stageResId);
@@ -2886,7 +2889,8 @@ public final class HistoryActivity extends Activity {
                         && (cashScope || (previousTransactions != null
                             && previousTransactions.equals(TransactionStore.revision(app))))
                         && sameRevision(previousCash, CashStore.revision(app))
-                        && sameRevision(MetadataStore.revision(app), previousMetadata)) {
+                        && sameRevision(MetadataStore.revision(app), previousMetadata)
+                        && sameRevision(OwnTransfers.revision(app), previousTransfers)) {
                     deliverRender(() -> {
                         if (gen == renderGen && !lifecycleStale(uiGen)) {
                             restoreScrollAfterLayout(gen, uiGen);
@@ -2967,6 +2971,7 @@ public final class HistoryActivity extends Activity {
                     renderedTransactionsRevision = completed.revisionStamp.transactions;
                     renderedCashRevision = completed.revisionStamp.cash;
                     renderedMetadataRevision = completed.revisionStamp.metadata;
+                    renderedTransferRevision = completed.revisionStamp.transfers;
                     renderedState = state;
                     scopeChoicesCache = null;
                     invalidateTagNames();
@@ -3001,7 +3006,7 @@ public final class HistoryActivity extends Activity {
                         }
                         emptyState();
                     } else {
-                        body.addView(heroCard(lists), margin(0, 0, 0, 6));
+                        body.addView(heroCard(completed), margin(0, 0, 0, 6));
                         body.addView(breakdownHeading(completed.movementCount),
                             margin(0, 16, 0, 12));
                         allYears = lists.years;
@@ -3288,6 +3293,8 @@ public final class HistoryActivity extends Activity {
         body.addView(wrap, margin(12, 0, 12, 0));
     }
 
+    private static final String PREF_EXCLUDE_OWN_TRANSFERS = "history_exclude_own_transfers";
+
     /** The hero: an accent rail, the gross deposits and withdrawals for the active scope with
      *  the net underneath, then — at All-time scope only — today / this month / this year as
      *  three equal columns separated by hairline dividers. The net alone hid the volume (a small
@@ -3296,7 +3303,7 @@ public final class HistoryActivity extends Activity {
      *  under a range filter, where they would merely repeat the scoped figure (a Today range
      *  would show the same number four times). Under a deposits/withdrawals direction filter
      *  the hero collapses to that side only, where the second column would always read zero. */
-    private LinearLayout heroCard(Lists lists) {
+    private LinearLayout heroCard(HistoryReader.Result result) {
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setBackground(heroGradient());
@@ -3317,28 +3324,62 @@ public final class HistoryActivity extends Activity {
         top.addView(label, labelParams);
         hero.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
-        BigInteger dep = lists.totalDep;
-        BigInteger wit = lists.totalWit;
-        BigInteger net = lists.total;
-        if (filter.direction == DIR_DEPOSIT) {
+        LinearLayout totals = ExpressiveUi.column(this);
+        Filter summaryFilter = filter;
+        android.content.SharedPreferences preferences =
+            getSharedPreferences(BalanceData.PREFS_PREF, MODE_PRIVATE);
+        boolean excludeTransfers = preferences.getBoolean(PREF_EXCLUDE_OWN_TRANSFERS, false);
+        boolean showMode = result.transferSummary != null
+            && (excludeTransfers || !result.transfers.isEmpty());
+        if (showMode) {
+            android.widget.Switch mode = new android.widget.Switch(this);
+            mode.setText(R.string.own_transfer_summary_switch);
+            mode.setTextColor(fg);
+            mode.setSwitchPadding(dp(12));
+            mode.setMinHeight(dp(48));
+            mode.setChecked(excludeTransfers);
+            mode.setOnCheckedChangeListener((button, checked) -> {
+                preferences.edit().putBoolean(PREF_EXCLUDE_OWN_TRANSFERS, checked).apply();
+                renderHeroTotals(totals, result, summaryFilter, checked);
+            });
+            hero.addView(mode, margin(0, 6, 0, 0));
+        }
+        hero.addView(totals, margin(0, 0, 0, 0));
+        renderHeroTotals(totals, result, summaryFilter, showMode && excludeTransfers);
+        return hero;
+    }
+
+    private void renderHeroTotals(LinearLayout hero, HistoryReader.Result result, Filter summaryFilter,
+            boolean adjusted) {
+        hero.removeAllViews();
+        HistoryReader.TransferSummary transfers = result.transferSummary;
+        HistoryReader.Stats summary = adjusted ? transfers.allTime : result.allTime;
+        BigInteger dep = summary.deposits;
+        BigInteger wit = summary.withdrawals;
+        BigInteger net = summary.sum;
+        if (adjusted) {
+            hero.addView(text(getString(R.string.own_transfer_summary_hint), 12, muted),
+                margin(0, 0, 0, 2));
+        }
+        if (summaryFilter.direction == DIR_DEPOSIT) {
             hero.addView(heroGrossCell(getString(R.string.history_filter_deposits), dep, depFg,
-                28, lists.totalHasCash), margin(0, 10, 0, 0));
-        } else if (filter.direction == DIR_WITHDRAWAL) {
+                28, summary.hasCash), margin(0, 10, 0, 0));
+        } else if (summaryFilter.direction == DIR_WITHDRAWAL) {
             hero.addView(heroGrossCell(getString(R.string.history_filter_withdrawals), wit.negate(),
-                witFg, 28, lists.totalHasCash), margin(0, 10, 0, 0));
+                witFg, 28, summary.hasCash), margin(0, 10, 0, 0));
         } else {
             // Gross in/out side by side; the net stays as the secondary line below.
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(heroGrossCell(getString(R.string.history_filter_deposits), dep, depFg,
-                24, lists.totalHasCash), new LinearLayout.LayoutParams(0, -2, 1));
+                24, summary.hasCash), new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout.LayoutParams grossDividerParams = new LinearLayout.LayoutParams(
                 dp(1), dp(44));
             grossDividerParams.setMargins(dp(12), dp(6), dp(12), dp(6));
             row.addView(hairDivider(), grossDividerParams);
             row.addView(heroGrossCell(getString(R.string.history_filter_withdrawals), wit.negate(),
-                witFg, 24, lists.totalHasCash), new LinearLayout.LayoutParams(0, -2, 1));
+                witFg, 24, summary.hasCash), new LinearLayout.LayoutParams(0, -2, 1));
             hero.addView(row, margin(0, 10, 0, 0));
 
             LinearLayout netRow = new LinearLayout(this);
@@ -3346,7 +3387,7 @@ public final class HistoryActivity extends Activity {
             netRow.setGravity(Gravity.CENTER_VERTICAL);
             netRow.addView(text(getString(R.string.history_net), 12, muted, medium()),
                 new LinearLayout.LayoutParams(-2, -2));
-            TextView netValue = bold(signedAmount(net, lists.totalHasCash), 13,
+            TextView netValue = bold(signedAmount(net, summary.hasCash), 13,
                 valueColor(net.signum()));
             fitToWidth(netValue, 13, 10, 0);
             LinearLayout.LayoutParams netValueParams = new LinearLayout.LayoutParams(-2, -2);
@@ -3362,8 +3403,22 @@ public final class HistoryActivity extends Activity {
             }
         }
 
+        if (adjusted && result.hasResiduals) {
+            HistoryReader.Stats unaccounted = transfers.unaccounted;
+            hero.addView(text(getString(R.string.own_transfer_unaccounted_separate), 12,
+                warnFg, medium()), margin(0, 12, 0, 0));
+            if (unaccounted.deposits.signum() != 0) {
+                hero.addView(text(getString(R.string.own_transfer_unaccounted_in,
+                    signedAmount(unaccounted.deposits, false)), 13, fg), margin(0, 3, 0, 0));
+            }
+            if (unaccounted.withdrawals.signum() != 0) {
+                hero.addView(text(getString(R.string.own_transfer_unaccounted_out,
+                    signedAmount(unaccounted.withdrawals, false)), 13, fg), margin(0, 3, 0, 0));
+            }
+        }
+
         // Period stats row, at All-time scope only (see the method javadoc).
-        if (filter.rangePreset == RANGE_ALL) {
+        if (summaryFilter.rangePreset == RANGE_ALL) {
             // Hairline divider.
             View hair = new View(this);
             hair.setBackgroundColor(divider);
@@ -3376,26 +3431,28 @@ public final class HistoryActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(periodCell(getString(R.string.history_today), lists.todayDep,
-                lists.todayWit, todayColor, lists.todayHasCash),
+            HistoryReader.Stats today = adjusted ? transfers.today : result.today;
+            HistoryReader.Stats month = adjusted ? transfers.month : result.month;
+            HistoryReader.Stats year = adjusted ? transfers.year : result.year;
+            row.addView(periodCell(getString(R.string.history_today), today.deposits,
+                today.withdrawals, todayColor, today.hasCash),
                 new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout.LayoutParams todayDividerParams = new LinearLayout.LayoutParams(
                 dp(1), dp(50));
             todayDividerParams.setMargins(dp(10), dp(6), dp(10), dp(6));
             row.addView(hairDivider(), todayDividerParams);
-            row.addView(periodCell(getString(R.string.history_this_month), lists.monthDep,
-                lists.monthWit, monthColor, lists.monthHasCash),
+            row.addView(periodCell(getString(R.string.history_this_month), month.deposits,
+                month.withdrawals, monthColor, month.hasCash),
                 new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout.LayoutParams monthDividerParams = new LinearLayout.LayoutParams(
                 dp(1), dp(50));
             monthDividerParams.setMargins(dp(10), dp(6), dp(10), dp(6));
             row.addView(hairDivider(), monthDividerParams);
-            row.addView(periodCell(getString(R.string.history_this_year), lists.yearDep,
-                lists.yearWit, yearColor, lists.yearHasCash),
+            row.addView(periodCell(getString(R.string.history_this_year), year.deposits,
+                year.withdrawals, yearColor, year.hasCash),
                 new LinearLayout.LayoutParams(0, -2, 1));
             hero.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
-        return hero;
     }
 
     /** The hero's scope label follows the active range, so the big figure is never misread as a
@@ -4569,6 +4626,147 @@ public final class HistoryActivity extends Activity {
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(!busy);
     }
 
+    private boolean transferSaving;
+    private View transferUndo;
+    private final Runnable expireTransferUndo = this::clearTransferUndo;
+
+    private boolean isLinkedTransfer(Transaction transaction) {
+        return historyResult != null && historyResult.transfers.counterpart(transaction) != null;
+    }
+
+    private void showBankTransaction(Transaction transaction) {
+        FigureExplanation.showTransaction(this, transaction, this::showDialog,
+            () -> annotationUiActive(residualNoteUiEpoch), () -> noteDialog(transaction),
+            OwnTransfers.isEligible(transaction) ? () -> openTransfer(transaction) : null,
+            isLinkedTransfer(transaction));
+    }
+
+    private void openTransfer(Transaction source) {
+        int epoch = residualNoteUiEpoch;
+        if (!annotationUiActive(epoch) || transferSaving) return;
+        Context app = getApplicationContext();
+        android.os.CancellationSignal cancel = new android.os.CancellationSignal();
+        AlertDialog loading = new AlertDialog.Builder(this)
+            .setTitle(R.string.own_transfer_label)
+            .setMessage(R.string.own_transfer_loading)
+            .setNegativeButton(android.R.string.cancel, (dialog, which) -> cancel.cancel())
+            .create();
+        loading.setOnCancelListener(dialog -> cancel.cancel());
+        showDialog(loading, cancel::cancel);
+        new Thread(() -> {
+            Transaction partner = null;
+            List<Transaction> candidates = null;
+            try {
+                synchronized (BalanceData.class) {
+                    if (cancel.isCanceled() || epoch != residualNoteUiEpoch
+                            || LockManager.isSessionLocked()) return;
+                    partner = OwnTransfers.snapshot(app).counterpart(source);
+                    if (partner == null) candidates = OwnTransfers.candidates(app, source, cancel);
+                }
+            } catch (Exception ignored) {
+                // No account details in logs.
+            }
+            Transaction linked = partner;
+            List<Transaction> choices = candidates;
+            runOnUiThread(() -> {
+                if (!annotationUiActive(epoch) || cancel.isCanceled() || !loading.isShowing()) return;
+                loading.dismiss();
+                if (linked != null) {
+                    showDialog(OwnTransferEditor.linked(this, source, linked,
+                        () -> showBankTransaction(linked),
+                        () -> {
+                            if (!annotationUiActive(epoch)) return;
+                            showDialog(OwnTransferEditor.confirmUnlink(this, source, linked,
+                                () -> saveTransfer(context -> OwnTransfers.unlink(context, source, linked)
+                                    ? this::showTransferUnlinked : null)));
+                        }));
+                } else if (choices != null) {
+                    showDialog(OwnTransferEditor.choose(this, source, choices, candidate -> {
+                        if (!annotationUiActive(epoch)) return;
+                        showDialog(OwnTransferEditor.confirmLink(this, source, candidate,
+                            () -> saveTransfer(context -> {
+                                OwnTransfers.Undo undo = OwnTransfers.link(context, source, candidate);
+                                return undo == null ? null : () -> showTransferUndo(undo);
+                            })));
+                    }));
+                } else {
+                    Toast.makeText(this, R.string.own_transfer_load_failed, Toast.LENGTH_SHORT).show();
+                }
+            });
+        }, "own-transfer-load").start();
+    }
+
+    private interface TransferEdit {
+        /** Returns the success action for the UI thread, or null if the edit is stale. */
+        Runnable apply(Context context) throws Exception;
+    }
+
+    private void saveTransfer(TransferEdit edit) {
+        int epoch = residualNoteUiEpoch;
+        if (transferSaving || !annotationUiActive(epoch)) return;
+        transferSaving = true;
+        clearTransferUndo();
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            int error = R.string.own_transfer_stale;
+            Runnable saved = null;
+            try {
+                synchronized (BalanceData.class) {
+                    if (epoch == residualNoteUiEpoch && !LockManager.isSessionLocked()) {
+                        saved = edit.apply(app);
+                    }
+                }
+            } catch (Exception failure) {
+                error = R.string.own_transfer_save_failed;
+            }
+            int outcome = error;
+            Runnable onSaved = saved;
+            runOnUiThread(() -> {
+                transferSaving = false;
+                if (!annotationUiActive(epoch)) return;
+                render();
+                if (onSaved != null) onSaved.run();
+                else Toast.makeText(this, outcome, Toast.LENGTH_SHORT).show();
+            });
+        }, "own-transfer-save").start();
+    }
+
+    private void showTransferUnlinked() {
+        Toast.makeText(this, R.string.own_transfer_unlinked, Toast.LENGTH_SHORT).show();
+    }
+
+    private void showTransferUndo(OwnTransfers.Undo operation) {
+        LinearLayout notice = ExpressiveUi.row(this);
+        notice.setBackground(rounded(card, ExpressiveUi.RADIUS_CONTROL));
+        notice.setPaddingRelative(dp(12), dp(4), dp(4), dp(4));
+        TextView label = text(getString(R.string.own_transfer_linked), 14, fg);
+        label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        notice.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView undo = ExpressiveUi.button(this, getString(R.string.commitments_undo), false);
+        undo.setOnClickListener(view -> saveTransfer(context -> OwnTransfers.undo(context, operation)
+            ? this::showTransferUnlinked : null));
+        notice.addView(undo);
+        transferUndo = notice;
+        rootLayout.addView(notice, margin(0, 6, 0, 0));
+        int timeout = 8000;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.view.accessibility.AccessibilityManager accessibility =
+                getSystemService(android.view.accessibility.AccessibilityManager.class);
+            if (accessibility != null) timeout = accessibility.getRecommendedTimeoutMillis(timeout,
+                android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT
+                    | android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS);
+        }
+        loadingHandler.postDelayed(expireTransferUndo, timeout);
+    }
+
+    private void clearTransferUndo() {
+        loadingHandler.removeCallbacks(expireTransferUndo);
+        if (transferUndo != null) {
+            rootLayout.removeView(transferUndo);
+            transferUndo = null;
+        }
+    }
+
     /** One movement: bank badge, bank name with time, the account number it hit, and the signed
      *  amount. In a per-bank view every row is the same bank, so the time alone identifies it and
      *  the badge/name are dropped — but the account number stays in both scopes, because a movement's
@@ -4583,8 +4781,7 @@ public final class HistoryActivity extends Activity {
         boolean cash = CashStore.isCash(t);
         cell.setOnClickListener(v -> {
             if (cash) showCashDetails(t);
-            else FigureExplanation.showTransaction(this, t, this::showDialog,
-                () -> historyResumed, () -> noteDialog(t));
+            else showBankTransaction(t);
         });
 
         LinearLayout row = new LinearLayout(this);
@@ -4631,6 +4828,9 @@ public final class HistoryActivity extends Activity {
         // facts, so all of them are shown. The reason and the channel are quiet and uneditable — they
         // are the bank's own words, read out of the message, not a note anyone can change here.
         int inset = perBank ? 0 : 39;
+        boolean linked = !cash && isLinkedTransfer(t);
+        if (linked) addChip(cell, getString(R.string.own_transfer_label), false,
+            chipBg, accent, medium(), inset);
         String key = BalanceData.noteKey(t);
         HistoryReader.Metadata metadata = pageMetadata.get(key);
         String caption = BankRules.reasonCaption(this, metadata == null ? null : metadata.reason);
@@ -4657,6 +4857,7 @@ public final class HistoryActivity extends Activity {
         said.add(getString(R.string.history_row_amount,
             t.amount >= 0 ? getString(R.string.history_deposit)
                 : getString(R.string.history_withdrawal), amountText));
+        if (linked) said.add(getString(R.string.own_transfer_label));
         if (caption != null) said.add(getString(R.string.row_fact_reason, caption));
         if (channel != null) said.add(getString(R.string.row_fact_channel, channel));
         if (merchant != null) said.add(getString(R.string.row_fact_merchant, merchant));

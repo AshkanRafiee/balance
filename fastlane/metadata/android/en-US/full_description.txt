@@ -8,6 +8,7 @@ See your money clearly:
 - Configurable warnings for old balances, plus a home-screen widget
 - Explanations for individual account balances and history entries
 - Deposits and withdrawals by day, month and year; filter and search, with recent matches opened automatically and older history still expandable
+- Link transfers between your own bank accounts and leave them out of the combined summary, while keeping both entries in History
 - Unaccounted rows for changes between balance statements that recorded transactions do not explain — not invented transactions or guesses about missing payments
 - Bank-stated reasons, payment channels and matched merchants when available; an OTP alone never confirms a transaction
 - Save private notes and reusable tags together; export your filtered view as CSV

@@ -37,6 +37,21 @@ time printed in the message from when the phone received it. If the bank event
 time is unknown, Balance may use SMS arrival instead. Older or restored figures
 can lack a source, and Balance does not pick one when several messages match.
 
+### Transfers between your accounts
+
+Open a bank transaction in History and choose **Link transfer**. Pick the
+matching withdrawal or deposit from your other account and confirm. Balance
+suggests equal amounts but does not link them for you. Balance needs two
+identifiable entries from different bank accounts. If a fee was recorded separately,
+leave it as its own withdrawal. Transfers with a fee included in the withdrawal
+and a different amount deposited can’t be linked.
+
+In all-accounts History, turn on **Exclude linked transfers** to leave both
+entries out of the summary, even if they fall on different dates. Unaccounted
+amounts are shown separately there. The activity list, account totals and CSV
+still show the original entries. You can undo a new link, or open either entry
+and choose **View transfer** to see the other entry or unlink them.
+
 ### What “Unaccounted” means
 
 An **Unaccounted** row is the net change between two reported balances minus
@@ -45,7 +60,8 @@ closing statement. For example, if the bank reports a drop of 500,000 rials and
 the recorded movements net to a drop of 400,000 rials, the unaccounted amount
 is −100,000 rials.
 
-That difference contributes to history totals but is not an identified payment.
+That difference contributes to the regular History totals but is not an
+identified payment.
 It does not tell you when, why or how many movements took place. Changing your
 search or filters does not recalculate the difference from the visible rows.
 A delayed message can reduce or close the gap if it fits the statement period
@@ -105,7 +121,7 @@ parse. This is separate from the SMS in your messaging app.
   details, as well as matching Unaccounted rows. It does not include copies of
   the source messages and is not a restorable backup.
 - **Data → Create backup** writes a password-encrypted file containing saved
-  balances, transaction history, notes, tags, bank-provided details, commitments
+  balances, transaction history, transfer links, notes, tags, bank-provided details, commitments
   and their records, and retained bank SMS. The message records can include
   original text and sender details, including one-time codes if the original
   text contains them. Reporting redaction does not apply to the encrypted
@@ -114,7 +130,9 @@ parse. This is separate from the SMS in your messaging app.
   and cannot recover it for you.
 - **Data → Restore backup** needs the backup password and the same or a newer
   Balance version than the one that created the file. Choose which sections
-  to merge. Older backup balances do not replace newer saved ones. Restored
+  to merge. Restoring transactions can also restore a transfer link when both
+  entries are available and neither conflicts with a link you already saved.
+  Older backup balances do not replace newer saved ones. Restored
   commitments keep their saved per-date amount edits. If the same commitment
   already exists, merging keeps its current settings and amount edits. It won't
   bring back an old amount edit you reset. Bringing back deleted commitments is
@@ -140,7 +158,7 @@ Balance cannot control what those destinations do with it.
 ### Only reset if you want to rebuild from the inbox
 
 **Data → Full reset** requires two confirmations. It deletes saved balances,
-history, message records, account exclusions and all commitments, including
+history, transfer links, message records, account exclusions and all commitments, including
 their paid or skipped records. It deletes notes and tags only if you select
 that option. Display and lock preferences stay as they are.
 

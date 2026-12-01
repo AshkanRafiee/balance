@@ -35,7 +35,8 @@ final class FigureExplanation {
     }
 
     static void showTransaction(Activity activity, Transaction transaction,
-            Consumer<AlertDialog> presenter, BooleanSupplier isActive, Runnable edit) {
+            Consumer<AlertDialog> presenter, BooleanSupplier isActive, Runnable edit,
+            Runnable transfer, boolean linked) {
         String header = identity(activity, transaction.bank, transaction.account) + "\n"
             + money(activity, transaction.amount) + "\n"
             + activity.getString(R.string.figure_recorded, time(activity, transaction.date));
@@ -63,7 +64,8 @@ final class FigureExplanation {
                 if (note == null && tags.isEmpty()) paragraph(out, context.getString(R.string.figure_no_annotation));
             }
             return out.toString();
-        }, edit, activity.getString(R.string.figure_edit));
+        }, edit, activity.getString(R.string.figure_edit), transfer, transfer == null ? null
+            : activity.getString(linked ? R.string.own_transfer_view : R.string.own_transfer_link));
     }
 
     static void showResidual(Activity activity, Residual residual, Consumer<AlertDialog> presenter,
@@ -89,6 +91,12 @@ final class FigureExplanation {
 
     private static void show(Activity activity, String header, Consumer<AlertDialog> presenter,
             BooleanSupplier isActive, Details details, Runnable edit, String editLabel) {
+        show(activity, header, presenter, isActive, details, edit, editLabel, null, null);
+    }
+
+    private static void show(Activity activity, String header, Consumer<AlertDialog> presenter,
+            BooleanSupplier isActive, Details details, Runnable edit, String editLabel,
+            Runnable extra, String extraLabel) {
         if (!usable(activity, isActive)) return;
         AtomicBoolean attached = new AtomicBoolean(true);
         TextView text = new TextView(activity);
@@ -103,6 +111,9 @@ final class FigureExplanation {
             .setTitle(R.string.figure_title).setView(scroll).setPositiveButton(android.R.string.ok, null);
         if (edit != null) builder.setNeutralButton(editLabel, (dialog, which) -> {
             if (usable(activity, isActive)) edit.run();
+        });
+        if (extra != null) builder.setNegativeButton(extraLabel, (dialog, which) -> {
+            if (usable(activity, isActive)) extra.run();
         });
         AlertDialog dialog = builder.create();
         presenter.accept(dialog);

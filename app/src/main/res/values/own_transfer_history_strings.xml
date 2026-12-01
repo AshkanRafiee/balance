@@ -1,0 +1,16 @@
+<resources>
+    <string name="own_transfer_label">Transfer between your accounts</string>
+    <string name="own_transfer_link">Link transfer</string>
+    <string name="own_transfer_view">View transfer</string>
+    <string name="own_transfer_loading">Looking up matching activity…</string>
+    <string name="own_transfer_load_failed">Couldn’t load transfer details. Try again.</string>
+    <string name="own_transfer_stale">These entries changed or are already linked. Check History and try again.</string>
+    <string name="own_transfer_save_failed">Couldn’t save the transfer change. Try again.</string>
+    <string name="own_transfer_linked">Transfer linked</string>
+    <string name="own_transfer_unlinked">Transfer unlinked</string>
+    <string name="own_transfer_summary_switch">Exclude linked transfers</string>
+    <string name="own_transfer_summary_hint">This summary excludes linked transfers. The activity list, its subtotals and CSV still show the original amounts.</string>
+    <string name="own_transfer_unaccounted_separate">Unaccounted · separate from summary totals</string>
+    <string name="own_transfer_unaccounted_in">Money in: %1$s</string>
+    <string name="own_transfer_unaccounted_out">Money out: %1$s</string>
+</resources>

@@ -2,6 +2,8 @@ package com.ashkanrafiee.balance;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -254,6 +256,67 @@ public class HistoryReaderTest {
                 assertEquals(java.math.BigInteger.valueOf(-37), result.total);
             }
         }
+    }
+
+    @Test public void adjustedSummaryKeepsBookedRowsAndSeparatesUnaccountedBothDirections()
+            throws Exception {
+        boolean cashWasEnabled = CashStore.isEnabled(context);
+        CashStore.setEnabled(context, false);
+        try {
+            Transaction out = new Transaction(BANK, ACCOUNT, epoch(2026, 1, 31),
+                -100L, 895L, "transfer-out", "transfer-out-source");
+            Transaction in = new Transaction("Saman", "222", epoch(2026, 2, 1),
+                100L, 607L, "transfer-in", "transfer-in-source");
+            String incomingDay = CalDate.fromGregorian(2026, 2, 1, false).key();
+            assertTrue(BalanceData.writeTransactions(context, Arrays.asList(
+                new Transaction(BANK, ACCOUNT, epoch(2026, 1, 30), 200L, 1000L, "start-a", null),
+                new Transaction("Saman", "222", epoch(2026, 1, 30), 10L, 500L, "start-b", null),
+                out, in, new Transaction(BANK, ACCOUNT, epoch(2026, 2, 2), -25L, "fee"))));
+            HistoryReader.RevisionStamp before = HistoryReader.RevisionStamp.current(context, false);
+            assertNotNull(OwnTransfers.link(context, out, in));
+            assertFalse(before.sameData(HistoryReader.RevisionStamp.current(context, false)));
+
+            HistoryReader.Request all = HistoryReader.Request.all(false, 1);
+            try (HistoryReader.Result summary = HistoryReader.summaryWithResiduals(context, all);
+                 HistoryReader.Result oracle = HistoryReader.reference(context, all)) {
+                assertEquals(5, summary.movementCount);
+                assertEquals(2, summary.residualCount);
+                assertAmounts(summary.allTime, 317, -130);
+                assertAmounts(summary.transferSummary.allTime, 210, -25);
+                assertAmounts(summary.transferSummary.unaccounted, 7, -5);
+                assertAmounts(oracle.transferSummary.allTime, 210, -25);
+                assertAmounts(oracle.transferSummary.unaccounted, 7, -5);
+                assertAmounts(summary.daySummaries.get(incomingDay).stats, 107, 0);
+            }
+
+            HistoryActivity.Filter february = new HistoryActivity.Filter(HistoryActivity.DIR_ALL,
+                HistoryActivity.RANGE_CUSTOM, CalDate.fromGregorian(2026, 2, 1, false),
+                CalDate.fromGregorian(2026, 2, 28, false));
+            HistoryReader.Request filtered = new HistoryReader.Request(false, 1, (String) null,
+                null, february, "", null, Collections.singleton(incomingDay), 1, 4);
+            try (HistoryReader.Result summary = HistoryReader.summaryWithResiduals(context, filtered)) {
+                assertAmounts(summary.allTime, 107, -25);
+                assertAmounts(summary.transferSummary.allTime, 0, -25);
+                assertAmounts(summary.transferSummary.unaccounted, 7, 0);
+                Transaction onPage = summary.requestedDayRows.get(incomingDay).transactions.get(0);
+                assertEquals(out.sig, summary.transfers.counterpart(onPage).sig);
+            }
+
+            HistoryReader.Request oneAccount = new HistoryReader.Request(false, 1, "Saman", "222",
+                february, "", null, null, 0, 0);
+            try (HistoryReader.Result summary = HistoryReader.summaryWithResiduals(context, oneAccount)) {
+                assertNull(summary.transferSummary);
+                assertAmounts(summary.allTime, 107, 0);
+                assertEquals(out.sig, summary.transfers.counterpart(in).sig);
+            }
+        } finally {
+            CashStore.setEnabled(context, cashWasEnabled);
+        }
+    }
+
+    private static void assertAmounts(HistoryReader.Stats stats, long deposits, long withdrawals) {
+        assertEquals(BigInteger.valueOf(deposits), stats.deposits);
+        assertEquals(BigInteger.valueOf(withdrawals), stats.withdrawals);
     }
 
     @Test public void summaryWithResiduals_searchesAndLoadsResidualNotes() throws Exception {

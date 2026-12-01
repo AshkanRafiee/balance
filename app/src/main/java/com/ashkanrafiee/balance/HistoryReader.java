@@ -70,6 +70,7 @@ final class HistoryReader {
         final String transactions;
         final String cash;
         final String metadata;
+        final String transfers;
         final String today;
         final boolean iran;
         private final TimeZone zone;
@@ -80,6 +81,7 @@ final class HistoryReader {
             this.transactions = TransactionStore.revision(context);
             this.cash = CashStore.revision(context);
             this.metadata = MetadataStore.revision(context);
+            this.transfers = OwnTransfers.revision(context);
             this.today = today.key();
             this.iran = iran;
             this.zone = (TimeZone) zone.clone();
@@ -103,7 +105,8 @@ final class HistoryReader {
                 && zone.getID().equals(other.zone.getID()) && zone.hasSameRules(other.zone)
                 && Objects.equals(transactions, other.transactions)
                 && Objects.equals(cash, other.cash)
-                && Objects.equals(metadata, other.metadata);
+                && Objects.equals(metadata, other.metadata)
+                && Objects.equals(transfers, other.transfers);
         }
 
         @Override public int hashCode() {
@@ -111,7 +114,7 @@ final class HistoryReader {
         }
 
         int dataHashCode() {
-            return Objects.hash(transactions, cash, metadata, today, iran, zone.getID());
+            return Objects.hash(transactions, cash, metadata, transfers, today, iran, zone.getID());
         }
     }
 
@@ -230,6 +233,9 @@ final class HistoryReader {
         final Stats today;
         final Stats month;
         final Stats year;
+        final OwnTransfers.Snapshot transfers;
+        /** Only populated for combined History, using the same filters as the booked totals. */
+        final TransferSummary transferSummary;
 
         // Direct aliases make the result convenient for the eventual hero/header adapter and keep
         // the names close to HistoryActivity.Lists without retaining that UI model.
@@ -259,7 +265,8 @@ final class HistoryReader {
         private HistoryTimeline timeline;
 
         private Result(boolean reference, boolean residualsComplete, Stats allTime, Stats today,
-                Stats month, Stats year,
+                Stats month, Stats year, OwnTransfers.Snapshot transfers,
+                TransferSummary transferSummary,
                 List<YearSummary> years, Map<String, DaySummary> daySummaries,
                 Map<String, DayRows> requestedDayRows, List<Transaction> visibleTransactions,
                 List<Residual> visibleResiduals, long residualCount, HistoryTimeline timeline,
@@ -275,6 +282,8 @@ final class HistoryReader {
             this.today = today;
             this.month = month;
             this.year = year;
+            this.transfers = transfers;
+            this.transferSummary = transferSummary;
             this.total = allTime.sum;
             this.todayTotal = today.sum;
             this.monthTotal = month.sum;
@@ -324,9 +333,23 @@ final class HistoryReader {
         /** Independent ownership of immutable summary data and the same encrypted spool. */
         synchronized Result retain() {
             if (timeline == null) throw new IllegalStateException("history result is closed");
-            return new Result(reference, residualsComplete, allTime, today, month, year, years,
+            return new Result(reference, residualsComplete, allTime, today, month, year, transfers,
+                transferSummary, years,
                 daySummaries, requestedDayRows, visibleTransactions, visibleResiduals,
                 residualCount, timeline.retain(), iranCalendar, revisionStamp);
+        }
+    }
+
+    /** Recorded activity after removing confirmed own transfers, with unaccounted changes separate. */
+    static final class TransferSummary {
+        final Stats allTime, today, month, year, unaccounted;
+
+        TransferSummary(Stats allTime, Stats today, Stats month, Stats year, Stats unaccounted) {
+            this.allTime = allTime;
+            this.today = today;
+            this.month = month;
+            this.year = year;
+            this.unaccounted = unaccounted;
         }
     }
 
@@ -541,8 +564,10 @@ final class HistoryReader {
         BalanceData.ensureResetComplete(context);
         synchronized (BalanceData.class) {
             if (cancel != null) cancel.throwIfCanceled();
+            OwnTransfers.Snapshot transfers = cashOnly(request)
+                ? OwnTransfers.Snapshot.EMPTY : OwnTransfers.snapshot(context);
             HistoryTimeline.Builder timeline = HistoryTimeline.open(context);
-            Accumulator accumulator = new Accumulator(context, request, timeline);
+            Accumulator accumulator = new Accumulator(context, request, timeline, transfers);
             try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
                 Matcher matcher = new Matcher(context, request, metadata);
                 boolean stageResiduals = residuals && !cashOnly(request)
@@ -672,7 +697,9 @@ final class HistoryReader {
             }
         }
 
-        Accumulator accumulator = new Accumulator(context, request);
+        OwnTransfers.Snapshot transfers = cashOnly(request)
+            ? OwnTransfers.Snapshot.EMPTY : OwnTransfers.snapshot(context);
+        Accumulator accumulator = new Accumulator(context, request, null, transfers);
         for (Transaction transaction : visibleTransactions) accumulator.addTransaction(transaction);
         for (Residual residual : visibleResiduals) accumulator.addResidual(residual);
         return accumulator.result(true, true, visibleTransactions, visibleResiduals, null, null, null);
@@ -889,6 +916,12 @@ final class HistoryReader {
         Stats freeze() {
             return new Stats(deposits, withdrawals, movementCount, hasCash);
         }
+
+        Stats excluding(MutableStats excluded) {
+            return new Stats(deposits.subtract(excluded.deposits),
+                withdrawals.subtract(excluded.withdrawals),
+                movementCount - excluded.movementCount, hasCash);
+        }
     }
 
     private static final class MutableDay {
@@ -926,6 +959,8 @@ final class HistoryReader {
         final MutableStats today = new MutableStats();
         final MutableStats month = new MutableStats();
         final MutableStats year = new MutableStats();
+        final OwnTransfers.Snapshot transfers;
+        final AdjustedTotals adjusted;
         final TreeMap<Integer, MutableYear> years = new TreeMap<>(Collections.reverseOrder());
         final CalDate todayDate;
         final TimeZone timeZone;
@@ -934,22 +969,26 @@ final class HistoryReader {
         long residualOrdinal;
         long residualCount;
 
-        Accumulator(Context context, Request request, HistoryTimeline.Builder timeline) {
+        Accumulator(Context context, Request request, HistoryTimeline.Builder timeline,
+                OwnTransfers.Snapshot transfers) {
             this.context = context;
             this.request = request;
             this.timeline = timeline;
+            this.transfers = transfers;
+            this.adjusted = transfers.available && request.banks.isEmpty() && request.accounts.isEmpty()
+                ? new AdjustedTotals() : null;
             this.todayDate = CalDate.today(request.iran);
             this.timeZone = TimeZone.getDefault();
             this.searchSettings = new SearchSettings(context);
         }
 
-        Accumulator(Context context, Request request) {
-            this(context, request, null);
-        }
-
         void addTransaction(Transaction transaction) throws Exception {
-            CalDate date = add(transaction.date, transaction.amount, true,
-                CashStore.isCash(transaction));
+            boolean cash = CashStore.isCash(transaction);
+            BigInteger amount = BigInteger.valueOf(transaction.amount);
+            CalDate date = add(transaction.date, amount, true, cash);
+            if (adjusted != null && transfers.counterpart(transaction) != null) {
+                adjusted.exclude(amount, date, todayDate, true);
+            }
             if (timeline != null) {
                 timeline.addTransaction(date.key(), transaction, transactionOrdinal);
                 transactionOrdinal = nextOrdinal(transactionOrdinal);
@@ -957,16 +996,20 @@ final class HistoryReader {
         }
 
         void addResidual(Residual residual) throws Exception {
-            CalDate date = add(residual.toDate, residual.amount, false, false);
+            BigInteger amount = BigInteger.valueOf(residual.amount);
+            CalDate date = add(residual.toDate, amount, false, false);
             residualCount++;
+            if (adjusted != null) {
+                adjusted.exclude(amount, date, todayDate, false);
+                adjusted.unaccounted.add(amount, false, false);
+            }
             if (timeline != null) {
                 timeline.addResidual(date.key(), residual, residualOrdinal);
                 residualOrdinal = nextOrdinal(residualOrdinal);
             }
         }
 
-        private CalDate add(long dateMillis, long rials, boolean movement, boolean cash) {
-            BigInteger amount = BigInteger.valueOf(rials);
+        private CalDate add(long dateMillis, BigInteger amount, boolean movement, boolean cash) {
             CalDate date = calendarDate(dateMillis, request.iran, dateCalendar());
             allTime.add(amount, movement, cash);
             if (date.sameDay(todayDate)) today.add(amount, movement, cash);
@@ -1041,8 +1084,13 @@ final class HistoryReader {
                     : Collections.unmodifiableList(new ArrayList<>(transactions));
                 List<Residual> visibleResidual = residuals == null ? null
                     : Collections.unmodifiableList(new ArrayList<>(residuals));
+                TransferSummary transferSummary = adjusted == null ? null : new TransferSummary(
+                    allTime.excluding(adjusted.allTime), today.excluding(adjusted.today),
+                    month.excluding(adjusted.month), year.excluding(adjusted.year),
+                    adjusted.unaccounted.freeze());
                 Result result = new Result(reference, residualsComplete, allTime.freeze(), today.freeze(),
-                    month.freeze(), year.freeze(), yearResults, dayResults, rowResults, visibleTx,
+                    month.freeze(), year.freeze(), transfers, transferSummary,
+                    yearResults, dayResults, rowResults, visibleTx,
                     visibleResidual, residualCount, snapshot, request.iran,
                     reference ? null : new RevisionStamp(context, request.iran, todayDate, timeZone,
                         searchSettings));
@@ -1057,6 +1105,23 @@ final class HistoryReader {
             if (timeline != null) {
                 timeline.close();
                 timeline = null;
+            }
+        }
+    }
+
+    private static final class AdjustedTotals {
+        final MutableStats allTime = new MutableStats();
+        final MutableStats today = new MutableStats();
+        final MutableStats month = new MutableStats();
+        final MutableStats year = new MutableStats();
+        final MutableStats unaccounted = new MutableStats();
+
+        void exclude(BigInteger amount, CalDate date, CalDate current, boolean movement) {
+            allTime.add(amount, movement, false);
+            if (date.sameDay(current)) today.add(amount, movement, false);
+            if (date.year == current.year) {
+                year.add(amount, movement, false);
+                if (date.month == current.month) month.add(amount, movement, false);
             }
         }
     }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="own_transfer_editor_choose_title">پیوند انتقال</string>
+    <string name="own_transfer_editor_source">تراکنش انتخاب‌شده</string>
+    <string name="own_transfer_editor_choose_help">تراکنش دیگر را انتخاب کنید. نتایج شامل تراکنش‌های خارج از فیلترهای تاریخچه هم می‌شوند و نزدیک‌ترین تاریخ‌ها اول می‌آیند.</string>
+    <string name="own_transfer_editor_search">جست‌وجوی بانک، انتهای شماره‌حساب یا تاریخ</string>
+    <string name="own_transfer_editor_no_candidates">هیچ تراکنش قابل پیوندی پیدا نشد.</string>
+    <string name="own_transfer_editor_no_search_matches">نتیجه‌ای برای این جست‌وجو پیدا نشد.</string>
+    <string name="own_transfer_editor_amount">%1$s: %2$s</string>
+    <string name="own_transfer_editor_bank_account">%1$s · حساب %2$s</string>
+    <string name="own_transfer_editor_confirm_title">این دو تراکنش پیوند داده شوند؟</string>
+    <string name="own_transfer_editor_confirm_help">فقط اگر هر دو حساب مال شماست، این تراکنش‌ها را به هم پیوند دهید. هر دو در تاریخچه می‌مانند و می‌توانید آن‌ها را از خلاصهٔ مجموع کنار بگذارید.</string>
+    <string name="own_transfer_editor_link">پیوند</string>
+    <string name="own_transfer_editor_open_other">باز کردن تراکنش دیگر</string>
+    <string name="own_transfer_editor_unlink_title">پیوند این انتقال برداشته شود؟</string>
+    <string name="own_transfer_editor_unlink_help">با برداشتن پیوند، هیچ تراکنشی حذف نمی‌شود.</string>
+    <string name="own_transfer_editor_unlink">برداشتن پیوند</string>
+</resources>
