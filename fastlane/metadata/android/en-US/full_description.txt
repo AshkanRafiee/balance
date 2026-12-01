@@ -30,6 +30,6 @@ Stay in control:
 
 Balance does not upload your data. Report, sharing, CSV export and backup hand selected data only to the app or location you choose.
 
-Free and open source. Read this version’s changes offline in About → What’s new. Report a bank message or balance that looks wrong through Report.
+Free and open source. Get started with a short guide you can reopen from About, where you can also read what’s new offline. Report a bank message or balance that looks wrong through Report.
 
 Support development: https://github.com/AshkanRafiee/balance#donate
