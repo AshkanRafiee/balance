@@ -1224,6 +1224,7 @@ final class BalanceData {
                     .remove(KEY_RECENT_MOVEMENTS).remove(KEY_TX_REASONS).remove(KEY_TX_CHANNELS);
             if (alsoNotes) data.remove(KEY_TX_NOTES).remove(KEY_TX_TAGS)
                 .remove(KEY_RESIDUAL_NOTE_PROVENANCE);
+            OwnTransfers.clearFrom(data);
             data.remove(KEY_PENDING_RESIDUAL_NOTE_MIGRATIONS);
             data.remove(KEY_PENDING_TRANSACTION_METADATA_MIGRATIONS);
             data.remove(KEY_SOURCE_PENDING_BALANCE).remove(KEY_SOURCE_PENDING_HISTORY);

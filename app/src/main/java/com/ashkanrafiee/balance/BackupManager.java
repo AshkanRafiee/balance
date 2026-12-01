@@ -265,6 +265,8 @@ final class BackupManager {
         TransactionStore.forEach(context, 256, transaction -> writeTransaction(json, transaction));
         json.endArray();
 
+        OwnTransfers.writeBackup(context, json);
+
         json.name("metadata").beginObject();
         writeMetadata(context, json, MetadataStore.NOTES, false);
         writeMetadata(context, json, MetadataStore.REASONS, false);

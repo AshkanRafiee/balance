@@ -46,11 +46,11 @@ import org.json.JSONObject;
 /**
  * Strict, bounded-memory restore for the authenticated framed backup format.
  *
- * <p>The authenticated stream is consumed into a disposable SQLite database. Every staged value is
- * encrypted with a fresh row codec; the database contains only ordering columns and keyed indexes.
- * The database is committed only after the JSON document and the authenticated footer have both
- * been consumed. A separate {@link DataGeneration.Stage} receives the merge and is published only
- * after every store operation succeeds.
+ * <p>The authenticated stream is staged in a disposable SQLite database and a bounded in-memory
+ * list of own-transfer links. Values written to disk are encrypted with a fresh row codec. The
+ * database is committed only after the JSON document and authenticated footer have been consumed.
+ * A separate {@link DataGeneration.Stage} receives the merge and is published only after every
+ * store operation succeeds.
  */
 final class BackupV2Restore {
     private static final int BALANCE = 1;
@@ -80,6 +80,7 @@ final class BackupV2Restore {
     /** Optional note context added without changing the framed schema or older backup requirements. */
     private static final int SECTION_RESIDUAL_NOTE_PROVENANCE = 1 << 8;
     private static final int SECTION_CASH = 1 << 9;
+    private static final int SECTION_OWN_TRANSFERS = 1 << 10;
     private static final int ALL_SECTIONS = SECTION_SCHEMA | SECTION_BALANCES
         | SECTION_TRANSACTIONS | SECTION_METADATA | SECTION_COMMITMENTS;
 
@@ -684,6 +685,10 @@ final class BackupV2Restore {
                     seen |= bit;
                     parseTransactions(json, stage);
                     break;
+                case "ownTransfers":
+                    seen = once(seen, SECTION_OWN_TRANSFERS, "duplicate own transfers section");
+                    stage.ownTransfers = reader.readOwnTransfers(json);
+                    break;
                 case "metadata":
                     bit = SECTION_METADATA;
                     if ((seen & bit) != 0) throw invalid("duplicate metadata section");
@@ -733,16 +738,39 @@ final class BackupV2Restore {
         json.endObject();
         if ((seen & ALL_SECTIONS) != ALL_SECTIONS
                 || (seen & ~(ALL_SECTIONS | SECTION_SOURCES | SECTION_COMMITMENT_DELETIONS
-                    | SECTION_APP_VERSION | SECTION_RESIDUAL_NOTE_PROVENANCE | SECTION_CASH)) != 0)
+                    | SECTION_APP_VERSION | SECTION_RESIDUAL_NOTE_PROVENANCE | SECTION_CASH
+                    | SECTION_OWN_TRANSFERS)) != 0)
             throw invalid("incomplete backup sections");
     }
 
-    /** Limits each raw Cash token before JsonReader can allocate an arbitrarily large string. */
+    /** Bounds the raw input to parsers for Cash fragments and own-transfer records. */
     private static final class FramedPayloadReader extends FilterReader {
         private int remaining = -1;
 
         FramedPayloadReader(InputStreamReader input) {
             super(input);
+        }
+
+        List<OwnTransfers.Link> readOwnTransfers(JsonReader json) throws Exception {
+            // The store limits its snapshot size; stage this list until authentication completes.
+            remaining = OwnTransfers.MAX_LINK_RECORD_CHARS;
+            try {
+                List<OwnTransfers.Link> links = new ArrayList<>();
+                Set<OwnTransfers.Link> seen = new HashSet<>();
+                json.beginArray();
+                while (json.hasNext()) {
+                    if (links.size() == OwnTransfers.MAX_LINKS)
+                        throw invalid("too many own transfer links");
+                    OwnTransfers.Link link = OwnTransfers.readBackupLink(json);
+                    if (!seen.add(link)) throw invalid("duplicate own transfer");
+                    links.add(link);
+                    remaining = OwnTransfers.MAX_LINK_RECORD_CHARS;
+                }
+                json.endArray();
+                return links;
+            } finally {
+                remaining = -1;
+            }
         }
 
         String readCash(JsonReader json) throws Exception {
@@ -773,7 +801,7 @@ final class BackupV2Restore {
 
         @Override public int read(char[] buffer, int offset, int length) throws IOException {
             if (remaining < 0 || length == 0) return super.read(buffer, offset, length);
-            if (remaining == 0) throw new IOException("cash snapshot too large");
+            if (remaining == 0) throw new IOException("backup record too large");
             int count = super.read(buffer, offset, Math.min(length, remaining));
             if (count > 0) remaining -= count;
             return count;
@@ -1422,6 +1450,10 @@ final class BackupV2Restore {
             mergeCommitmentDeletions(context, stage, result, includeDeleted);
         }
         result.metadataChanged |= DottedAccountMigration.normalizeStage(context);
+        // Resolve both endpoints against the transaction identities that survived the merge and
+        // account normalization, inside the same generation that will publish the transactions.
+        if (selection.contains(BackupManager.Section.TRANSACTIONS) && !stage.ownTransfers.isEmpty())
+            result.metadataChanged |= OwnTransfers.mergeBackup(context, stage.ownTransfers);
         return result;
     }
 
@@ -1794,7 +1826,7 @@ final class BackupV2Restore {
     }
     private interface DeletionVisitor { void accept(String id) throws Exception; }
 
-    /** Disposable encrypted input rows. Its only plaintext lifetime is one parser row. */
+    /** Disposable restore input. Database rows are decrypted one at a time. */
     private static final class InputStage implements AutoCloseable {
         final Context context;
         final String name;
@@ -1803,6 +1835,7 @@ final class BackupV2Restore {
         final EncryptedRowCodec codec;
         final byte[] indexKey;
         final Mac index;
+        List<OwnTransfers.Link> ownTransfers = Collections.emptyList();
         long nextRow;
         long nextCommitment;
         long nextEvent;

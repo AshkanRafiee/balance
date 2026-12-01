@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -170,6 +171,28 @@ final class TransactionStore {
         access(context, false, true, false, s -> {
             if (s == null) return null;
             s.visit(pageSize, visitor);
+            return null;
+        });
+    }
+
+    static final class EventIdentity {
+        final String signature;
+        final long date;
+        final String content;
+
+        EventIdentity(String signature, long date, String content) {
+            this.signature = signature;
+            this.date = date;
+            this.content = content;
+        }
+    }
+
+    /** Visits indexed candidates for an event once per stored row. The caller proves identity. */
+    static void forEachEventCandidate(Context context, Collection<EventIdentity> identities,
+            Visitor visitor) throws Exception {
+        if (identities.isEmpty()) return;
+        access(context, false, true, false, session -> {
+            if (session != null) session.visitEventCandidates(identities, visitor);
             return null;
         });
     }
@@ -758,6 +781,35 @@ final class TransactionStore {
                 }
             }
             return new Page(rows, next, more, revision);
+        }
+
+        void visitEventCandidates(Collection<EventIdentity> identities, Visitor visitor)
+                throws Exception {
+            Set<String> signatures = new HashSet<>();
+            Set<String> contents = new HashSet<>();
+            for (EventIdentity identity : identities) {
+                if (identity.signature != null)
+                    signatures.add(signatureDigest(identity.signature, identity.date));
+                if (identity.content != null) contents.add(digest("content", identity.content));
+            }
+            visitByDigest("sig_digest", signatures, Collections.emptySet(), visitor);
+            visitByDigest("content_digest", contents, signatures, visitor);
+        }
+
+        private void visitByDigest(String column, Set<String> digests, Set<String> visitedSignatures,
+                Visitor visitor) throws Exception {
+            List<String> values = new ArrayList<>(digests);
+            for (int offset = 0; offset < values.size(); offset += DEFAULT_PAGE_SIZE) {
+                List<String> batch = values.subList(offset,
+                    Math.min(offset + DEFAULT_PAGE_SIZE, values.size()));
+                String placeholders = String.join(",", Collections.nCopies(batch.size(), "?"));
+                try (Cursor cursor = db.query(TABLE, ROW_COLUMNS, column + " IN (" + placeholders + ")",
+                        batch.toArray(new String[0]), null, null, null)) {
+                    while (cursor.moveToNext()) {
+                        if (!visitedSignatures.contains(cursor.getString(2))) visitor.accept(decode(cursor));
+                    }
+                }
+            }
         }
 
         Transaction find(Transaction incoming) throws Exception {
