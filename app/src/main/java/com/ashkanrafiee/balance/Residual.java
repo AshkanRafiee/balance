@@ -62,6 +62,11 @@ final class Residual {
         return BalanceData.storageKey(bank, account);
     }
 
+    /** Older releases could calculate this bracket before Iran Zamin accounts were identified. */
+    boolean isUnassignedZamin() {
+        return account == null && "Zamin".equals(bank);
+    }
+
     /**
      * The stable metadata identity for this residual. It deliberately excludes the amount and the
      * number of movements: both are derived values that can change when a delayed message fills the

@@ -1,6 +1,7 @@
 package com.ashkanrafiee.balance;
 
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.AlertDialog;
@@ -246,6 +247,53 @@ public class HistoryResidualUiTest {
         } finally {
             dismissExplanation(dialog);
         }
+    }
+
+    @Test public void savedZaminGapNote_remainsEditableWithoutShowingTheOldAmount() {
+        BalanceData.reset(ctx, true);
+        long base = todayNoon();
+        Residual oldGap = new Residual("Zamin", null, base - 120_000L, base, -2_000_000L, 1);
+        String note = "January transfer to check";
+        BalanceData.setNote(ctx, oldGap, note);
+        assertTrue(BalanceData.writeTransactions(ctx, Arrays.asList(
+            new Transaction("Zamin", ACCOUNT, oldGap.fromDate, -30_000_000L,
+                290_000_000L, "a", null),
+            new Transaction("Zamin", ACCOUNT, oldGap.toDate, -5_000_000L,
+                285_000_000L, "b", null))));
+        scenario = androidx.test.core.app.ActivityScenario.launch(new Intent(ctx, HistoryActivity.class)
+            .putExtra(HistoryActivity.EXTRA_BANK, "Zamin")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        String title = ctx.getString(R.string.residual_saved_zamin_notes);
+        await(() -> findByText(title) != null, 20_000);
+        assertNotNull(findByText(ctx.getString(R.string.residual_saved_zamin_description)));
+        assertNull(findByText(ctx.getString(R.string.residual_label)));
+        assertNull(findByTextContaining("2,000,000"));
+
+        AlertDialog archive = openExplanation(view -> view.isClickable()
+            && view.getContentDescription() != null
+            && view.getContentDescription().toString().startsWith(title));
+        scenario.onActivity(activity -> {
+            android.widget.ListView list = archive.getListView();
+            assertTrue(list.getCount() == 1);
+            assertTrue(list.performItemClick(list.getChildAt(0), 0, list.getItemIdAtPosition(0)));
+        });
+        await(() -> {
+            boolean[] cleared = {false};
+            scenario.onActivity(activity -> {
+                for (AlertDialog dialog : HistoryActivity.shownDialogsForTest(activity)) {
+                    if (!dialog.isShowing()) continue;
+                    View text = find(dialog.getWindow().getDecorView(), view ->
+                        view instanceof android.widget.EditText
+                            && note.contentEquals(((android.widget.EditText) view).getText()));
+                    if (text == null) continue;
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+                    cleared[0] = true;
+                }
+            });
+            return cleared[0];
+        }, 10_000);
+        await(() -> findByText(title) == null, 10_000);
+        assertNull(BalanceData.getNote(ctx, oldGap));
     }
 
     // -----------------------------------------------------------------------

@@ -1003,7 +1003,7 @@ final class BalanceData {
             boolean keepProvenance = text != null && !text.trim().isEmpty();
             List<Transaction> slot = new ArrayList<>();
             String destination = null;
-            if (keepProvenance) {
+            if (keepProvenance && !residual.isUnassignedZamin()) {
                 TransactionStore.forEach(context, 256, transaction -> {
                     if (residual.key().equals(transactionCompositeKey(transaction))
                             && transaction.date >= residual.fromDate && transaction.date <= residual.toDate)
@@ -3026,6 +3026,7 @@ final class BalanceData {
         Map<String, String> candidateDestinations = new LinkedHashMap<>();
         Map<String, List<String>> sourcesByDestination = new HashMap<>();
         for (Residual residual : before) {
+            if (residual.isUnassignedZamin()) continue;
             String source = residualNoteKey(residual);
             if (remaining.contains(source)) continue;
             List<Transaction> freshSlot = freshBySlot.get(residual.key());
@@ -3273,15 +3274,20 @@ final class BalanceData {
             Map<String, String> sourceNotes = new HashMap<>();
             Map<String, Integer> sourcesPerDestination = new HashMap<>();
             if (residual) {
+                readResidualNoteProvenance(context).forEach((key, old) -> {
+                    if (old.isUnassignedZamin() && pending.containsKey(key)) conflicted.add(key);
+                });
                 for (Map.Entry<String, String> entry : pending.entrySet()) {
-                    if (!transactionKeys.contains(entry.getValue())) continue;
+                    if (conflicted.contains(entry.getKey())
+                            || !transactionKeys.contains(entry.getValue())) continue;
                     String note = MetadataStore.getNote(context, entry.getKey());
                     sourceNotes.put(entry.getKey(), note);
                     if (note != null) sourcesPerDestination.merge(entry.getValue(), 1, Integer::sum);
                 }
             }
             for (Map.Entry<String, String> entry : pending.entrySet()) {
-                if (!transactionKeys.contains(entry.getValue())) continue;
+                if (conflicted.contains(entry.getKey())
+                        || !transactionKeys.contains(entry.getValue())) continue;
                 // A retry can run long after its source text was committed. Keep conflicting
                 // residual words and provenance unattached instead of letting local-first metadata
                 // migration preserve the target while silently deleting the source. A missing

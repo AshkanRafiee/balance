@@ -18,7 +18,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -216,6 +218,26 @@ final class HistoryResidualReader {
     static List<Residual> read(Context context, String bank, String account, int maxResults)
             throws Exception {
         return read(context, bank, account, DEFAULT_PAGE_SIZE, maxResults);
+    }
+
+    /** Saved note identities for previously shown accountless Iran Zamin gaps, newest first.
+     *  These brackets come from note provenance and are never emitted as current gaps. */
+    static List<Residual> readSavedUnassignedZaminNotes(Context context) throws Exception {
+        synchronized (BalanceData.class) {
+            Map<String, Residual> candidates = new LinkedHashMap<>();
+            BalanceData.readResidualNoteProvenance(context).forEach((key, residual) -> {
+                if (residual.isUnassignedZamin()) candidates.put(key, residual);
+            });
+            if (candidates.isEmpty()) return Collections.emptyList();
+            List<Residual> notes = new ArrayList<>();
+            try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
+                for (String key : metadata.texts(MetadataStore.NOTES, candidates.keySet()).keySet())
+                    notes.add(candidates.get(key));
+            }
+            notes.sort(Comparator.comparingLong((Residual r) -> r.toDate).reversed()
+                .thenComparing(Comparator.comparingLong((Residual r) -> r.fromDate).reversed()));
+            return notes;
+        }
     }
 
     private static void requireContext(Context context) {

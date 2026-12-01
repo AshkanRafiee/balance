@@ -134,6 +134,27 @@ public class HistoryResidualReaderTest {
         assertResidualsEqual(expected, HistoryResidualReader.read(context, "Zamin", account, 2, 20));
     }
 
+    @Test public void zaminSavedNotesUseTheirOriginalBracketsWithoutCreatingGaps() throws Exception {
+        long d = epoch(2026, 9, 10);
+        Residual saved = new Residual("Zamin", null, d, d + DAY, -20L, 1);
+        Residual cleared = new Residual("Zamin", null, d + DAY, d + 2 * DAY, -50L, 1);
+        Residual otherBank = new Residual(MELLAT, null, d, d + DAY, -50L, 1);
+        Residual namedAccount = new Residual("Zamin", "123", d, d + DAY, -50L, 1);
+        BalanceData.setNote(context, saved, "old note");
+        BalanceData.setNote(context, cleared, "not retained");
+        BalanceData.setNote(context, cleared.noteKey(), null); // Provenance alone is insufficient.
+        BalanceData.setNote(context, otherBank, "another bank");
+        BalanceData.setNote(context, namedAccount, "known account");
+
+        assertTrue(BalanceData.writeTransactions(context, Arrays.asList(
+            new Transaction("Zamin", null, d + 2 * DAY, -100L, 800L, "open", null),
+            new Transaction("Zamin", null, d + 3 * DAY, -100L, 680L, "close", null))));
+        assertTrue(HistoryResidualReader.read(context, null, null, 1, 20).isEmpty());
+        assertResidualsEqual(Collections.singletonList(saved),
+            HistoryResidualReader.readSavedUnassignedZaminNotes(context));
+        assertEquals("old note", BalanceData.getNote(context, saved));
+    }
+
     @Test public void consumerFailure_isPropagatedAndAllTemporaryFilesAreRemoved() throws Exception {
         long d = epoch(2026, 9, 10);
         assertTrue(TransactionStore.replace(context, Arrays.asList(

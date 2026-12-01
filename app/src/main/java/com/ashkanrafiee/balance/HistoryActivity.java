@@ -2909,6 +2909,7 @@ public final class HistoryActivity extends Activity {
                     expandedSnapshot, seededSnapshot, expandAll, expansionKey, expansionActive,
                     previousExpansionKey, savedPreNarrowingDays, iran);
                 final Map<String, HistoryReader.DayRows> initialPages;
+                final List<Residual> savedZaminNotes;
                 synchronized (BalanceData.class) {
                     result = HistoryWarmup.take(banks, accounts, f, query, tagSelection, iran,
                         app, false);
@@ -2930,6 +2931,8 @@ public final class HistoryActivity extends Activity {
                         initialPages = seedPagesForHit(app, result,
                             plan.select(result.daySummaries.keySet()));
                     }
+                    savedZaminNotes = accounts.isEmpty() && (banks.isEmpty() || banks.contains("Zamin"))
+                        ? readSavedZaminNotes(app) : Collections.emptyList();
                 }
                 final Lists lists = listsFromSummary(result, initialPages);
                 final List<Residual> requestedResiduals = residualsFromPages(initialPages);
@@ -2944,7 +2947,7 @@ public final class HistoryActivity extends Activity {
                         return;
                     }
                     if (historyResult == null && historyScanRunning && lists.years.isEmpty()
-                            && !isCashScope()) {
+                            && savedZaminNotes.isEmpty() && !isCashScope()) {
                         // An unscanned empty snapshot is not an empty inbox. Keep cold progress
                         // until catch-up finishes, including an initially empty bank/account scope.
                         try { completed.close(); } catch (Exception e) {
@@ -2994,6 +2997,9 @@ public final class HistoryActivity extends Activity {
                     // The swap the user sees is the same single frame as before.
                     body.setVisibility(View.GONE);
                     body.removeAllViews();
+                    if (!lists.years.isEmpty()) body.addView(heroCard(lists), margin(0, 0, 0, 6));
+                    if (!savedZaminNotes.isEmpty())
+                        body.addView(savedZaminNotesCard(savedZaminNotes), margin(0, 0, 0, 6));
                     if (lists.years.isEmpty()) {
                         expandForNarrowing(expansionKey, expansionActive, lists.years);
                         if (canAddCashTransaction()) {
@@ -3001,7 +3007,6 @@ public final class HistoryActivity extends Activity {
                         }
                         emptyState();
                     } else {
-                        body.addView(heroCard(lists), margin(0, 0, 0, 6));
                         body.addView(breakdownHeading(completed.movementCount),
                             margin(0, 16, 0, 12));
                         allYears = lists.years;
@@ -3235,6 +3240,44 @@ public final class HistoryActivity extends Activity {
         List<Residual> only = new ArrayList<>();
         for (Residual r : residuals) if (account.equals(r.account)) only.add(r);
         return only;
+    }
+
+    private static List<Residual> readSavedZaminNotes(Context context) {
+        try {
+            return HistoryResidualReader.readSavedUnassignedZaminNotes(context);
+        } catch (Exception e) {
+            android.util.Log.w("BalanceHistory", "saved Iran Zamin notes read failed", e);
+            return Collections.emptyList();
+        }
+    }
+
+    private LinearLayout savedZaminNotesCard(List<Residual> notes) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(16), dp(12), dp(16), dp(12));
+        wrap.setBackground(ripple(rounded(card, 16)));
+        String title = getString(R.string.residual_saved_zamin_notes);
+        String description = getString(R.string.residual_saved_zamin_description);
+        wrap.addView(bold(title, 14, accent));
+        wrap.addView(text(description, 12, muted), margin(0, 4, 0, 0));
+        wrap.setContentDescription(title + ". " + description);
+        wrap.setFocusable(true);
+        wrap.setOnClickListener(view -> {
+            if (!historyResumed || LockManager.isSessionLocked()) return;
+            CharSequence[] dates = new CharSequence[notes.size()];
+            for (int i = 0; i < dates.length; i++) dates[i] = savedZaminNoteRange(notes.get(i));
+            showDialog(new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(dates, (dialog, index) -> residualNoteDialog(notes.get(index)))
+                .setPositiveButton(android.R.string.ok, null)
+                .create());
+        });
+        return wrap;
+    }
+
+    private String savedZaminNoteRange(Residual residual) {
+        return getString(R.string.residual_saved_zamin_range,
+            FigureExplanation.time(this, residual.fromDate), FigureExplanation.time(this, residual.toDate));
     }
 
     private void emptyState() {
@@ -4244,7 +4287,7 @@ public final class HistoryActivity extends Activity {
         final Context app = getApplicationContext();
         java.util.concurrent.atomic.AtomicBoolean active = new java.util.concurrent.atomic.AtomicBoolean(true);
         android.app.AlertDialog loading = new android.app.AlertDialog.Builder(this)
-            .setTitle(getString(R.string.residual_note_title, signedAmount(r.amount)))
+            .setTitle(residualNoteTitle(r))
             .setMessage(R.string.history_loading)
             .setNegativeButton(R.string.lock_cancel, (dialog, which) -> active.set(false))
             .create();
@@ -4286,11 +4329,17 @@ public final class HistoryActivity extends Activity {
                 active.set(false);
                 loading.dismiss();
                 if (LockManager.isSessionLocked()) return;
-                if (loaded) showResidualNoteEditor(r, existing);
-                else if (error != null)
+                if (loaded && (!r.isUnassignedZamin() || existing != null))
+                    showResidualNoteEditor(r, existing);
+                else if (error != null || loaded)
                     Toast.makeText(this, R.string.note_load_failed, Toast.LENGTH_SHORT).show();
             });
         }, "residual-note-load").start();
+    }
+
+    private String residualNoteTitle(Residual residual) {
+        return residual.isUnassignedZamin() ? getString(R.string.residual_saved_zamin_note)
+            : getString(R.string.residual_note_title, signedAmount(residual.amount));
     }
 
     /** Note-only editor for an unaccounted amount. Residuals deliberately have no tag editor. */
@@ -4302,7 +4351,7 @@ public final class HistoryActivity extends Activity {
             | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setHorizontallyScrolling(false);
         input.setGravity(Gravity.TOP | Gravity.START);
-        input.setHint(getString(R.string.residual_note_hint));
+        if (!r.isUnassignedZamin()) input.setHint(getString(R.string.residual_note_hint));
         input.setTextColor(fg);
         input.setHintTextColor(muted);
         input.setText(existing == null ? "" : existing);
@@ -4311,11 +4360,13 @@ public final class HistoryActivity extends Activity {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(dp(20), dp(10), dp(20), 0);
+        if (r.isUnassignedZamin())
+            wrap.addView(text(savedZaminNoteRange(r), 13, muted));
         wrap.addView(input);
 
         boolean hasNote = existing != null && !existing.isEmpty();
         android.app.AlertDialog.Builder dialogBuilder = new android.app.AlertDialog.Builder(this)
-            .setTitle(getString(R.string.residual_note_title, signedAmount(r.amount)))
+            .setTitle(residualNoteTitle(r))
             .setView(wrap)
             .setPositiveButton(getString(R.string.note_save), null)
             .setNegativeButton(getString(R.string.lock_cancel), null);
