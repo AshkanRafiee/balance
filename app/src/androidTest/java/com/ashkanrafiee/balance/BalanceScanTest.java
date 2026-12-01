@@ -511,9 +511,12 @@ public class BalanceScanTest {
         // Fail only writes for the retained SMS. Inbox capture and its checkpoint still work.
         try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
                 DataGeneration.context(ctx).getDatabasePath(SourceStore.DB_NAME).getPath(), null,
-                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+                 android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("CREATE TABLE zamin_write_gate (armed INTEGER)");
+            db.execSQL("INSERT INTO zamin_write_gate VALUES (1)");
             db.execSQL("CREATE TRIGGER fail_zamin_rekey BEFORE INSERT ON " + SourceStore.BALANCE_TABLE
-                + " WHEN NEW.source_id = " + source.id + " BEGIN SELECT RAISE(ABORT, 'test'); END");
+                + " WHEN NEW.source_id = " + source.id + " AND EXISTS (SELECT 1 FROM zamin_write_gate)"
+                + " BEGIN SELECT RAISE(ABORT, 'test'); END");
             try {
                 assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
                 assertEquals(367_511L, saved.get("Zamin").amount);
@@ -521,7 +524,7 @@ public class BalanceScanTest {
                 assertEquals(BankRules.VERSION, storedRulesVersion());
                 assertEquals(older, watermark());
             } finally {
-                db.execSQL("DROP TRIGGER fail_zamin_rekey");
+                db.execSQL("DELETE FROM zamin_write_gate");
             }
         }
         assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
