@@ -1308,37 +1308,64 @@ final class BalanceData {
     /** The set of excluded entries, each stored under its {@link #storageKey} — so exclusion is per
      *  account: {@code bank} for an account-less bank, {@code bank|account} for a specific one. */
     static Set<String> getExcluded(Context context) {
-        Set<String> set = new HashSet<>();
-        try {
-            String raw = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
-                .getString(KEY_EXCLUDED, null);
-            if (raw == null) return set;
-            boolean legacy = raw.indexOf('[') == 0;
-            JSONArray arr = new JSONArray(legacy ? raw : decrypt(raw));
-            boolean normalized = false;
-            for (int i = 0; i < arr.length(); i++) {
-                String old = arr.getString(i);
-                String canonical = DottedAccountMigration.storageKey(old);
-                set.add(canonical);
-                normalized |= !old.equals(canonical);
+        synchronized (EXCLUSIONS_LOCK) {
+            try {
+                return readExcluded(context);
+            } catch (Exception e) {
+                Log.w(TAG, "excluded entries unreadable; treating as none", e);
+                return new HashSet<>();
             }
-            if (legacy || normalized) setExcluded(context, set);
-        } catch (Exception e) {
-            Log.w(TAG, "excluded entries unreadable; treating as none", e);
         }
+    }
+
+    private static final Object EXCLUSIONS_LOCK = new Object();
+
+    private static Set<String> readExcluded(Context context) throws Exception {
+        Set<String> set = new HashSet<>();
+        String raw = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
+            .getString(KEY_EXCLUDED, null);
+        if (raw == null) return set;
+        boolean legacy = raw.indexOf('[') == 0;
+        JSONArray arr = new JSONArray(legacy ? raw : decrypt(raw));
+        boolean normalized = false;
+        for (int i = 0; i < arr.length(); i++) {
+            String old = arr.getString(i);
+            String canonical = DottedAccountMigration.storageKey(old);
+            set.add(canonical);
+            normalized |= !old.equals(canonical);
+        }
+        if (legacy || normalized) setExcluded(context, set);
         return set;
     }
 
     static void setExcluded(Context context, Set<String> excluded) {
-        try {
-            JSONArray arr = new JSONArray();
-            Set<String> canonical = new HashSet<>();
-            for (String key : excluded) canonical.add(DottedAccountMigration.storageKey(key));
-            for (String key : canonical) arr.put(key);
-            context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE).edit()
-                .putString(KEY_EXCLUDED, encrypt(arr.toString())).apply();
-        } catch (Exception e) {
-            Log.w(TAG, "excluded entries write failed", e);
+        synchronized (EXCLUSIONS_LOCK) {
+            try {
+                editExcluded(context, excluded).apply();
+            } catch (Exception e) {
+                Log.w(TAG, "excluded entries write failed", e);
+            }
+        }
+    }
+
+    private static SharedPreferences.Editor editExcluded(Context context, Set<String> excluded)
+            throws Exception {
+        JSONArray arr = new JSONArray();
+        Set<String> canonical = new HashSet<>();
+        for (String key : excluded) canonical.add(DottedAccountMigration.storageKey(key));
+        for (String key : canonical) arr.put(key);
+        return context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE).edit()
+            .putString(KEY_EXCLUDED, encrypt(arr.toString()));
+    }
+
+    private static void preserveZaminExclusion(Context context, String accountKey) throws Exception {
+        synchronized (EXCLUSIONS_LOCK) {
+            Set<String> excluded = readExcluded(context);
+            // Keep the old exclusion in case a later SMS is genuinely unassigned. Write the
+            // additional key before publishing the rekey so a retry cannot re-include the balance.
+            if (excluded.contains("Zamin") && excluded.add(accountKey)
+                    && !editExcluded(context, excluded).commit())
+                throw new IllegalStateException("balance exclusion could not be saved");
         }
     }
 
@@ -1352,17 +1379,22 @@ final class BalanceData {
     }
 
     static void toggleExcluded(Context context, String key) {
-        key = DottedAccountMigration.storageKey(key);
-        Set<String> excluded = getExcluded(context);
-        if (excluded.contains(key)) excluded.remove(key);
-        else excluded.add(key);
-        setExcluded(context, excluded);
+        synchronized (EXCLUSIONS_LOCK) {
+            try {
+                Set<String> excluded = readExcluded(context);
+                key = DottedAccountMigration.storageKey(key);
+                if (!excluded.add(key)) excluded.remove(key);
+                editExcluded(context, excluded).apply();
+            } catch (Exception e) {
+                Log.w(TAG, "excluded entry could not be changed", e);
+            }
+        }
     }
 
     /** An unassigned Zamin balance may overlap a named account. With one named account, show
      *  the fresher snapshot with its actual identity. With several, only the named balances can
      *  safely be added. Apply this to display copies so neither evidence nor snapshots are lost. */
-    static void limitZaminBalancesForDisplay(Map<String, Bank> balances) {
+    static void limitZaminBalancesForDisplay(Map<String, Bank> balances, Set<String> excluded) {
         Bank unassigned = balances.get("Zamin");
         if (unassigned == null) return;
         Map.Entry<String, Bank> onlyAccount = null;
@@ -1375,7 +1407,10 @@ final class BalanceData {
             onlyAccount = entry;
         }
         if (onlyAccount != null) {
+            // A newer unassigned balance might belong to the excluded account. Keep the
+            // explicitly excluded row visible rather than letting the unassigned row count.
             balances.remove(unassigned.date > onlyAccount.getValue().date
+                    && !isExcluded(excluded, onlyAccount.getKey())
                 ? onlyAccount.getKey() : "Zamin");
         }
     }
@@ -1700,10 +1735,13 @@ final class BalanceData {
         // inbox, so upgrade a source-proven retained snapshot before the legacy-slot cleanup can
         // replace it with an older message (possibly belonging to a different account).
         if (full)
-            matched += Math.max(0, migrateRetainedAccountBalance(context, current, sourceRows, now, "Wepod"));
+            matched += Math.max(0, migrateRetainedAccountBalance(context, current, sourceRows, now,
+                "Wepod", java.util.Collections.emptyMap()));
         boolean retryZamin = prefs.getBoolean(KEY_ZAMIN_BALANCE_RETRY, false);
+        Map<String, Long> rekeyedZaminArrivals = new HashMap<>();
         int zaminMigration = full || retryZamin
-            ? migrateRetainedAccountBalance(context, current, sourceRows, now, "Zamin") : 0;
+            ? migrateRetainedAccountBalance(context, current, sourceRows, now,
+                "Zamin", rekeyedZaminArrivals) : 0;
         matched += Math.max(0, zaminMigration);
         // A full re-scan that re-keys a bank's messages per account supersedes the legacy plain
         // bank slot (which pre-dates account extraction): drop it so the old merged balance is not
@@ -1769,6 +1807,20 @@ final class BalanceData {
                 boolean changed = existing == null || chosen.date > existing.date
                     || (!full && chosen.date == existing.date
                         && (Long) newestArr[2] == chosen.date);
+                Long rekeyedArrival = rekeyedZaminArrivals.get(key);
+                if (rekeyedArrival != null && existing != null && chosen.date == existing.date) {
+                    // On a migration retry, apply the same raw-arrival comparison as on the
+                    // full scan. A late-delivered older inbox snapshot must not replace it.
+                    changed = false;
+                    for (SourceEvidence source : sourceRows) {
+                        if (source.balance != null && source.balance == chosen.balance
+                                && key.equals(storageKey(source.balanceBank, source.balanceAccount))
+                                && source.balanceDate == chosen.date && source.arrival > rekeyedArrival) {
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
                 // A rules reparse may correct the same physical source to an earlier date or a
                 // different amount/account. Only prior observations proving the saved snapshot came
                 // from this source can override the normal no-regression rule.
@@ -1787,14 +1839,16 @@ final class BalanceData {
                         break;
                     }
                 }
-                if (superseded != null && !superseded.equals(key)) {
+                // The dedicated Zamin rekey owns its plain slot: it must not disappear if the
+                // retained observation or the exclusion could not be saved.
+                if (superseded != null && !"Zamin".equals(superseded) && !superseded.equals(key)) {
                     Bank obsoleteSnapshot = balanceSnapshots.get(superseded);
                     if (obsoleteSnapshot != null && current.get(superseded) == obsoleteSnapshot) {
                         current.remove(superseded);
                         if (!changed) matched++;
                     }
                 }
-                if (changed) {
+                if (changed && !(zaminMigration < 0 && "Zamin".equals(key))) {
                     matched++;
                     current.put(key, new Bank(bank, chosen.balance, chosen.date,
                         chosenSender != null ? chosenSender : (existing != null ? existing.sender : null),
@@ -1805,7 +1859,8 @@ final class BalanceData {
         }
         boolean sourceOk = captureSources(context, sourceRows, BankRules.VERSION,
             KEY_SOURCE_PENDING_BALANCE, KEY_SOURCE_FAILURE_BALANCE);
-        boolean holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_BALANCE, sourceOk);
+        boolean holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_BALANCE, sourceOk)
+            || (zaminMigration < 0 && rowsByKey.containsKey("Zamin"));
         if (progress != null) progress.stage(R.string.scan_stage_saving);
         if (!write(context, current) || (updateWindow && !saveRecentMovements(context, windows)))
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
@@ -1866,7 +1921,7 @@ final class BalanceData {
     /** Only exact, unique source proof may assign a retained bank-wide balance to an account.
      *  Missing or competing evidence deliberately leaves the existing legacy-slot fallback alone. */
     private static int migrateRetainedAccountBalance(Context context, Map<String, Bank> current,
-            List<SourceEvidence> sources, long now, String bank) {
+            List<SourceEvidence> sources, long now, String bank, Map<String, Long> rekeyedArrivals) {
         Bank saved = current.get(bank);
         if (saved == null || !bank.equals(saved.name) || saved.account != null) return 0;
         SourceStore.Source[] candidate = {null};
@@ -1898,12 +1953,24 @@ final class BalanceData {
         // In particular, a year-less date must use the original physical arrival, not today's year.
         long date = MessageDate.eventTime(source.rawBody, source.arrivalTime, BankRules.calendar(bank));
         String key = storageKey(bank, account);
+        Bank target = current.get(key);
+        boolean replaceTarget = target == null || date > target.date;
         if ("Zamin".equals(bank)) {
             // A deleted SMS cannot be replayed from the inbox after its plain slot is gone.
             // Make the new observation durable before replacing that slot.
             try {
+                preserveZaminExclusion(context, key);
+                if (target != null && date == target.date && balance != target.amount) {
+                    Long competingArrival = uniqueBalanceArrival(context, target);
+                    if (competingArrival == null || competingArrival == source.arrivalTime) return 0;
+                    replaceTarget = source.arrivalTime > competingArrival;
+                    rekeyedArrivals.put(key, Math.max(source.arrivalTime, competingArrival));
+                } else if (replaceTarget) {
+                    rekeyedArrivals.put(key, source.arrivalTime);
+                }
                 SourceStore.observeBalance(context, source, BankRules.VERSION, bank, account, date, balance);
             } catch (Exception e) {
+                rekeyedArrivals.remove(key);
                 Log.w(TAG, "retained account observation failed", e);
                 return -1;
             }
@@ -1916,12 +1983,28 @@ final class BalanceData {
             evidence.balance = balance;
             sources.add(evidence);
         }
-        Bank target = current.get(key);
-        if (target == null || date > target.date)
-            current.put(key, new Bank(bank, balance, date, source.sender, account));
+        if (replaceTarget) current.put(key, new Bank(bank, balance, date, source.sender, account));
         current.remove(bank);
 
         return 1;
+    }
+
+    private static Long uniqueBalanceArrival(Context context, Bank target) throws Exception {
+        long[] arrival = {0};
+        int[] matches = {0};
+        SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
+            if (!target.name.equals(source.bank) || source.arrivalTime <= 0
+                    || !java.util.Objects.equals(target.sender, source.sender)) return;
+            for (SourceStore.BalanceObservation observation : balances) {
+                if (target.name.equals(observation.bank) && target.account.equals(observation.account)
+                        && target.date == observation.date && target.amount == observation.balance) {
+                    matches[0]++;
+                    arrival[0] = source.arrivalTime;
+                    break;
+                }
+            }
+        });
+        return matches[0] == 1 ? arrival[0] : null;
     }
 
     private static Map<SourceEvidence, String> balanceSourceReplacements(Context context,
@@ -3528,12 +3611,20 @@ final class BalanceData {
      *  references: documented double deliveries can carry different card text. */
     private static String movementSig(String bank, String sender, String body, String account,
             long date) {
+        return movementSig(bank, sender, body, account, date,
+            account == null && "Zamin".equals(bank) ? contentHash(sender, body) : null);
+    }
+
+    private static String movementSig(String bank, String sender, String body, String account,
+            long date, String content) {
         String base = messageSig(sender, body, account);
         if (base == null) return null;
         boolean dated = date < Long.MAX_VALUE && MessageDate.eventTime(body, date + 1,
             BankRules.calendar(bank)) == date;
         Matcher ref = SmsPatterns.EVENT_REFERENCE.matcher(normalizeLetters(digits(body)));
         String reference = ref.find() ? ref.group(1) : "";
+        // An unassigned slot can hold several accounts, even at the same minute and balance.
+        if (account == null && "Zamin".equals(bank) && content != null) reference += "." + content;
         return "e2:" + base + ":" + (dated ? "d" : "a") + ":" + reference + ":" + date;
     }
 
@@ -3551,7 +3642,11 @@ final class BalanceData {
 
     static boolean sameMovement(Transaction a, Transaction b) {
         if (!a.bank.equals(b.bank) || !java.util.Objects.equals(a.account, b.account)) return false;
-        if (a.sig == null || b.sig == null) return legacyEntryKey(a).equals(legacyEntryKey(b));
+        if (isUnassignedZamin(a) && a.content != null && b.content != null
+                && !a.content.equals(b.content)) return false;
+        if (a.sig == null || b.sig == null)
+            return legacyEntryKey(a).equals(legacyEntryKey(b))
+                && (!isUnassignedZamin(a) || matchesStatedMovement(a, b));
         return sameMovementSig(a.sig, a.date, b.sig, b.date);
     }
 
@@ -3633,7 +3728,8 @@ final class BalanceData {
     }
 
     private static boolean matchesStatedMovement(Transaction a, Transaction b) {
-        return a.amount == b.amount && a.balance != null && a.balance.equals(b.balance);
+        return a.amount == b.amount && a.balance != null && a.balance.equals(b.balance)
+            && a.content != null && a.content.equals(b.content);
     }
 
     /** Applies any product scope before accepting a known sender's stated balance. */
@@ -3851,8 +3947,9 @@ final class BalanceData {
         }
         // The balance the message reported travels with the movement, so the history can prove a
         // missing message later without ever touching the inbox again (see Residual).
+        String content = contentHash(sender, body);
         return new Transaction(bank, account, date, txn,
-            stated, movementSig(bank, sender, body, account, date), contentHash(sender, body));
+            stated, movementSig(bank, sender, body, account, date, content), content);
     }
 
     /** The last number captured by the given pattern in the string, or null if it matched nothing. */

@@ -933,6 +933,24 @@ public class HistoryScanTest {
         assertEquals(0, BalanceData.scanHistory(ctx));
     }
 
+    @Test public void zaminUnassignedSameMinuteKeepsDistinctMessagesButDeduplicatesRedelivery()
+            throws Exception {
+        long arrival = at(2026, 11, 20, 2, 48);
+        String movement = "-180,950\nمانده 432,491\n1405/8/29-2:47";
+        String first = movement + "\nپیام اول";
+        String second = movement + "\nپیام دوم";
+        seed("IZBANK", first, arrival);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        seed("IZBANK", first, arrival + 1000);
+        seed("IZBANK", second, arrival + 2000);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        List<Transaction> rows = BalanceData.readTransactions(ctx);
+        assertEquals(2, rows.size());
+        assertFalse(BalanceData.noteKey(rows.get(0)).equals(BalanceData.noteKey(rows.get(1))));
+        assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
+        assertEquals(2, BalanceData.readTransactions(ctx).size());
+    }
+
     @Test public void dottedAccountPadding_keepsMovementsInOneAccount() throws Exception {
         String[] senders = {"+985000114", "b.pasargad"};
         String[] banks = {"Wepod", "Pasargad"};

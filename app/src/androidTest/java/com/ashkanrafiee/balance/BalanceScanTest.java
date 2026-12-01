@@ -20,6 +20,7 @@ import org.junit.runner.RunWith;
 
 import java.io.InputStream;
 import java.util.LinkedHashMap;
+import java.util.Set;
 
 /**
  * Systematic scan tests against the real SMS provider (instrumented, no UI).
@@ -466,7 +467,7 @@ public class BalanceScanTest {
         assertEquals(367_511L, saved.get("Zamin").amount);
         assertEquals(BankRules.VERSION, prefs().getInt(BalanceData.KEY_RULES_VERSION, -1));
         LinkedHashMap<String, Bank> display = new LinkedHashMap<>(saved);
-        BalanceData.limitZaminBalancesForDisplay(display);
+        BalanceData.limitZaminBalancesForDisplay(display, BalanceData.getExcluded(ctx));
         assertEquals(1, display.size());
         assertNull(display.get("Zamin").account);
         assertEquals(367_511L, display.get("Zamin").amount);
@@ -484,7 +485,7 @@ public class BalanceScanTest {
         assertEquals(267_511L, saved.get(first).amount);
         assertEquals(1_758_461L, saved.get(second).amount);
         display = BalanceData.read(ctx);
-        BalanceData.limitZaminBalancesForDisplay(display);
+        BalanceData.limitZaminBalancesForDisplay(display, BalanceData.getExcluded(ctx));
         assertEquals(2, display.size());
         assertNull(display.get("Zamin"));
         assertNotNull(display.get(first));
@@ -493,15 +494,19 @@ public class BalanceScanTest {
 
     @Test public void zaminRuleUpgradeRetriesDeletedBalanceAfterSourceWriteFailure() throws Exception {
         String account = "200-809-0123456-1";
-        String deleted = account + "\n-180,950\nمانده 367,511";
-        long newer = T + 1000;
+        String dateLine = "\n1405/8/29-2:47";
+        String deleted = account + "\n-180,950\nمانده 367,511" + dateLine;
+        long event = at(2026, 11, 20, 2, 47);
+        long older = event + 1000;
+        long newer = event + 2000;
         LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
-        saved.put("Zamin", new Bank("Zamin", 367_511L, newer, "IZBANK", null));
+        saved.put("Zamin", new Bank("Zamin", 367_511L, event, "IZBANK", null));
         assertTrue(BalanceData.write(ctx, saved));
+        BalanceData.setExcluded(ctx, java.util.Collections.singleton("Zamin"));
         SourceStore.Source source = SourceStore.capture(ctx, "IZBANK", deleted, newer, 0);
         assertNotNull(source);
-        assertTrue(SourceStore.observeBalance(ctx, source, 0, "Zamin", null, newer, 367_511L));
-        seed("IZBANK", account + "\n-200,000\nمانده 548,461", T);
+        assertTrue(SourceStore.observeBalance(ctx, source, 0, "Zamin", null, event, 367_511L));
+        seed("IZBANK", account + "\n-100,000\nمانده 548,461" + dateLine, older);
 
         // Fail only writes for the retained SMS. Inbox capture and its checkpoint still work.
         try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
@@ -512,8 +517,9 @@ public class BalanceScanTest {
             try {
                 assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
                 assertEquals(367_511L, saved.get("Zamin").amount);
+                assertTrue(BalanceData.isExcluded(ctx, "Zamin|" + account));
                 assertEquals(BankRules.VERSION, storedRulesVersion());
-                assertEquals(T, watermark());
+                assertEquals(older, watermark());
             } finally {
                 db.execSQL("DROP TRIGGER fail_zamin_rekey");
             }
@@ -523,7 +529,24 @@ public class BalanceScanTest {
         Bank migrated = saved.get("Zamin|" + account);
         assertNotNull(migrated);
         assertEquals(367_511L, migrated.amount);
-        assertEquals(newer, migrated.date);
+        assertEquals(event, migrated.date);
+        assertTrue(BalanceData.isExcluded(ctx, "Zamin|" + account));
+        assertTrue(BalanceData.isExcluded(ctx, "Zamin"));
+    }
+
+    @Test public void zaminUnassignedBalanceCannotReplaceAnExcludedAccountOnDisplay() throws Exception {
+        String key = "Zamin|200-809-0123456-1";
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        saved.put(key, new Bank("Zamin", 548_461L, T, "IZBANK", "200-809-0123456-1"));
+        saved.put("Zamin", new Bank("Zamin", 367_511L, T + 1000, "IZBANK", null));
+        assertTrue(BalanceData.write(ctx, saved));
+        BalanceData.setExcluded(ctx, java.util.Collections.singleton(key));
+        Set<String> excluded = BalanceData.getExcluded(ctx);
+        BalanceData.limitZaminBalancesForDisplay(saved, excluded);
+        assertEquals(java.util.Collections.singleton(key), saved.keySet());
+        assertEquals(java.util.Collections.singleton(key),
+            BalanceWidgetProvider.widgetBalances(ctx).keySet());
+        assertTrue(BalanceData.isExcluded(excluded, key));
     }
 
     @Test public void wepodDottedAccounts_fullScanSeparatesBalancesAndRemovesLegacySlot() throws Exception {
