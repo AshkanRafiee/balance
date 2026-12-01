@@ -36,6 +36,8 @@ public final class DashboardSmsRefreshTest {
     private static final String SENDER = "500095";
     private static final String FIRST = "available balance 5,000,000";
     private static final String SECOND = "available balance 6,000,000";
+    private static final String DEPOSIT =
+        "مبلغ 200,000 ریال به حساب شما واریز شد، موجودی: 3,000,000 ریال";
 
     private Context context;
     private ActivityScenario<MainActivity> scenario;
@@ -89,6 +91,11 @@ public final class DashboardSmsRefreshTest {
                 try { scenario.onActivity(Activity::finish); } catch (Exception ignored) { }
             }
         }
+        OnboardingScan preparation = OnboardingScan.current();
+        if (preparation != null) {
+            preparation.awaitHistory();
+            preparation.release();
+        }
         clearInbox();
         BalanceData.reset(context, true);
         BalanceData.write(context, originalBalances);
@@ -119,6 +126,65 @@ public final class DashboardSmsRefreshTest {
         seed(SECOND, base + 2_000L);
         await(() -> bankAmount() == 6_000_000L, 45_000);
         assertEquals(6_000_000L, bankAmount());
+    }
+
+    @Test public void preparedBalanceRendersWhileHistoryHoldsStoreLockWithoutAnotherScan()
+            throws Exception {
+        seed(DEPOSIT, System.currentTimeMillis() - 2_000L);
+        CountDownLatch historyStarted = new CountDownLatch(1);
+        CountDownLatch historyRelease = new CountDownLatch(1);
+        CountDownLatch duplicateStarted = new CountDownLatch(1);
+        CountDownLatch duplicateRelease = new CountDownLatch(1);
+        MainActivity.setRefreshGateForTest(duplicateStarted, duplicateRelease);
+        OnboardingScan.start(context.getApplicationContext(), new WorkProgress() {
+            @Override public void stage(int resource) {
+                if (resource != R.string.scan_stage_reading) return;
+                historyStarted.countDown();
+                try {
+                    historyRelease.await(45, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+
+            @Override public void progress(long done, long total) {}
+        });
+        OnboardingScan preparation = OnboardingScan.current();
+        try {
+            assertNotNull(preparation);
+            assertTrue("history should be collecting messages", historyStarted.await(10, TimeUnit.SECONDS));
+            OnboardingScan.start(context.getApplicationContext());
+            assertSame(preparation, OnboardingScan.current());
+            scenario = ActivityScenario.launch(MainActivity.class);
+            await(() -> duplicateStarted.getCount() == 0 || dashboardIdle(), 20_000);
+            assertEquals("the dashboard should reuse successful preparation", 1,
+                duplicateStarted.getCount());
+            assertTrue(hasView(R.id.dashboard_bank_list));
+        } finally {
+            historyRelease.countDown();
+            duplicateRelease.countDown();
+        }
+        assertTrue(preparation.awaitHistory());
+        assertEquals(3_000_000L, bankAmount());
+        assertEquals(200_000L, BalanceData.readTransactions(context).get(0).amount);
+    }
+
+    @Test public void dashboardCatchesSmsArrivingBetweenPreparationAndHandoff() throws Exception {
+        long base = System.currentTimeMillis() - 4_000L;
+        seed(FIRST, base);
+        OnboardingScan.start(context.getApplicationContext());
+        OnboardingScan preparation = OnboardingScan.current();
+        assertNotNull(preparation);
+        OnboardingScan.PreparedBalances prepared = preparation.awaitBalances();
+        assertNotNull(prepared);
+        assertTrue(prepared.outcome.succeeded());
+        assertTrue(preparation.inboxUnchanged(prepared));
+
+        seed(SECOND, base + 2_000L);
+        await(() -> !preparation.inboxUnchanged(prepared), 10_000);
+        scenario = ActivityScenario.launch(MainActivity.class);
+        await(() -> dashboardIdle() && bankAmount() == 6_000_000L, 20_000);
+        assertTrue(hasView(R.id.dashboard_bank_list));
     }
 
     @Test public void savedBalancesStayVisibleAndQuietDuringLaunchAndUnchangedResume()

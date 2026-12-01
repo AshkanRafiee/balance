@@ -5,8 +5,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -14,30 +16,30 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** The first-run introduction: three short pages that explain what Balance is and what it reads
- *  (Welcome → Privacy → SMS access) before dropping the user on the dashboard. The SMS permission is
- *  requested here, right after the explanation, instead of as a bare system dialog over an empty
- *  dashboard. Skipping anywhere marks the introduction as seen, so it never nags again; it can still
- *  be opened anytime from the About screen. */
+/** First-run setup and a replayable tour of the dashboard. */
 public final class OnboardingActivity extends Activity {
     private static final int SMS_REQUEST = 11;
     private static final String STATE_STEP = "onboarding_step";
-    /** Result extra set when the introduction actually asked for SMS access (granted or denied), so
-     *  the dashboard does not immediately ask again on top of a just-answered prompt. */
+    private static final String STATE_SMS_HANDLED = "onboarding_sms_handled";
+    private static final String STATE_SMS_PENDING = "onboarding_sms_pending";
+    static final String EXTRA_FIRST_RUN = "first_run";
+    /** First-run setup already handled SMS access, so the dashboard shouldn't ask again. */
     public static final String EXTRA_ASKED_SMS = "asked_sms";
-    private static final int PAGE_WELCOME = 0, PAGE_PRIVACY = 1, PAGE_SMS = 2;
+    private static final int PAGE_WELCOME = 0, PAGE_SMS = 1, PAGE_BANKS = 2, PAGE_TOOLS = 3;
 
-    int bg, panel, fg, muted, subtitle, accent, active, divider;
+    int bg, panel, fg, muted, subtitle;
     private LockOverlay lockOverlay;
-    private LinearLayout content, dotsRow;
-    private TextView primary, skip;
+    private LinearLayout content;
+    private TextView primary, skip, back, progress;
     private ScrollView scroll;
     private float downX, downY;
     private int step;
+    private boolean firstRun, smsHandled, smsPending;
 
     int color(int res) { return ThemeColorHelper.color(this, res); }
 
@@ -48,6 +50,7 @@ public final class OnboardingActivity extends Activity {
         v.setText(s);
         v.setTextSize(size);
         v.setTextColor(color);
+        v.setTypeface(Fonts.text(this));
         return v;
     }
 
@@ -84,15 +87,21 @@ public final class OnboardingActivity extends Activity {
         super.onCreate(state);
         ThemeColorHelper.apply(this);
         LargeScreenOrientation.apply(this);
-        if (state != null) step = state.getInt(STATE_STEP, PAGE_WELCOME);
+        firstRun = getIntent().getBooleanExtra(EXTRA_FIRST_RUN, false);
+        if (state != null) {
+            step = state.getInt(STATE_STEP, PAGE_WELCOME);
+            smsHandled = state.getBoolean(STATE_SMS_HANDLED);
+            smsPending = state.getBoolean(STATE_SMS_PENDING);
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
+        }
         bg = color(R.color.bg);
         panel = color(R.color.panel);
         fg = color(R.color.fg);
         muted = color(R.color.muted);
         subtitle = color(R.color.subtitle);
-        accent = color(R.color.accent);
-        active = color(R.color.active);
-        divider = color(R.color.divider);
         getWindow().setStatusBarColor(bg);
         getWindow().setNavigationBarColor(bg);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bg));
@@ -134,12 +143,7 @@ public final class OnboardingActivity extends Activity {
             | (getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
                 ? Gravity.RIGHT : Gravity.LEFT));
         bar.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        skip = text(getString(R.string.onboarding_skip), 14, muted);
-        skip.setGravity(Gravity.CENTER);
-        skip.setMinimumHeight(dp(44));
-        skip.setPadding(dp(12), 0, dp(12), 0);
-        skip.setOnClickListener(v -> finishAsSeen());
-        skip.setContentDescription(getString(R.string.onboarding_skip));
+        skip = navigationButton(R.string.onboarding_skip, this::finishGuide);
         bar.addView(skip);
         root.addView(bar);
 
@@ -151,13 +155,17 @@ public final class OnboardingActivity extends Activity {
         attachSwipe();
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        dotsRow = new LinearLayout(this);
-        dotsRow.setGravity(Gravity.CENTER_HORIZONTAL);
-        dotsRow.setPadding(0, dp(6), 0, dp(12));
-        root.addView(dotsRow);
+        progress = text("", 13, muted);
+        progress.setGravity(Gravity.CENTER);
+        progress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        progress.setPadding(0, dp(6), 0, dp(8));
+        root.addView(progress);
 
-        primary = new TextView(this);
-        primary.setTextSize(15);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        back = navigationButton(R.string.onboarding_back, this::navigateBack);
+        actions.addView(back);
+        primary = navigationButton(R.string.onboarding_next, this::advance);
         primary.setTypeface(Fonts.text(primary.getContext()), Typeface.BOLD);
         primary.setTextColor(ExpressiveUi.color(this, R.color.expressive_on_primary));
         primary.setGravity(Gravity.CENTER);
@@ -165,7 +173,10 @@ public final class OnboardingActivity extends Activity {
         primary.setBackground(ExpressiveUi.ripple(this,
             ExpressiveUi.shape(this, ExpressiveUi.color(this, R.color.expressive_primary),
                 ExpressiveUi.RADIUS_CONTROL)));
-        root.addView(primary);
+        LinearLayout.LayoutParams primaryParams = new LinearLayout.LayoutParams(0, -2, 1);
+        back.setPaddingRelative(0, 0, dp(8), 0);
+        actions.addView(primary, primaryParams);
+        root.addView(actions);
 
         showStep(step);
     }
@@ -173,32 +184,80 @@ public final class OnboardingActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         outState.putInt(STATE_STEP, step);
+        outState.putBoolean(STATE_SMS_HANDLED, smsHandled);
+        outState.putBoolean(STATE_SMS_PENDING, smsPending);
         super.onSaveInstanceState(outState);
     }
 
     private void showStep(int s) {
-        s = Math.max(PAGE_WELCOME, Math.min(s, PAGE_SMS));
-        final int page = s;
-        step = page;
+        step = s;
         content.removeAllViews();
-        if (page == PAGE_WELCOME) buildWelcome();
-        else if (page == PAGE_PRIVACY) buildPrivacy();
-        else buildSms();
-        updateDots();
-        boolean last = page == PAGE_SMS;
-        boolean granted = checkSelfPermission(Manifest.permission.READ_SMS)
-            == PackageManager.PERMISSION_GRANTED;
-        primary.setText(getString(last
-            ? (granted ? R.string.onboarding_continue : R.string.onboarding_allow_sms)
-            : R.string.onboarding_next));
-        primary.setOnClickListener(v -> {
-            if (last) {
-                if (granted) finishAsSeen();
-                else requestPermissions(new String[]{Manifest.permission.READ_SMS}, SMS_REQUEST);
-            } else {
-                showStep(page + 1);
-            }
+        switch (step) {
+            case PAGE_WELCOME: buildWelcome(); break;
+            case PAGE_SMS: buildSms(); break;
+            case PAGE_BANKS: buildBanks(); break;
+            case PAGE_TOOLS: buildTools(); break;
+        }
+        scroll.scrollTo(0, 0);
+        int pageNumber = firstRun || step == PAGE_WELCOME ? step + 1 : step;
+        progress.setText(getString(R.string.onboarding_progress, pageNumber, firstRun ? 4 : 3));
+        int topic = switch (step) {
+            case PAGE_SMS -> R.string.onboarding_sms_title;
+            case PAGE_BANKS -> R.string.onboarding_banks_title;
+            case PAGE_TOOLS -> R.string.onboarding_tools_title;
+            default -> R.string.onboarding_welcome_title;
+        };
+        progress.setContentDescription(getString(R.string.onboarding_progress_topic,
+            progress.getText(), getString(topic)));
+        skip.setVisibility(!firstRun || step >= PAGE_BANKS ? View.VISIBLE : View.INVISIBLE);
+        back.setVisibility(step == PAGE_WELCOME ? View.GONE : View.VISIBLE);
+        primary.setEnabled(!smsPending);
+        primary.setText(step == PAGE_TOOLS ? R.string.onboarding_continue
+            : step == PAGE_SMS && !smsHandled && !hasSmsAccess() ? R.string.onboarding_allow_sms
+            : R.string.onboarding_next);
+    }
+
+    private TextView navigationButton(int label, Runnable action) {
+        TextView button = new android.widget.Button(this, null, android.R.attr.borderlessButtonStyle);
+        button.setAllCaps(false);
+        button.setText(label);
+        button.setTextSize(14);
+        button.setTextColor(fg);
+        button.setTypeface(Fonts.text(this));
+        button.setMinHeight(dp(48));
+        button.setOnClickListener(v -> {
+            if (!lockOverlay.isShowing()
+                    && !(LockManager.isEnabled(this) && LockManager.isSessionLocked())) action.run();
         });
+        return button;
+    }
+
+    private boolean hasSmsAccess() {
+        return checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void advance() {
+        switch (step) {
+            case PAGE_WELCOME: showStep(firstRun ? PAGE_SMS : PAGE_BANKS); break;
+            case PAGE_SMS:
+                if (smsPending) return;
+                if (!smsHandled && !hasSmsAccess()) {
+                    smsPending = true;
+                    primary.setEnabled(false);
+                    requestPermissions(new String[]{Manifest.permission.READ_SMS}, SMS_REQUEST);
+                } else {
+                    finishSmsStep();
+                }
+                break;
+            case PAGE_BANKS: showStep(PAGE_TOOLS); break;
+            case PAGE_TOOLS: finishGuide(); break;
+        }
+    }
+
+    private void finishSmsStep() {
+        if (!smsHandled && hasSmsAccess()) OnboardingScan.start(getApplicationContext());
+        smsHandled = true;
+        showStep(PAGE_BANKS);
     }
 
     /** A horizontal swipe on the content area steps between the pages in the reading direction:
@@ -219,7 +278,13 @@ public final class OnboardingActivity extends Activity {
                         boolean rtl = getResources().getConfiguration().getLayoutDirection()
                             == View.LAYOUT_DIRECTION_RTL;
                         int forward = rtl ? -1 : 1;
-                        showStep(step + (dx < 0 ? forward : -forward));
+                        if (lockOverlay.isShowing() || smsPending) return true;
+                        if ((dx < 0 ? forward : -forward) < 0) {
+                            if (step > PAGE_WELCOME) navigateBack();
+                        } else if (step == PAGE_WELCOME || step == PAGE_BANKS
+                                || (step == PAGE_SMS && smsHandled)) {
+                            advance();
+                        }
                         return true;
                     }
                     break;
@@ -227,17 +292,6 @@ public final class OnboardingActivity extends Activity {
             }
             return false;
         });
-    }
-
-    private void updateDots() {
-        dotsRow.removeAllViews();
-        for (int i = 0; i < 3; i++) {
-            View dot = new View(this);
-            dot.setBackground(rounded(i == step ? accent : divider, 4));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(8), dp(8));
-            p.setMargins(dp(5), 0, dp(5), 0);
-            dotsRow.addView(dot, p);
-        }
     }
 
     private void buildWelcome() {
@@ -248,12 +302,10 @@ public final class OnboardingActivity extends Activity {
         hero.setBackground(ExpressiveUi.shape(this,
             ExpressiveUi.color(this, R.color.expressive_primary_container),
             ExpressiveUi.RADIUS_HERO));
-        TextView mark = text("B", 25, ExpressiveUi.color(this, R.color.expressive_on_primary));
-        mark.setGravity(Gravity.CENTER);
-        mark.setTypeface(Fonts.text(mark.getContext()), Typeface.BOLD);
-        mark.setBackground(ExpressiveUi.shape(this,
-            ExpressiveUi.color(this, R.color.expressive_primary), 20));
-        hero.addView(mark, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.mipmap.ic_launcher);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        hero.addView(mark, new LinearLayout.LayoutParams(dp(80), dp(80)));
         TextView title = text(getString(R.string.app_name), 22, fg);
         title.setTypeface(Fonts.text(title.getContext()), Typeface.BOLD);
         title.setPadding(0, dp(14), 0, dp(2));
@@ -261,80 +313,104 @@ public final class OnboardingActivity extends Activity {
         hero.addView(text(getString(R.string.tagline_offline_bank_balance), 13, subtitle));
         content.addView(hero, margin(0, dp(10), 0, dp(18)));
 
-        TextView heading = text(getString(R.string.onboarding_welcome_title), 19, fg);
-        heading.setTypeface(Fonts.text(heading.getContext()), Typeface.BOLD);
-        content.addView(heading, margin(0, 0, 0, dp(8)));
-        TextView body = paragraph(getString(R.string.onboarding_welcome_body), 14, muted);
-        body.setLineSpacing(2, 1.05f);
-        content.addView(body, margin(0, 0, 0, dp(10)));
-        addBullet(getString(R.string.onboarding_feature_local), 0);
-        addBullet(getString(R.string.onboarding_feature_balance), dp(10));
-        addBullet(getString(R.string.onboarding_feature_history), dp(10));
-        addBullet(getString(R.string.onboarding_feature_widget), dp(10));
-    }
-
-    private void addBullet(String s, int topMargin) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        View dot = new View(this);
-        dot.setBackground(rounded(active, 4));
-        row.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
-        tp.setMarginStart(dp(8));
-        TextView t = paragraph(s, 14, fg);
-        t.setLineSpacing(2, 1.05f);
-        row.addView(t, tp);
-        content.addView(row, margin(0, topMargin, 0, 0));
-    }
-
-    private void buildPrivacy() {
-        TextView heading = text(getString(R.string.onboarding_privacy_title), 19, fg);
-        heading.setTypeface(Fonts.text(heading.getContext()), Typeface.BOLD);
-        content.addView(heading, margin(0, dp(10), 0, dp(8)));
-        TextView body = paragraph(getString(R.string.onboarding_privacy_body), 14, muted);
-        body.setLineSpacing(2, 1.05f);
-        content.addView(body, margin(0, 0, 0, dp(10)));
-        addPrivacyCard(getString(R.string.onboarding_p_offline), 0);
-        addPrivacyCard(getString(R.string.onboarding_p_local), dp(10));
-        addPrivacyCard(getString(R.string.onboarding_p_bottom), dp(10));
-        addPrivacyCard(getString(R.string.onboarding_p_lock), dp(10));
-    }
-
-    private void addPrivacyCard(String s, int topMargin) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(13), dp(16), dp(13));
-        box.setBackground(rounded(panel, 15));
-        TextView t = paragraph(s, 14, fg);
-        t.setLineSpacing(2, 1.05f);
-        box.addView(t);
-        content.addView(box, margin(0, topMargin, 0, 0));
+        addHeading(R.string.onboarding_welcome_title);
+        addParagraph(content, R.string.onboarding_welcome_body, muted);
     }
 
     private void buildSms() {
-        TextView heading = text(getString(R.string.onboarding_sms_title), 19, fg);
-        heading.setTypeface(Fonts.text(heading.getContext()), Typeface.BOLD);
-        content.addView(heading, margin(0, dp(10), 0, dp(8)));
-        TextView body = paragraph(getString(R.string.onboarding_sms_body), 14, muted);
-        body.setLineSpacing(2, 1.05f);
-        content.addView(body, margin(0, 0, 0, dp(12)));
-        if (step == PAGE_SMS
-                && checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
-            LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(dp(16), dp(13), dp(16), dp(13));
-            box.setBackground(rounded(panel, 15));
-            TextView t = paragraph(getString(R.string.onboarding_sms_granted), 14, fg);
-            t.setLineSpacing(2, 1.05f);
-            box.addView(t);
-            content.addView(box);
-        }
+        addHeading(R.string.onboarding_sms_title);
+        addParagraph(content, R.string.onboarding_sms_body, muted);
+        if (hasSmsAccess()) addParagraph(content, R.string.onboarding_sms_granted, fg);
+        else if (smsHandled) addParagraph(content, R.string.onboarding_sms_denied, fg);
     }
 
-    /** Skipping, backing out or finishing any step ends the introduction for good. */
-    private void finishAsSeen() {
-        BalanceData.setOnboardingSeen(this, true);
-        if (lockOverlay.isShowing()) lockOverlay.hide();
+    private void buildBanks() {
+        addHeading(R.string.onboarding_banks_title);
+        addParagraph(content, R.string.onboarding_banks_body, muted);
+        if (firstRun && !hasSmsAccess()) addParagraph(content, R.string.onboarding_sms_denied, fg);
+        addBalancePreview();
+        addGuideCard(R.drawable.ic_history_empty, null, R.string.onboarding_history_title,
+            R.string.onboarding_history_body);
+        addGuideCard(R.drawable.ic_visibility, null, R.string.onboarding_mask_title,
+            R.string.onboarding_mask_body);
+        addGuideCard(0, "⋮", R.string.onboarding_exclude_title, R.string.onboarding_exclude_body);
+    }
+
+    private void buildTools() {
+        addHeading(R.string.onboarding_tools_title);
+        addGuideCard(R.drawable.ic_cash, null, R.string.onboarding_cash_title,
+            R.string.onboarding_cash_body, R.string.onboarding_cash_visibility);
+        addGuideCard(0, "✓", R.string.onboarding_commitments_title,
+            R.string.onboarding_commitments_body, R.string.onboarding_commitments_visibility);
+    }
+
+    private void addBalancePreview() {
+        LinearLayout preview = new LinearLayout(this);
+        preview.setOrientation(LinearLayout.VERTICAL);
+        preview.setPadding(dp(16), dp(12), dp(16), dp(12));
+        preview.setBackground(rounded(color(R.color.expressive_primary_container), 20));
+        int ink = color(R.color.expressive_on_primary_container);
+        preview.addView(paragraph(getString(R.string.onboarding_balance_example), 13, ink));
+        TextView amount = paragraph(CurrencyHelper.display(this, 2_450_000L), 25, ink);
+        amount.setTypeface(Fonts.text(this), Typeface.BOLD);
+        preview.addView(amount, margin(0, dp(4), 0, dp(4)));
+        preview.addView(paragraph(getString(R.string.dashboard_open_history), 14, ink));
+        content.addView(preview, margin(0, dp(8), 0, 0));
+    }
+
+    private void addHeading(int label) {
+        content.addView(guideHeading(label, 23), margin(0, dp(14), 0, dp(8)));
+    }
+
+    private TextView guideHeading(int label, int size) {
+        TextView heading = ExpressiveUi.heading(this, getString(label), size);
+        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        return heading;
+    }
+
+    private void addParagraph(LinearLayout parent, int label, int color) {
+        TextView body = paragraph(getString(label), 15, color);
+        body.setLineSpacing(dp(3), 1.05f);
+        parent.addView(body, margin(0, dp(4), 0, dp(8)));
+    }
+
+    private void addGuideCard(int icon, String symbol, int title, int... descriptions) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(6));
+        box.setBackground(rounded(panel, 20));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        View mark;
+        int ink = color(R.color.expressive_on_primary_container);
+        if (icon != 0) {
+            ImageView image = new ImageView(this);
+            image.setImageResource(icon);
+            image.setImageTintList(ColorStateList.valueOf(ink));
+            image.setPadding(dp(9), dp(9), dp(9), dp(9));
+            mark = image;
+        } else {
+            TextView glyph = text(symbol, 21, ink);
+            glyph.setGravity(Gravity.CENTER);
+            mark = glyph;
+        }
+        mark.setBackground(rounded(color(R.color.expressive_primary_container), 12));
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(mark, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout.LayoutParams label = new LinearLayout.LayoutParams(0, -2, 1);
+        label.setMarginStart(dp(12));
+        header.addView(guideHeading(title, 17), label);
+        box.addView(header);
+        for (int description : descriptions) addParagraph(box, description, muted);
+        content.addView(box, margin(0, dp(10), 0, 0));
+    }
+
+    private void finishGuide() {
+        if (firstRun) {
+            if (!smsHandled) return;
+            BalanceData.setOnboardingSeen(this, true);
+            setResult(RESULT_OK, new Intent().putExtra(EXTRA_ASKED_SMS, true));
+        }
         finish();
     }
 
@@ -342,8 +418,8 @@ public final class OnboardingActivity extends Activity {
     public void onRequestPermissionsResult(int r, String[] p, int[] g) {
         super.onRequestPermissionsResult(r, p, g);
         if (r == SMS_REQUEST) {
-            setResult(RESULT_OK, new Intent().putExtra(EXTRA_ASKED_SMS, true));
-            finishAsSeen();
+            smsPending = false;
+            finishSmsStep();
         }
     }
 
@@ -394,13 +470,22 @@ public final class OnboardingActivity extends Activity {
         super.onStop();
     }
 
-    @Override
-    public void onBackPressed() {
+    private void navigateBack() {
+        if (smsPending) return;
         if (lockOverlay.isShowing()) {
-            super.onBackPressed();
-            return;
+            moveTaskToBack(true);
+        } else if (step == PAGE_WELCOME) {
+            if (firstRun) moveTaskToBack(true);
+            else finish();
+        } else {
+            showStep(!firstRun && step == PAGE_BANKS ? PAGE_WELCOME : step - 1);
         }
-        finishAsSeen();
+    }
+
+    @Override
+    @android.annotation.SuppressLint("GestureBackNavigation") // API 33+ uses the dispatcher.
+    public void onBackPressed() {
+        navigateBack();
     }
 
     /** While the lock is enabled, keep the intro (and recents/screenshots) as private as the rest of

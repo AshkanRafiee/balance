@@ -2564,7 +2564,7 @@ public final class HistoryActivity extends Activity {
         // arrived while the screen was closed are reflected as soon as it opens. The generation
         // check is on the UI thread before the raw worker is launched; once launched, the worker
         // owns only an application context and may safely finish headlessly after a pause.
-        startHistoryScan(historyListenerGen, getApplicationContext());
+        startHistoryScan(historyListenerGen, getApplicationContext(), true);
     }
 
     @Override
@@ -2721,6 +2721,10 @@ public final class HistoryActivity extends Activity {
      *  transaction snapshot before a newly arrived SMS has ever been captured, especially when a
      *  bank/account filter makes the stale result look intentionally empty. */
     private void startHistoryScan(int listenerGen, Context app) {
+        startHistoryScan(listenerGen, app, false);
+    }
+
+    private void startHistoryScan(int listenerGen, Context app, boolean opening) {
         if (listenerGen != historyListenerGen || !historyResumed
                 || isDestroyed() || isFinishing()) return;
         if (isCashScope() && cashEditor.isShowing()) {
@@ -2737,10 +2741,19 @@ public final class HistoryActivity extends Activity {
         }
         historyScanRunning = true;
         historyScanStarts++;
+        OnboardingScan preparation = OnboardingScan.current();
         Runnable scan = () -> {
             try {
                 java.util.function.Consumer<HistoryActivity> hook = scanHookForTest;
                 if (hook != null) hook.accept(this);
+                if (preparation != null) {
+                    boolean historyReady = preparation.awaitHistory();
+                    if (opening && historyReady) {
+                        OnboardingScan.PreparedBalances prepared = preparation.awaitBalances();
+                        if (prepared != null && prepared.outcome.succeeded()
+                                && preparation.inboxUnchanged(prepared)) return;
+                    }
+                }
                 if (checkSelfPermission(Manifest.permission.READ_SMS)
                         == PackageManager.PERMISSION_GRANTED) {
                     java.util.LinkedHashMap<String, Bank> saved = BalanceData.read(app);

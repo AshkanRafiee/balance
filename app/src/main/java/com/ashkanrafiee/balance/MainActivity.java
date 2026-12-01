@@ -65,6 +65,9 @@ public class MainActivity extends Activity {
     }
     private static final int SMS_REQUEST = 10;
     private static final int ONBOARDING_REQUEST = 12;
+    private static final String STATE_ONBOARDING_PENDING = "onboarding_pending";
+    private static final String STATE_SMS_REQUESTED = "sms_requested";
+    private static final String KEY_SMS_PERMISSION_HANDLED = "sms_permission_handled";
     private static final int REQ_CREATE_BACKUP = 20;
     private static final int REQ_PICK_RESTORE = 21;
     /** How long a copied balance stays in the system clipboard before it is cleared (see
@@ -78,6 +81,7 @@ public class MainActivity extends Activity {
      * scan, store, widget and test contracts, but it is no longer the production renderer. */
     private DashboardScreen dashboard;
     private boolean smsRequested;
+    private boolean onboardingPending;
     private boolean mainResumed;
     private boolean batchingInitialDashboard;
     private boolean historyWarmPending;
@@ -104,6 +108,10 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) {
+            onboardingPending = state.getBoolean(STATE_ONBOARDING_PENDING);
+            smsRequested = state.getBoolean(STATE_SMS_REQUESTED);
+        }
         ThemeColorHelper.apply(this);
         LargeScreenOrientation.apply(this);
         BalanceData.migrateExpandAllToDebugMenu(this);
@@ -148,14 +156,20 @@ public class MainActivity extends Activity {
         startOnboardingIfFirstRun();
     }
 
-    /** On a fresh install, open the first-run introduction before asking for anything: it explains
-     *  what the app reads and its privacy model, then requests the SMS permission in context. When
-     *  the introduction finishes — completed or skipped — {@link #onResume()} picks up the
-     *  scan and, unless the introduction already asked, the SMS permission request. */
+    /** On a fresh install, let the guide handle SMS permission before the dashboard refreshes. */
     private void startOnboardingIfFirstRun() {
-        if (!BalanceData.isOnboardingSeen(this)) {
-            startActivityForResult(new Intent(this, OnboardingActivity.class), ONBOARDING_REQUEST);
+        if (!onboardingPending && !BalanceData.isOnboardingSeen(this)) {
+            onboardingPending = true;
+            startActivityForResult(new Intent(this, OnboardingActivity.class)
+                .putExtra(OnboardingActivity.EXTRA_FIRST_RUN, true), ONBOARDING_REQUEST);
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putBoolean(STATE_ONBOARDING_PENDING, onboardingPending);
+        outState.putBoolean(STATE_SMS_REQUESTED, smsRequested);
+        super.onSaveInstanceState(outState);
     }
 
     @Override
@@ -231,8 +245,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        mainResumed = true;
         LockManager.cancelPendingLock();
+        if (onboardingPending) return;
+        mainResumed = true;
+        // Observe before accepting the prepared scan, so an incoming SMS can queue a follow-up.
+        registerSmsObserver();
         // Re-arm commitment reminders from the stored series: edits, a restored backup or a
         // newly granted notification permission all land here before the next due.
         scheduleReminders();
@@ -244,17 +261,17 @@ public class MainActivity extends Activity {
                 view.invalidateCommitmentSummary();
                 historyWarmPending = true;
                 reloadCashBalance();
-                view.refreshSilent();
+                view.refresh(false, false, true, false, true);
                 view.scheduleMonthRefresh();
             } finally {
                 batchingInitialDashboard = false;
                 if (dashboard != null) dashboard.render();
             }
         }
-        registerSmsObserver();
-        // A fresh install that skipped or finished the introduction returns here without ever
-        // asking for SMS access; ask now, once, on top of the dashboard.
-        if (!smsRequested && BalanceData.isOnboardingSeen(this)) {
+        // Keep the fallback for existing installations. After a decision, the dashboard's
+        // permission button and banner let the user request access explicitly.
+        if (!smsRequested && BalanceData.isOnboardingSeen(this) && !getSharedPreferences(
+                BalanceData.PREFS_PREF, MODE_PRIVATE).getBoolean(KEY_SMS_PERMISSION_HANDLED, false)) {
             smsRequested = true;
             if (checkSelfPermission(Manifest.permission.READ_SMS)
                     != PackageManager.PERMISSION_GRANTED) requestSms();
@@ -306,6 +323,12 @@ public class MainActivity extends Activity {
         else view.refresh();
     }
 
+    private void rememberSmsDecision() {
+        smsRequested = true;
+        getSharedPreferences(BalanceData.PREFS_PREF, MODE_PRIVATE).edit()
+            .putBoolean(KEY_SMS_PERMISSION_HANDLED, true).apply();
+    }
+
     /** Opens this app's settings page so the user can re-grant SMS permission after a permanent
      *  denial, which the runtime permission dialog can no longer revoke. */
     private void openSmsSettings() {
@@ -322,6 +345,7 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int r, String[] p, int[] g) {
         super.onRequestPermissionsResult(r, p, g);
         if (r == SMS_REQUEST) {
+            if (g.length > 0) rememberSmsDecision();
             boolean granted = g.length > 0
                 && g[0] == PackageManager.PERMISSION_GRANTED;
             if (!granted && shouldShowRequestPermissionRationale(Manifest.permission.READ_SMS)) {
@@ -1467,12 +1491,11 @@ public class MainActivity extends Activity {
                     if (lockOverlay != null) lockOverlay.showLock();
                 } else askPassword(false, data.getData());
             }
-        } else if (requestCode == ONBOARDING_REQUEST && data != null
-                && data.getBooleanExtra(OnboardingActivity.EXTRA_ASKED_SMS, false)) {
-            // The introduction already asked for SMS access (whatever the answer): don't re-ask the
-            // moment we land back on the dashboard. This resumes before onResume, so the gate there
-            // sees smsRequested set and stays quiet.
-            smsRequested = true;
+        } else if (requestCode == ONBOARDING_REQUEST) {
+            onboardingPending = false;
+            if (resultCode == RESULT_OK && data != null
+                    && data.getBooleanExtra(OnboardingActivity.EXTRA_ASKED_SMS, false))
+                rememberSmsDecision();
         }
     }
 
@@ -3272,6 +3295,11 @@ public class MainActivity extends Activity {
         }
 
         void refresh(boolean hard, boolean alsoNotes, boolean silent, boolean reRead) {
+            refresh(hard, alsoNotes, silent, reRead, false);
+        }
+
+        private void refresh(boolean hard, boolean alsoNotes, boolean silent, boolean reRead,
+                boolean usePreparedBalances) {
             if (!silent) {
                 HistoryWarmup.cancelWarm();
                 historyWarmPending = true;
@@ -3352,18 +3380,26 @@ public class MainActivity extends Activity {
             String updatedNow = getString(R.string.scan_inbox_checked);
             final WorkProgress refreshProgress = hard || reRead ? dialogProgress() : null;
             final boolean hydrateInitial = !hard && banks.isEmpty();
+            final OnboardingScan preparation = OnboardingScan.current();
             if (hard) showProgress(getString(R.string.reset_progress));
             else if (reRead) showProgress(getString(R.string.scan_reread_action));
             new Thread(() -> {
                 final Context app = MainActivity.this.getApplicationContext();
                 try {
+                    OnboardingScan.PreparedBalances prepared = preparation != null
+                        && usePreparedBalances ? preparation.awaitBalances() : null;
+                    boolean alreadyScanned = prepared != null && prepared.outcome.succeeded();
+                    // A prepared dashboard snapshot can display while history holds the store.
+                    // Finish both passes before doing anything that writes or resets the store.
+                    if (!alreadyScanned && preparation != null) preparation.awaitHistory();
                     if (hard) {
                         if (refreshProgress != null)
                             refreshProgress.stage(R.string.reset_progress);
                         BalanceData.reset(app, alsoNotes);
                     }
-                    LinkedHashMap<String, Bank> saved = BalanceData.read(app);
-                    if (hydrateInitial) {
+                    LinkedHashMap<String, Bank> saved = alreadyScanned ? prepared.saved
+                        : BalanceData.read(app);
+                    if (hydrateInitial && !alreadyScanned) {
                         final LinkedHashMap<String, Bank> initial = new LinkedHashMap<>(saved);
                         post(() -> {
                             if (isFinishing() || isDestroyed()) return;
@@ -3381,21 +3417,29 @@ public class MainActivity extends Activity {
                             if (dashboard != null) dashboard.render();
                         });
                     }
-                    java.util.concurrent.CountDownLatch started = refreshGateStarted;
-                    java.util.concurrent.CountDownLatch release = refreshGateRelease;
-                    if (started != null && release != null) {
-                        started.countDown();
-                        release.await();
+                    BalanceData.ScanOutcome outcome;
+                    if (alreadyScanned) {
+                        outcome = prepared.outcome;
+                    } else {
+                        java.util.concurrent.CountDownLatch started = refreshGateStarted;
+                        java.util.concurrent.CountDownLatch release = refreshGateRelease;
+                        if (started != null && release != null) {
+                            started.countDown();
+                            release.await();
+                        }
+                        outcome = reRead
+                            ? BalanceData.reReadBankMessages(app, saved, refreshProgress)
+                            : BalanceData.scanSmsOutcome(app, saved, refreshProgress);
                     }
-                    BalanceData.ScanOutcome outcome = reRead
-                        ? BalanceData.reReadBankMessages(app, saved, refreshProgress)
-                        : BalanceData.scanSmsOutcome(app, saved, refreshProgress);
                     // Completion covers both projections promised by reset, not just balances.
                     if (hard && outcome.succeeded())
                         outcome = BalanceData.scanHistoryOutcome(app, refreshProgress);
                     final BalanceData.ScanOutcome finished = outcome;
                     post(() -> {
                         if (isFinishing() || isDestroyed()) return;
+                        if (alreadyScanned && !preparation.inboxUnchanged(prepared))
+                            refreshAgain = true;
+                        if (preparation != null) preparation.release();
                         dismissProgress();
                         // A reset also wipes commitments: drop the cached card summary so the next
                         // frame reloads it instead of showing the deleted series until reopen.
@@ -3419,6 +3463,7 @@ public class MainActivity extends Activity {
                     final LinkedHashMap<String, Bank> saved2 = fallback;
                     post(() -> {
                         if (isFinishing() || isDestroyed()) return;
+                        if (preparation != null) preparation.release();
                         dismissProgress();
                         if (hard) invalidateCommitmentSummary(true);
                         // A transient read failure must not discard already usable balances.

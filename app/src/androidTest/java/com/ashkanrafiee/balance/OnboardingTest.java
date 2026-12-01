@@ -25,9 +25,7 @@ import org.junit.runner.RunWith;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Tests for the first-run introduction: it gates a fresh install, walks Welcome → Privacy → SMS
- *  access, lets the user skip, marks itself seen so it never returns, and adapts its last button to
- *  the SMS permission state. */
+/** First-run setup and the informational guide opened from About. */
 @RunWith(AndroidJUnit4.class)
 public class OnboardingTest {
 
@@ -41,6 +39,11 @@ public class OnboardingTest {
 
     @After public void tearDown() throws Exception {
         exec("input keyevent 4");
+        OnboardingScan preparation = OnboardingScan.current();
+        if (preparation != null) {
+            preparation.awaitHistory();
+            preparation.release();
+        }
         ctx.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE).edit().clear().commit();
         LocaleHelper.setLanguage(ctx, "");
         finishAll();
@@ -65,8 +68,11 @@ public class OnboardingTest {
     }
 
     @Test public void skip_marksSeenAndFinishes() throws Exception {
-        launch(OnboardingActivity.class);
-        assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_welcome_title));
+        grantReadSms();
+        launchFirstRunGuide();
+        clickText(ctx.getString(R.string.onboarding_next));
+        clickText(ctx.getString(R.string.onboarding_next));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_banks_title);
         clickText(ctx.getString(R.string.onboarding_skip));
         assertTrue("skipping counts as having seen the introduction",
             waitUntil(() -> BalanceData.isOnboardingSeen(ctx), 5_000));
@@ -74,22 +80,19 @@ public class OnboardingTest {
             () -> finished(OnboardingActivity.class), 5_000));
     }
 
-    @Test public void nextWalksAllPages_thenSkipFinishes() throws Exception {
-        launch(OnboardingActivity.class);
+    @Test public void firstRunWalksAllPagesWithPermissionBeforeTheTutorial() throws Exception {
+        grantReadSms();
+        launchFirstRunGuide();
         assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_welcome_title));
-
         clickText(ctx.getString(R.string.onboarding_next));
-        assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_privacy_title));
-
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_sms_granted);
         clickText(ctx.getString(R.string.onboarding_next));
-        assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_sms_title));
-        boolean allow = ctx.getString(R.string.onboarding_allow_sms).equals(primaryLabel());
-        boolean cont = ctx.getString(R.string.onboarding_continue).equals(primaryLabel());
-        assertTrue("the SMS page must offer to request access or continue (permission state "
-                + (allow ? "ungranted" : cont ? "granted" : "unknown") + ")", allow || cont);
-        assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_skip));
-
-        clickText(ctx.getString(R.string.onboarding_skip));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_banks_title);
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_history_title);
+        clickText(ctx.getString(R.string.onboarding_next));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_cash_title);
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_commitments_title);
+        clickText(ctx.getString(R.string.onboarding_continue));
         assertTrue(waitUntil(() -> BalanceData.isOnboardingSeen(ctx), 5_000));
         assertTrue(waitUntil(() -> finished(OnboardingActivity.class), 5_000));
     }
@@ -99,30 +102,38 @@ public class OnboardingTest {
         assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_welcome_title));
 
         swipeLeft();
-        assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_privacy_title));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_banks_title);
 
         swipeLeft();
-        assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_sms_title));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_cash_title);
     }
 
     @Test public void swipeRight_goesBackAPage() throws Exception {
         launch(OnboardingActivity.class);
         clickText(ctx.getString(R.string.onboarding_next));
-        assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_privacy_title));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_banks_title);
 
         swipeRight();
         assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_welcome_title));
     }
 
-    @Test public void permissionGranted_showsContinueButton() throws Exception {
+    @Test public void swipeCannotBypassFirstRunPermissionPage() throws Exception {
         grantReadSms();
+        launchFirstRunGuide();
+        swipeLeft();
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_sms_title);
+        swipeLeft();
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_sms_title);
+        assertFalse(BalanceData.isOnboardingSeen(ctx));
+    }
+
+    @Test public void replayDoesNotShowPermissionPageOrChangeFirstRunState() throws Exception {
         launch(OnboardingActivity.class);
         clickText(ctx.getString(R.string.onboarding_next));
-        clickText(ctx.getString(R.string.onboarding_next));
-        assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_sms_granted));
-        clickText(ctx.getString(R.string.onboarding_continue));
-        assertTrue(waitUntil(() -> BalanceData.isOnboardingSeen(ctx), 5_000));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_banks_title);
+        clickText(ctx.getString(R.string.onboarding_skip));
         assertTrue(waitUntil(() -> finished(OnboardingActivity.class), 5_000));
+        assertFalse(BalanceData.isOnboardingSeen(ctx));
     }
 
     @Test public void rtlParagraphFlowsRightToLeft() throws Exception {
@@ -143,8 +154,7 @@ public class OnboardingTest {
                 }
             }
         });
-        assertTrue("a Persian paragraph must flow right-to-left even when it starts with an "
-                + "English word", rtl.get());
+        assertTrue("a Persian paragraph must flow right-to-left", rtl.get());
     }
 
     @Test public void rtlSwipeForwardIsToTheRight() throws Exception {
@@ -153,7 +163,7 @@ public class OnboardingTest {
         assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_welcome_title);
 
         swipeRight();
-        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_privacy_title);
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_banks_title);
 
         swipeLeft();
         assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_welcome_title);
@@ -215,6 +225,13 @@ public class OnboardingTest {
         Intent i = new Intent(ctx, type)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         InstrumentationRegistry.getInstrumentation().startActivitySync(i);
+    }
+
+    private void launchFirstRunGuide() {
+        Intent intent = new Intent(ctx, OnboardingActivity.class)
+            .putExtra(OnboardingActivity.EXTRA_FIRST_RUN, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        InstrumentationRegistry.getInstrumentation().startActivitySync(intent);
     }
 
     private void grantReadSms() throws Exception {
@@ -346,24 +363,6 @@ public class OnboardingTest {
 
     private boolean hasText(View root, String text) {
         return findText(root, text) != null;
-    }
-
-    /** The primary button's current label on the final page — either the request or the continue
-     *  label, whichever the permission state picked. */
-    private String primaryLabel() {
-        java.util.concurrent.atomic.AtomicReference<String> label = new java.util.concurrent.atomic.AtomicReference<>();
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            for (Activity a : ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED)) {
-                if (!(a instanceof OnboardingActivity)) continue;
-                for (String s : new String[]{ctx.getString(R.string.onboarding_allow_sms),
-                        ctx.getString(R.string.onboarding_continue)}) {
-                    View v = findText(a.getWindow().getDecorView(), s);
-                    if (v != null) { label.set(s); return; }
-                }
-            }
-        });
-        return label.get() == null ? "" : label.get();
     }
 
     private View findText(View root, String text) {
