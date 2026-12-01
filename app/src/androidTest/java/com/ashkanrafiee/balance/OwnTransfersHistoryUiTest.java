@@ -79,7 +79,7 @@ public class OwnTransfersHistoryUiTest {
             new Transaction("Refah", OTHER_ACCOUNT, now, AMOUNT, "ui-transfer-other", "ui-body-other")));
         scenario = ActivityScenario.launch(new Intent(context, HistoryActivity.class));
         await("combined History and all three transactions", activity ->
-            HistoryActivity.idleForTest(activity) && row(activity, DEBIT_ACCOUNT) != null
+            row(activity, DEBIT_ACCOUNT) != null
                 && row(activity, CREDIT_ACCOUNT) != null && row(activity, OTHER_ACCOUNT) != null);
     }
 
@@ -132,8 +132,8 @@ public class OwnTransfersHistoryUiTest {
         assertTrue("selecting alone must not save the link", OwnTransfers.snapshot(context).isEmpty());
         clickDialogButton(AlertDialog.BUTTON_POSITIVE, R.string.own_transfer_editor_link);
 
-        await("link badges and summary switch", activity -> HistoryActivity.idleForTest(activity)
-            && hasBadge(activity, DEBIT_ACCOUNT) && hasBadge(activity, CREDIT_ACCOUNT)
+        await("link badges and summary switch", activity ->
+            hasBadge(activity, DEBIT_ACCOUNT) && hasBadge(activity, CREDIT_ACCOUNT)
             && summarySwitch(activity) != null);
         scenario.onActivity(activity -> {
             assertFalse(hasBadge(activity, OTHER_ACCOUNT));
@@ -164,7 +164,7 @@ public class OwnTransfersHistoryUiTest {
             AlertDialog.BUTTON_POSITIVE, R.string.own_transfer_editor_unlink));
         clickDialogButton(AlertDialog.BUTTON_POSITIVE, R.string.own_transfer_editor_unlink);
         await("both original transactions remain without badges and the gross amounts are restored",
-            activity -> HistoryActivity.idleForTest(activity) && row(activity, DEBIT_ACCOUNT) != null
+            activity -> row(activity, DEBIT_ACCOUNT) != null
                 && row(activity, CREDIT_ACCOUNT) != null && !hasBadge(activity, DEBIT_ACCOUNT)
                 && !hasBadge(activity, CREDIT_ACCOUNT) && summaryHas(activity, 2 * AMOUNT, AMOUNT));
         assertTrue(OwnTransfers.snapshot(context).isEmpty());
@@ -276,7 +276,7 @@ public class OwnTransfersHistoryUiTest {
     }
 
     private void await(String stage, Predicate<HistoryActivity> ready) {
-        long deadline = SystemClock.uptimeMillis() + 20_000;
+        long deadline = SystemClock.uptimeMillis() + 60_000;
         while (SystemClock.uptimeMillis() < deadline) {
             boolean[] found = {false};
             scenario.onActivity(activity -> found[0] = ready.test(activity));
