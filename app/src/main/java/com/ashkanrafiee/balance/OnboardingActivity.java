@@ -32,9 +32,10 @@ public final class OnboardingActivity extends Activity {
     public static final String EXTRA_ASKED_SMS = "asked_sms";
     private static final int PAGE_WELCOME = 0, PAGE_SMS = 1, PAGE_BANKS = 2, PAGE_TOOLS = 3;
 
-    int bg, panel, fg, muted, subtitle;
+    int bg, fg, muted;
     private LockOverlay lockOverlay;
     private LinearLayout content;
+    private LinearLayout progressTrack;
     private TextView primary, skip, back, progress;
     private ScrollView scroll;
     private float downX, downY;
@@ -98,35 +99,40 @@ public final class OnboardingActivity extends Activity {
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
         }
         bg = color(R.color.bg);
-        panel = color(R.color.panel);
         fg = color(R.color.fg);
         muted = color(R.color.muted);
-        subtitle = color(R.color.subtitle);
         getWindow().setStatusBarColor(bg);
         getWindow().setNavigationBarColor(bg);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bg));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(10), dp(20), dp(14));
-        root.setBackgroundColor(bg);
+        root.setPadding(dp(24), dp(10), dp(24), dp(16));
         root.setOnApplyWindowInsetsListener((v, i) -> {
-            int top = 0, bottom = 0;
+            int top, bottom, left, right;
             if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets x = i.getInsets(android.view.WindowInsets.Type.systemBars());
+                android.graphics.Insets x = i.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
                 top = x.top;
                 bottom = x.bottom;
+                left = x.left;
+                right = x.right;
             } else {
                 top = i.getSystemWindowInsetTop();
                 bottom = i.getSystemWindowInsetBottom();
+                left = i.getSystemWindowInsetLeft();
+                right = i.getSystemWindowInsetRight();
             }
-            v.setPadding(dp(20), top + dp(14), dp(20), bottom + dp(14));
+            int gutter = getResources().getConfiguration().screenWidthDp < 360 ? 16 : 24;
+            v.setPadding(left + dp(gutter), top + dp(8), right + dp(gutter), bottom + dp(16));
             return i;
         });
 
         FrameLayout host = new FrameLayout(this);
+        host.setBackgroundColor(bg);
         setContentView(host);
-        host.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        int width = getResources().getConfiguration().screenWidthDp > 560 ? dp(560) : -1;
+        host.addView(root, new FrameLayout.LayoutParams(width, -1, Gravity.CENTER_HORIZONTAL));
 
         lockOverlay = new LockOverlay(this);
         lockOverlay.setUnlockListener(this::updateSecureFlag);
@@ -144,17 +150,26 @@ public final class OnboardingActivity extends Activity {
                 ? Gravity.RIGHT : Gravity.LEFT));
         bar.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         skip = navigationButton(R.string.onboarding_skip, this::finishGuide);
+        skip.setTextColor(color(R.color.expressive_primary));
         bar.addView(skip);
         root.addView(bar);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(content, new ScrollView.LayoutParams(-1, -1));
+        content.setPadding(0, dp(16), 0, dp(16));
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         this.scroll = scroll;
         attachSwipe();
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        progressTrack = new LinearLayout(this);
+        progressTrack.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(dp(100), -2);
+        trackParams.gravity = Gravity.CENTER_HORIZONTAL;
+        trackParams.topMargin = dp(10);
+        root.addView(progressTrack, trackParams);
         progress = text("", 13, muted);
         progress.setGravity(Gravity.CENTER);
         progress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -164,15 +179,18 @@ public final class OnboardingActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         back = navigationButton(R.string.onboarding_back, this::navigateBack);
+        back.setTextColor(color(R.color.expressive_primary));
         actions.addView(back);
         primary = navigationButton(R.string.onboarding_next, this::advance);
+        primary.setTextSize(17);
+        primary.setMinHeight(dp(56));
         primary.setTypeface(Fonts.text(primary.getContext()), Typeface.BOLD);
         primary.setTextColor(ExpressiveUi.color(this, R.color.expressive_on_primary));
         primary.setGravity(Gravity.CENTER);
         primary.setPadding(dp(16), dp(14), dp(16), dp(14));
         primary.setBackground(ExpressiveUi.ripple(this,
             ExpressiveUi.shape(this, ExpressiveUi.color(this, R.color.expressive_primary),
-                ExpressiveUi.RADIUS_CONTROL)));
+                28)));
         LinearLayout.LayoutParams primaryParams = new LinearLayout.LayoutParams(0, -2, 1);
         back.setPaddingRelative(0, 0, dp(8), 0);
         actions.addView(primary, primaryParams);
@@ -192,6 +210,7 @@ public final class OnboardingActivity extends Activity {
     private void showStep(int s) {
         step = s;
         content.removeAllViews();
+        content.setGravity(step <= PAGE_SMS ? Gravity.CENTER_VERTICAL : Gravity.TOP);
         switch (step) {
             case PAGE_WELCOME: buildWelcome(); break;
             case PAGE_SMS: buildSms(); break;
@@ -200,7 +219,9 @@ public final class OnboardingActivity extends Activity {
         }
         scroll.scrollTo(0, 0);
         int pageNumber = firstRun || step == PAGE_WELCOME ? step + 1 : step;
-        progress.setText(getString(R.string.onboarding_progress, pageNumber, firstRun ? 4 : 3));
+        int pageCount = firstRun ? 4 : 3;
+        progress.setText(getString(R.string.onboarding_progress, pageNumber, pageCount));
+        updateProgressTrack(pageNumber, pageCount);
         int topic = switch (step) {
             case PAGE_SMS -> R.string.onboarding_sms_title;
             case PAGE_BANKS -> R.string.onboarding_banks_title;
@@ -215,6 +236,18 @@ public final class OnboardingActivity extends Activity {
         primary.setText(step == PAGE_TOOLS ? R.string.onboarding_continue
             : step == PAGE_SMS && !smsHandled && !hasSmsAccess() ? R.string.onboarding_allow_sms
             : R.string.onboarding_next);
+    }
+
+    private void updateProgressTrack(int pageNumber, int pageCount) {
+        progressTrack.removeAllViews();
+        for (int page = 1; page <= pageCount; page++) {
+            View segment = new View(this);
+            segment.setBackground(rounded(color(page <= pageNumber
+                ? R.color.expressive_primary : R.color.expressive_surface_container_high), 3));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(4), 1);
+            if (page > 1) params.setMarginStart(dp(6));
+            progressTrack.addView(segment, params);
+        }
     }
 
     private TextView navigationButton(int label, Runnable action) {
@@ -295,33 +328,43 @@ public final class OnboardingActivity extends Activity {
     }
 
     private void buildWelcome() {
-        LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setGravity(Gravity.CENTER_HORIZONTAL);
-        hero.setPadding(dp(20), dp(24), dp(20), dp(24));
-        hero.setBackground(ExpressiveUi.shape(this,
-            ExpressiveUi.color(this, R.color.expressive_primary_container),
-            ExpressiveUi.RADIUS_HERO));
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.mipmap.ic_launcher);
-        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        hero.addView(mark, new LinearLayout.LayoutParams(dp(80), dp(80)));
-        TextView title = text(getString(R.string.app_name), 22, fg);
-        title.setTypeface(Fonts.text(title.getContext()), Typeface.BOLD);
-        title.setPadding(0, dp(14), 0, dp(2));
-        hero.addView(title);
-        hero.addView(text(getString(R.string.tagline_offline_bank_balance), 13, subtitle));
-        content.addView(hero, margin(0, dp(10), 0, dp(18)));
-
-        addHeading(R.string.onboarding_welcome_title);
-        addParagraph(content, R.string.onboarding_welcome_body, muted);
+        addCenteredIntro(R.mipmap.ic_launcher, R.string.onboarding_welcome_title,
+            R.string.onboarding_welcome_body, false);
     }
 
     private void buildSms() {
-        addHeading(R.string.onboarding_sms_title);
-        addParagraph(content, R.string.onboarding_sms_body, muted);
-        if (hasSmsAccess()) addParagraph(content, R.string.onboarding_sms_granted, fg);
-        else if (smsHandled) addParagraph(content, R.string.onboarding_sms_denied, fg);
+        addCenteredIntro(R.drawable.ic_onboarding_sms, R.string.onboarding_sms_title,
+            R.string.onboarding_sms_body, true);
+        if (hasSmsAccess()) addCenteredParagraph(R.string.onboarding_sms_granted, fg);
+        else if (smsHandled) addCenteredParagraph(R.string.onboarding_sms_denied, fg);
+    }
+
+    private void addCenteredIntro(int icon, int title, int body, boolean tinted) {
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(icon);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (tinted) {
+            mark.setPadding(dp(20), dp(20), dp(20), dp(20));
+            mark.setImageTintList(ColorStateList.valueOf(color(R.color.expressive_on_primary_container)));
+            mark.setBackground(rounded(color(R.color.expressive_primary_container), 28));
+        }
+        int size = dp(tinted ? 80 : 112);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(size, size);
+        iconParams.gravity = Gravity.CENTER_HORIZONTAL;
+        iconParams.bottomMargin = dp(24);
+        content.addView(mark, iconParams);
+
+        TextView heading = guideHeading(title, 34);
+        heading.setGravity(Gravity.CENTER);
+        content.addView(heading, margin(0, 0, 0, dp(12)));
+        addCenteredParagraph(body, muted);
+    }
+
+    private void addCenteredParagraph(int label, int ink) {
+        TextView body = paragraph(getString(label), 18, ink);
+        body.setGravity(Gravity.CENTER);
+        body.setLineSpacing(dp(4), 1f);
+        content.addView(body, margin(0, 0, 0, dp(12)));
     }
 
     private void buildBanks() {
@@ -329,37 +372,36 @@ public final class OnboardingActivity extends Activity {
         addParagraph(content, R.string.onboarding_banks_body, muted);
         if (firstRun && !hasSmsAccess()) addParagraph(content, R.string.onboarding_sms_denied, fg);
         addBalancePreview();
-        addGuideCard(R.drawable.ic_history_empty, null, R.string.onboarding_history_title,
+        addGuideRow(R.drawable.ic_history_empty, null, R.string.onboarding_history_title,
             R.string.onboarding_history_body);
-        addGuideCard(R.drawable.ic_visibility, null, R.string.onboarding_mask_title,
+        addGuideRow(R.drawable.ic_visibility, null, R.string.onboarding_mask_title,
             R.string.onboarding_mask_body);
-        addGuideCard(0, "⋮", R.string.onboarding_exclude_title, R.string.onboarding_exclude_body);
+        addGuideRow(0, "⋮", R.string.onboarding_exclude_title, R.string.onboarding_exclude_body);
     }
 
     private void buildTools() {
         addHeading(R.string.onboarding_tools_title);
-        addGuideCard(R.drawable.ic_cash, null, R.string.onboarding_cash_title,
+        addGuideRow(R.drawable.ic_cash, null, R.string.onboarding_cash_title,
             R.string.onboarding_cash_body, R.string.onboarding_cash_visibility);
-        addGuideCard(0, "✓", R.string.onboarding_commitments_title,
+        addGuideRow(0, "✓", R.string.onboarding_commitments_title,
             R.string.onboarding_commitments_body, R.string.onboarding_commitments_visibility);
     }
 
     private void addBalancePreview() {
         LinearLayout preview = new LinearLayout(this);
         preview.setOrientation(LinearLayout.VERTICAL);
-        preview.setPadding(dp(16), dp(12), dp(16), dp(12));
+        preview.setPadding(dp(20), dp(16), dp(20), dp(16));
         preview.setBackground(rounded(color(R.color.expressive_primary_container), 20));
         int ink = color(R.color.expressive_on_primary_container);
         preview.addView(paragraph(getString(R.string.onboarding_balance_example), 13, ink));
-        TextView amount = paragraph(CurrencyHelper.display(this, 2_450_000L), 25, ink);
+        TextView amount = paragraph(CurrencyHelper.display(this, 2_450_000L), 32, ink);
         amount.setTypeface(Fonts.text(this), Typeface.BOLD);
         preview.addView(amount, margin(0, dp(4), 0, dp(4)));
-        preview.addView(paragraph(getString(R.string.dashboard_open_history), 14, ink));
-        content.addView(preview, margin(0, dp(8), 0, 0));
+        content.addView(preview, margin(0, dp(8), 0, dp(16)));
     }
 
     private void addHeading(int label) {
-        content.addView(guideHeading(label, 23), margin(0, dp(14), 0, dp(8)));
+        content.addView(guideHeading(label, 30), margin(0, 0, 0, dp(8)));
     }
 
     private TextView guideHeading(int label, int size) {
@@ -369,18 +411,17 @@ public final class OnboardingActivity extends Activity {
     }
 
     private void addParagraph(LinearLayout parent, int label, int color) {
-        TextView body = paragraph(getString(label), 15, color);
+        TextView body = paragraph(getString(label), 16, color);
         body.setLineSpacing(dp(3), 1.05f);
         parent.addView(body, margin(0, dp(4), 0, dp(8)));
     }
 
-    private void addGuideCard(int icon, String symbol, int title, int... descriptions) {
+    private void addGuideRow(int icon, String symbol, int title, int... descriptions) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.TOP);
+        row.setPadding(0, dp(14), 0, 0);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(12), dp(16), dp(6));
-        box.setBackground(rounded(panel, 20));
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
         View mark;
         int ink = color(R.color.expressive_on_primary_container);
         if (icon != 0) {
@@ -396,13 +437,16 @@ public final class OnboardingActivity extends Activity {
         }
         mark.setBackground(rounded(color(R.color.expressive_primary_container), 12));
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        header.addView(mark, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        row.addView(mark, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout.LayoutParams label = new LinearLayout.LayoutParams(0, -2, 1);
-        label.setMarginStart(dp(12));
-        header.addView(guideHeading(title, 17), label);
-        box.addView(header);
+        label.setMarginStart(dp(14));
+        box.addView(guideHeading(title, 19));
         for (int description : descriptions) addParagraph(box, description, muted);
-        content.addView(box, margin(0, dp(10), 0, 0));
+        row.addView(box, label);
+        View divider = new View(this);
+        divider.setBackgroundColor(color(R.color.divider));
+        content.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+        content.addView(row, margin(0, 0, 0, dp(6)));
     }
 
     private void finishGuide() {
