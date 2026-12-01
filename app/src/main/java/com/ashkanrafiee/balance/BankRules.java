@@ -841,7 +841,7 @@ final class BankRules {
      *  the movement is still read, dated and summed, it just carries no channel. Row columns:
      *  {bank, shape, label}. */
     private static final String[][] CHANNEL_RULES = {
-        {"Tejarat", "labeled-line", "از طريق:"},
+        {"Tejarat", "labeled-line", "از طریق:"},
         {"Sepah", "final-prefix", "انتقال وجه"},
     };
 
@@ -872,7 +872,7 @@ final class BankRules {
      *  matched in, so a bank that writes its yeh the other way round still matches. */
     private static Pattern compileChannel(String[] row) {
         switch (row[1]) {
-            case "labeled-line":  // Tejarat: the channel on the line under the amount ("از طريق: شتاب")
+            case "labeled-line":  // Tejarat: the channel on the line under the amount ("از طریق: شتاب")
                 // Read from the label, not from a fixed line number: which line a bank puts the channel
                 // on is not something a message promises, and a movement that states no account line
                 // shifts every line after it up by one. The guards are the same ones the reason shapes

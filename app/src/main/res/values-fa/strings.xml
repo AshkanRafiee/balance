@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Balance</string>
+    <string name="app_name">بالانس</string>
     <string name="subtitle_offline_bank_balances">موجودی بانک‌ها، بدون اینترنت</string>
     <string name="total_balance_label">مجموع موجودی</string>
     <string name="total_empty_value">—</string>
@@ -20,7 +20,7 @@
     <string name="dashboard_scan_action">خواندن پیامک‌های بانکی</string>
     <string name="dashboard_bank_history">باز کردن تاریخچهٔ %1$s</string>
     <string name="dashboard_bank_actions">عملیات بیشتر برای %1$s</string>
-    <string name="dashboard_lock_action">قفل کردن Balance</string>
+    <string name="dashboard_lock_action">قفل کردن بالانس</string>
     <string name="dashboard_mask_action">نمایش یا مخفی کردن موجودی‌ها</string>
     <string name="commitments_loading">در حال بارگذاری تعهدات…</string>
 
@@ -33,7 +33,7 @@
     <string name="permission_settings_message">سیستم این دستگاه دسترسی به پیامک را مسدود کرده است و نمی‌توان آن را از پنجرهٔ معمول درخواست مجوز فعال کرد. در اندروید ۱۳ و بالاتر، برای برنامه‌های نصب‌شده از خارج از گوگل پلی معمولاً باید ابتدا گزینهٔ «اجازه دادن به تنظیمات محدودشده» (Allow restricted settings) را فعال کنید.\n\nبرای فعال کردن دسترسی:\n۱. در تنظیمات برنامه، «مجوزها» (Permissions)، سپس «پیامک» (SMS) و «مجاز است» (Allow) را انتخاب کنید.\n۲. اگر گزینهٔ پیامک غیرفعال بود، از منوی «بیشتر» (⋮ / More)، گزینهٔ «Allow restricted settings» را فعال کنید و دوباره به بخش مجوزها برگردید.</string>
     <string name="permission_open_settings">باز کردن تنظیمات</string>
     <string name="permission_rationale_title">اجازهٔ دسترسی به پیامک</string>
-    <string name="permission_rationale_message">برنامهٔ Balance برای نمایش موجودی، پیامک‌های بانک‌های پشتیبانی‌شده را فقط روی همین دستگاه بررسی می‌کند. موجودی‌ها از پیامک‌های بانکیِ شناسایی‌شده خوانده می‌شوند و این بررسی هیچ داده‌ای را به بیرون ارسال نمی‌کند. برای ادامه، دسترسی به پیامک را بدهید.</string>
+    <string name="permission_rationale_message">برنامهٔ بالانس برای نمایش موجودی، پیامک‌های بانک‌های پشتیبانی‌شده را فقط روی همین دستگاه بررسی می‌کند. موجودی‌ها از پیامک‌های بانکیِ شناسایی‌شده خوانده می‌شوند و این بررسی هیچ داده‌ای را به بیرون ارسال نمی‌کند. برای ادامه، دسترسی به پیامک را بدهید.</string>
     <string name="permission_ask_again">درخواست دوباره</string>
     <string name="status_refreshing">در حال به‌روزرسانی موجودی‌ها…</string>
     <string name="status_no_sms_found">هنوز پیامک موجودی‌ای از بانک‌های پشتیبانی‌شده پیدا نشده است</string>
@@ -105,7 +105,7 @@
     <string name="widget_empty">هنوز موجودی‌ای نیست — برای خواندن پیامک‌ها روی دکمهٔ به‌روزرسانی بزنید</string>
     <string name="widget_action_refresh">به‌روزرسانی</string>
     <string name="widget_action_mask">نمایش یا مخفی کردن موجودی‌ها</string>
-    <string name="widget_permission_hint">برای دادن مجوز دسترسی به پیامک، Balance را باز کنید</string>
+    <string name="widget_permission_hint">برای دادن مجوز دسترسی به پیامک، بالانس را باز کنید</string>
     <string name="language_system_default">پیش‌فرض سیستم</string>
 
     <string name="settings_calendar_label">تقویم</string>
@@ -116,22 +116,22 @@
     <string name="settings_widget_theme_label">پوستهٔ ویجت</string>
     <string name="onboarding_skip">رد کردن</string>
     <string name="onboarding_next">بعدی</string>
-    <string name="onboarding_continue">ورود به Balance</string>
+    <string name="onboarding_continue">ورود به بالانس</string>
     <string name="onboarding_allow_sms">اجازهٔ دسترسی به پیامک</string>
-    <string name="onboarding_welcome_title">به Balance خوش آمدید</string>
-    <string name="onboarding_welcome_body">برنامهٔ Balance پیامک‌های بانک‌های پشتیبانی‌شده را روی همین دستگاه می‌خواند و آخرین موجودی هر بانک و مجموع موجودی‌ها را نشان می‌دهد؛ بدون نیاز به حساب کاربری یا اینترنت.</string>
+    <string name="onboarding_welcome_title">به بالانس خوش آمدید</string>
+    <string name="onboarding_welcome_body">برنامهٔ بالانس پیامک‌های بانک‌های پشتیبانی‌شده را روی همین دستگاه می‌خواند و آخرین موجودی هر بانک و مجموع موجودی‌ها را نشان می‌دهد؛ بدون نیاز به حساب کاربری یا اینترنت.</string>
     <string name="onboarding_feature_local">فقط پیامک‌های بانکیِ همین دستگاه خوانده می‌شوند</string>
     <string name="onboarding_feature_balance">آخرین موجودی هر بانک، تفکیک‌شده بر اساس شمارهٔ حساب</string>
     <string name="onboarding_feature_history">تاریخچهٔ واریز و برداشت با فیلترها</string>
     <string name="onboarding_feature_widget">ویجت صفحهٔ اصلی با همان موجودی‌ها و امکان مخفی کردن آن‌ها</string>
     <string name="onboarding_privacy_title">موجودی شما، اطلاعات خصوصی شماست</string>
-    <string name="onboarding_privacy_body">برنامهٔ Balance برای کار بدون اینترنت طراحی شده و داده‌های شما را در اینترنت بارگذاری نمی‌کند. تنها اگر خودتان گزارش ارسال کنید، داده‌ای را به اشتراک بگذارید، خروجی CSV بگیرید یا نسخهٔ پشتیبان بسازید، داده‌های انتخاب‌شده در اختیار برنامه یا محل انتخابی شما قرار می‌گیرند.</string>
+    <string name="onboarding_privacy_body">برنامهٔ بالانس برای کار بدون اینترنت طراحی شده و داده‌های شما را در اینترنت بارگذاری نمی‌کند. تنها اگر خودتان گزارش ارسال کنید، داده‌ای را به اشتراک بگذارید، خروجی CSV بگیرید یا نسخهٔ پشتیبان بسازید، داده‌های انتخاب‌شده در اختیار برنامه یا محل انتخابی شما قرار می‌گیرند.</string>
     <string name="onboarding_p_offline">کاملاً آفلاین؛ بدون مجوز دسترسی به اینترنت</string>
     <string name="onboarding_p_local">پیامک‌ها روی همین دستگاه بررسی می‌شوند، نه در اینترنت</string>
     <string name="onboarding_p_bottom">بدون حساب کاربری، فضای ابری یا ردیابی استفاده از برنامه</string>
     <string name="onboarding_p_lock">ذخیرهٔ رمزنگاری‌شده و قفل اختیاری برنامه</string>
     <string name="onboarding_sms_title">دسترسی به پیامک برای نمایش موجودی</string>
-    <string name="onboarding_sms_body">برنامهٔ Balance برای خواندن پیامک‌های موجودی بانکیِ ذخیره‌شده روی این گوشی، به مجوز خواندن پیامک نیاز دارد. پیامک‌ها در اینترنت بارگذاری نمی‌شوند. تنها اگر خودتان داده‌ای را به اشتراک بگذارید یا خروجی بگیرید، داده‌های انتخاب‌شده در اختیار برنامه یا محل انتخابی شما قرار می‌گیرند.</string>
+    <string name="onboarding_sms_body">برنامهٔ بالانس برای خواندن پیامک‌های موجودی بانکیِ ذخیره‌شده روی این گوشی، به مجوز خواندن پیامک نیاز دارد. پیامک‌ها در اینترنت بارگذاری نمی‌شوند. تنها اگر خودتان داده‌ای را به اشتراک بگذارید یا خروجی بگیرید، داده‌های انتخاب‌شده در اختیار برنامه یا محل انتخابی شما قرار می‌گیرند.</string>
     <string name="onboarding_sms_granted">دسترسی به پیامک فعال است؛ اقدام دیگری لازم نیست.</string>
     <string name="settings_stale_label">هشدار موجودی به‌روزنشده</string>
     <string name="settings_history_expand_all_label">تاریخچه: باز کردن همهٔ سال‌ها، ماه‌ها و روزها</string>
@@ -204,9 +204,9 @@
     <string name="backup_validate_empty">رمز عبور را وارد کنید</string>
     <string name="backup_validate_short">رمز عبور باید حداقل ۸ کاراکتر باشد</string>
     <string name="backup_validate_mismatch">رمزهای عبور یکسان نیستند</string>
-    <string name="backup_error_not_backup">این فایل، نسخهٔ پشتیبان Balance نیست</string>
+    <string name="backup_error_not_backup">این فایل، نسخهٔ پشتیبان بالانس نیست</string>
     <string name="backup_error_unsupported">قالب این نسخهٔ پشتیبان پشتیبانی نمی‌شود</string>
-    <string name="backup_error_newer_version">پیش از بازیابی این نسخهٔ پشتیبان، Balance را به‌روز کنید</string>
+    <string name="backup_error_newer_version">پیش از بازیابی این نسخهٔ پشتیبان، بالانس را به‌روز کنید</string>
     <string name="backup_error_password">رمز عبور اشتباه است یا فایل پشتیبان آسیب دیده است</string>
     <string name="backup_error_generic">عملیات مربوط به نسخهٔ پشتیبان ناموفق بود</string>
 
@@ -221,7 +221,7 @@
     <string name="about_show_intro_value">نمایش دوبارهٔ معرفی برنامه</string>
     <string name="tagline_offline_bank_balance">موجودی بانکی، بدون اینترنت</string>
     <string name="about_section_heading">دربارهٔ این برنامه</string>
-    <string name="about_section_body">برنامهٔ Balance آخرین موجودی‌های اعلام‌شده از سوی بانک‌های پشتیبانی‌شده را بدون نیاز به اینترنت نمایش می‌دهد و حریم خصوصی شما را حفظ می‌کند. پیامک‌های این بانک‌ها فقط روی همین دستگاه بررسی می‌شوند و داده‌های شما در اینترنت بارگذاری نمی‌شوند. تنها اگر خودتان گزارش ارسال کنید، داده‌ای را به اشتراک بگذارید، خروجی CSV بگیرید یا نسخهٔ پشتیبان بسازید، داده‌های انتخاب‌شده در اختیار برنامه یا محل انتخابی شما قرار می‌گیرند.</string>
+    <string name="about_section_body">برنامهٔ بالانس آخرین موجودی‌های اعلام‌شده از سوی بانک‌های پشتیبانی‌شده را بدون نیاز به اینترنت نمایش می‌دهد و حریم خصوصی شما را حفظ می‌کند. پیامک‌های این بانک‌ها فقط روی همین دستگاه بررسی می‌شوند و داده‌های شما در اینترنت بارگذاری نمی‌شوند. تنها اگر خودتان گزارش ارسال کنید، داده‌ای را به اشتراک بگذارید، خروجی CSV بگیرید یا نسخهٔ پشتیبان بسازید، داده‌های انتخاب‌شده در اختیار برنامه یا محل انتخابی شما قرار می‌گیرند.</string>
     <string name="about_created_by_label">ساخته‌شده توسط</string>
     <string name="about_website_label">وب‌سایت</string>
     <string name="about_license_label">مجوز</string>
@@ -230,7 +230,7 @@
     <string name="about_privacy_value">کاملاً آفلاین · بدون فضای ابری · بدون حساب کاربری</string>
     <string name="about_suggestions_label">پیشنهادها</string>
     <string name="about_donate_label">حمایت مالی</string>
-    <string name="about_footer">نسخهٔ %1$s · Balance</string>
+    <string name="about_footer">نسخهٔ %1$s · بالانس</string>
     <string name="footer_report">گزارش</string>
     <string name="section_commitments">تعهدات</string>
 
@@ -317,7 +317,7 @@
     <string name="scan_diag_recognized">پیامک‌های بانکی شناخته‌شده</string>
     <string name="scan_diag_summary">%1$d پیامک خوانده شد · %2$d پیامک شناسایی نشد</string>
     <string name="scan_diag_summary_restricted">%1$d پیامک قابل‌دسترسی خوانده شد · %2$d پیامک شناسایی نشد</string>
-    <string name="scan_diag_restricted_messages">در اندروید ۱۷، سیستم ممکن است برخی پیامک‌های محدودشده را از برنامه‌هایی مانند Balance پنهان کند. مجوز خواندن پیامک دسترسی به آن‌ها را نمی‌دهد. نتایج زیر فقط پیامک‌های قابل‌دسترسی را شامل می‌شود؛ خالی بودن نتیجه به معنی خالی بودن صندوق پیامک نیست.</string>
+    <string name="scan_diag_restricted_messages">در اندروید ۱۷، سیستم ممکن است برخی پیامک‌های محدودشده را از برنامه‌هایی مانند بالانس پنهان کند. مجوز خواندن پیامک دسترسی به آن‌ها را نمی‌دهد. نتایج زیر فقط پیامک‌های قابل‌دسترسی را شامل می‌شود؛ خالی بودن نتیجه به معنی خالی بودن صندوق پیامک نیست.</string>
     <string name="scan_diag_recognized_banks">بانک‌های شناخته‌شده</string>
     <string name="scan_diag_recognized_hint">اگر مبلغ، تاریخ، حساب، شرح تراکنش، روش انجام تراکنش یا پذیرندهٔ پرداخت در یک پیامک نادرست شناسایی شده است، برای گزارش روی فرستندهٔ آن بزنید.</string>
     <string name="scan_diag_all_recognized">همهٔ پیامک‌ها شناسایی شده‌اند. اگر مبلغ، تاریخ، حساب، شرح تراکنش، روش انجام تراکنش یا پذیرندهٔ پرداخت نادرست شناسایی شده است، برای گزارش روی فرستندهٔ مربوط در بالا بزنید.</string>
@@ -334,7 +334,7 @@
 
     <string name="sender_share_note">%1$d پیامک از این فرستنده؛ نمونه‌های موردنظر برای گزارش را انتخاب کنید.</string>
     <string name="sender_share_known_bank">بانک شناخته‌شده: %1$s</string>
-    <string name="sender_share_unknown_sender">برنامهٔ Balance شمارهٔ این فرستنده را به‌عنوان فرستندهٔ یک بانک شناسایی نکرده است.</string>
+    <string name="sender_share_unknown_sender">برنامهٔ بالانس شمارهٔ این فرستنده را به‌عنوان فرستندهٔ یک بانک شناسایی نکرده است.</string>
     <string name="sender_share_select_all">انتخاب همه</string>
     <string name="sender_share_select_none">لغو انتخاب همه</string>
     <string name="sender_share_copy">کپی موارد انتخاب‌شده (%1$d)</string>
@@ -546,7 +546,7 @@
     <string name="lock_validate_pin_length">رمز عددی باید ۴ تا ۶ رقم باشد</string>
     <string name="lock_validate_password_length">رمز عبور باید حداقل ۶ کاراکتر داشته باشد</string>
     <string name="lock_validate_mismatch">رمزهای واردشده یکسان نیستند</string>
-    <string name="lock_title">برنامهٔ Balance قفل است</string>
+    <string name="lock_title">برنامهٔ بالانس قفل است</string>
     <string name="lock_subtitle_pin">برای دیدن موجودی‌ها رمز عددی را وارد کنید</string>
     <string name="lock_subtitle_password">برای دیدن موجودی‌ها رمز عبور را وارد کنید</string>
     <string name="lock_verify_title">تأیید هویت برای تغییر تنظیمات قفل</string>
@@ -573,7 +573,7 @@
     <string name="lock_settings_fp_off">فعال کردن باز کردن قفل با اثر انگشت</string>
     <string name="lock_settings_disable">غیرفعال کردن قفل برنامه</string>
     <string name="lock_disable_title">غیرفعال کردن قفل برنامه؟</string>
-    <string name="lock_disable_message">برنامهٔ Balance بدون درخواست رمز باز می‌شود و ویجت صفحهٔ اصلی دوباره موجودی‌ها را نشان می‌دهد. هر زمان بخواهید می‌توانید قفل برنامه را دوباره فعال کنید.</string>
+    <string name="lock_disable_message">برنامهٔ بالانس بدون درخواست رمز باز می‌شود و ویجت صفحهٔ اصلی دوباره موجودی‌ها را نشان می‌دهد. هر زمان بخواهید می‌توانید قفل برنامه را دوباره فعال کنید.</string>
     <string name="lock_disable_action">غیرفعال کردن قفل</string>
     <string name="lock_change_title">انتخاب رمز قفل جدید</string>
     <string name="lock_fp_on_toast">باز کردن قفل با اثر انگشت فعال شد</string>
@@ -582,7 +582,7 @@
     <string name="lock_progress_saving">در حال ذخیره…</string>
     <string name="lock_error_generic">ذخیرهٔ تنظیمات قفل ممکن نشد. دوباره تلاش کنید.</string>
     <string name="lock_fingerprint_negative_button">استفاده از رمز عددی یا رمز عبور</string>
-    <string name="widget_locked_message">برنامهٔ Balance قفل است — تا وقتی قفل برنامه روشن است، موجودی‌ها پنهان می‌مانند</string>
+    <string name="widget_locked_message">برنامهٔ بالانس قفل است — تا وقتی قفل برنامه روشن است، موجودی‌ها پنهان می‌مانند</string>
     <string name="toast_auto_hide_on">پنهان‌سازی خودکار موجودی‌ها فعال شد</string>
     <string name="toast_auto_hide_off">پنهان‌سازی خودکار موجودی‌ها غیرفعال شد</string>
 </resources>

@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
 public class PersianResourcesTest {
     private static final Pattern ARGUMENT = Pattern.compile("%(\\d+)\\$([sd])");
     private static final Pattern PERSIAN_LETTER = Pattern.compile("[\\u0621-\\u063a\\u0641-\\u064a\\u067e\\u0686\\u0698\\u06a9\\u06af\\u06cc]");
+    private static final Pattern NON_PERSIAN_YEH = Pattern.compile("[\\u0649\\u064a\\ufeef-\\ufef4]");
 
     private Resources resources(String language) {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -43,14 +44,14 @@ public class PersianResourcesTest {
             String name = field.getName();
             String source = english.getString(id);
             String translated = persian.getString(id);
-            // Brand names and punctuation are intentionally shared between languages.
             String sourceWords = ARGUMENT.matcher(source).replaceAll("");
-            if (!name.equals("app_name") && sourceWords.matches("(?s).*[A-Za-z].*")) {
+            if (sourceWords.matches("(?s).*[A-Za-z].*")) {
                 assertTrue(name + " needs Persian text, not an English fallback",
                     PERSIAN_LETTER.matcher(translated).find());
             }
             assertFormat(name, source, translated);
         }
+        assertEquals("بالانس", persian.getString(R.string.app_name));
     }
 
     @Test public void pluralsAreLocalizedAndFormatForZeroOneAndMany() throws Exception {
@@ -76,6 +77,8 @@ public class PersianResourcesTest {
 
     private static void assertFormat(String name, String source, String translated) {
         assertFalse(name + " must not be empty", translated.trim().isEmpty());
+        assertFalse(name + " must use Persian yeh", NON_PERSIAN_YEH.matcher(translated).find());
+        assertFalse(name + " must use the Persian app name", translated.contains("Balance"));
         assertEquals(name + " must retain placeholder positions and types",
             arguments(source), arguments(translated));
         Matcher matcher = ARGUMENT.matcher(source);

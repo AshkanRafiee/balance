@@ -330,7 +330,7 @@ public final class StoreScreenshotsTest {
             throws Exception {
         String direction = amount > 0 ? "واریز" : "برداشت";
         String body = "*بانک تجارت*\nحساب: " + ACCOUNT + "\n" + direction + ": "
-            + String.format(Locale.US, "%,d", Math.abs(amount)) + " ریال\nاز طريق: " + channel
+            + String.format(Locale.US, "%,d", Math.abs(amount)) + " ریال\nاز طریق: " + channel
             + "\nمانده: " + String.format(Locale.US, "%,d", balance)
             + " ریال\nنمونه ساختگی — Demo data";
         String sender = "TejaratBank";
