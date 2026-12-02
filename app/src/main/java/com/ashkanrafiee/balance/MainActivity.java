@@ -36,6 +36,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.OverScroller;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -398,26 +399,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** The combined Display dialog behind the footer item: the dropdowns in a single menu, so the
-     *  color theme (see {@link ThemeHelper}), the selected theme color, the widget's own theme,
-     *  the interface language, the calendar system (see {@link RegionHelper}), the currency unit
-     *  (see {@link CurrencyHelper})
-     *  and the balance-freshness threshold are all chosen in one place. They are ordered by how
-     *  often they are changed, and then grouped by kind, so related options sit together instead
-     *  of having to be hunted for: the theme mode and color are what a user reaches for most — mostly
-     *  to turn dark mode on for the evening or make Balance feel like their own — and read as a pair,
-     *  while language, calendar and currency are all set once and together decide how text, dates
-     *  and amounts are formatted,
-     *  and the freshness threshold is the odd one out, with the on/off toggles below them
-     *  controlling the commitments card and cash. Every picker applies its choice as soon
-      *  as it is selected — a changed region repaints the dashboard and applies on the next history open, a changed theme or
-     *  language recreates the screen, a changed currency re-renders the dashboard and the widget —
-     *  so only a typed custom currency name waits for the OK button. */
+    /** Display selections apply immediately; only a typed custom currency name needs OK. */
     private void displayDialog() {
-        int pad = dp(14);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(pad + dp(12), dp(4), pad, 0);
+        LinearLayout box = ExpressiveUi.column(this);
+        box.setPaddingRelative(dp(16), dp(8), dp(16), dp(12));
 
         String[] themeLabels = {
             getString(R.string.theme_system), getString(R.string.theme_dark), getString(R.string.theme_light)
@@ -588,9 +573,8 @@ public class MainActivity extends Activity {
         final EditText customInput = new EditText(this);
         customInput.setSingleLine(true);
         customInput.setHint(R.string.amount_custom_name);
-        final TextView customHelp = new TextView(this);
-        customHelp.setText(R.string.amount_custom_explanation);
-        customHelp.setTextSize(13);
+        TextView customHelp = ExpressiveUi.label(this, getString(R.string.amount_custom_explanation),
+            13, resColor(R.color.expressive_on_surface_variant));
         customInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         if (storedCurrency.startsWith(CurrencyHelper.CUSTOM_PREFIX))
             customInput.setText(storedCurrency.substring(CurrencyHelper.CUSTOM_PREFIX.length()));
@@ -645,61 +629,25 @@ public class MainActivity extends Activity {
             @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
         });
 
-        TextView themeLabel = new TextView(this);
-        themeLabel.setText(getString(R.string.settings_theme_label));
-        themeLabel.setTextSize(14);
-        TextView colorLabel = new TextView(this);
-        colorLabel.setText(getString(R.string.settings_color_label));
-        colorLabel.setTextSize(14);
-        TextView widgetThemeLabel = new TextView(this);
-        widgetThemeLabel.setText(getString(R.string.settings_widget_theme_label));
-        widgetThemeLabel.setTextSize(14);
-        TextView langLabel = new TextView(this);
-        langLabel.setText(getString(R.string.settings_language_label));
-        langLabel.setTextSize(14);
-        TextView calendarLabel = new TextView(this);
-        calendarLabel.setText(getString(R.string.settings_calendar_label));
-        calendarLabel.setTextSize(14);
-        TextView currencyLabel = new TextView(this);
-        currencyLabel.setText(getString(R.string.settings_currency_label));
-        currencyLabel.setTextSize(14);
-        TextView staleLabel = new TextView(this);
-        staleLabel.setText(getString(R.string.settings_stale_label));
-        staleLabel.setTextSize(14);
+        LinearLayout appearance = displaySection(box, R.string.display_section_appearance, 0);
+        addDisplayPicker(appearance, R.string.settings_theme_label, themeSpin);
+        addDisplayPicker(appearance, R.string.settings_color_label, colorSpin);
+        addDisplayPicker(appearance, R.string.settings_widget_theme_label, widgetThemeSpin);
 
-        box.addView(themeLabel);
-        box.addView(themeSpin);
-        LinearLayout.LayoutParams colorLp = new LinearLayout.LayoutParams(-1, -2);
-        colorLp.topMargin = dp(18);
-        box.addView(colorLabel, colorLp);
-        box.addView(colorSpin);
-        LinearLayout.LayoutParams widgetThemeLp = new LinearLayout.LayoutParams(-1, -2);
-        widgetThemeLp.topMargin = dp(18);
-        box.addView(widgetThemeLabel, widgetThemeLp);
-        box.addView(widgetThemeSpin);
-        LinearLayout.LayoutParams langLp = new LinearLayout.LayoutParams(-1, -2);
-        langLp.topMargin = dp(18);
-        box.addView(langLabel, langLp);
-        box.addView(langSpin);
-        LinearLayout.LayoutParams calendarLp = new LinearLayout.LayoutParams(-1, -2);
-        calendarLp.topMargin = dp(18);
-        box.addView(calendarLabel, calendarLp);
-        box.addView(calendarSpin);
-        LinearLayout.LayoutParams curLp = new LinearLayout.LayoutParams(-1, -2);
-        curLp.topMargin = dp(18);
-        box.addView(currencyLabel, curLp);
-        box.addView(currencySpin);
-        LinearLayout.LayoutParams curInLp = new LinearLayout.LayoutParams(-1, -2);
-        curInLp.topMargin = dp(8);
-        box.addView(customInput, curInLp);
-        box.addView(customHelp);
-        LinearLayout.LayoutParams staleLp = new LinearLayout.LayoutParams(-1, -2);
-        staleLp.topMargin = dp(18);
-        box.addView(staleLabel, staleLp);
-        box.addView(staleSpin);
+        LinearLayout formats = displaySection(box, R.string.display_section_formats, 16);
+        addDisplayPicker(formats, R.string.settings_language_label, langSpin);
+        addDisplayPicker(formats, R.string.settings_calendar_label, calendarSpin);
+        addDisplayPicker(formats, R.string.settings_currency_label, currencySpin);
+        customInput.setMinHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
+        formats.addView(customInput, ExpressiveUi.widthMatch(this, 4, 0));
+        formats.addView(customHelp, ExpressiveUi.widthMatch(this, 4, 0));
+
+        LinearLayout dashboardSettings = displaySection(box, R.string.display_section_dashboard, 16);
+        addDisplayPicker(dashboardSettings, R.string.settings_stale_label, staleSpin);
 
         CheckBox showCommitments = new CheckBox(this);
         showCommitments.setText(getString(R.string.settings_commitments_card_label));
+        showCommitments.setMinHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
         showCommitments.setChecked(BalanceData.getShowCommitments(MainActivity.this));
         showCommitments.setOnCheckedChangeListener((b, on) -> {
             BalanceData.setShowCommitments(MainActivity.this, on);
@@ -707,14 +655,13 @@ public class MainActivity extends Activity {
             if (view != null) view.invalidate();
             if (dashboard != null && mainResumed) dashboard.render();
         });
-        LinearLayout.LayoutParams commitmentsLp = new LinearLayout.LayoutParams(-1, -2);
-        commitmentsLp.topMargin = dp(18);
-        box.addView(showCommitments, commitmentsLp);
+        dashboardSettings.addView(showCommitments, ExpressiveUi.widthMatch(this, 8, 0));
 
         CheckBox showCash = new CheckBox(this);
         showCash.setText(R.string.cash_dashboard_display);
+        showCash.setMinHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
         showCash.setEnabled(false);
-        box.addView(showCash, new LinearLayout.LayoutParams(-1, -2));
+        dashboardSettings.addView(showCash, ExpressiveUi.widthMatch(this, 0, 0));
 
         ScrollView displayScroll = new ScrollView(this);
         displayScroll.setFillViewport(true);
@@ -737,6 +684,27 @@ public class MainActivity extends Activity {
             .setNegativeButton(getString(R.string.lock_cancel), null)
             .create());
         prepareCashToggle(display, showCash);
+    }
+
+    private LinearLayout displaySection(LinearLayout parent, int title, int topMargin) {
+        TextView heading = ExpressiveUi.heading(this, getString(title), 15);
+        heading.setPaddingRelative(dp(4), 0, dp(4), 0);
+        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        parent.addView(heading, ExpressiveUi.widthMatch(this, topMargin, 8));
+        LinearLayout card = ExpressiveUi.card(this,
+            resColor(R.color.expressive_surface_container), ExpressiveUi.RADIUS_CONTROL, 12);
+        parent.addView(card, ExpressiveUi.widthMatch(this, 0, 0));
+        return card;
+    }
+
+    private void addDisplayPicker(LinearLayout section, int labelResource, Spinner picker) {
+        picker.setId(View.generateViewId());
+        picker.setMinimumHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
+        TextView label = ExpressiveUi.label(this, getString(labelResource), 14,
+            resColor(R.color.expressive_on_surface_variant));
+        label.setLabelFor(picker.getId());
+        section.addView(label, ExpressiveUi.widthMatch(this, section.getChildCount() == 0 ? 0 : 8, 0));
+        section.addView(picker, ExpressiveUi.widthMatch(this, 0, 0));
     }
 
     private boolean canUseCashUi() {
@@ -1407,9 +1375,39 @@ public class MainActivity extends Activity {
             getString(R.string.scan_reset_title),
             getString(R.string.scan_reread_action)
         };
-        showDialog(new android.app.AlertDialog.Builder(this)
+        int[] summaries = {
+            R.string.data_create_summary,
+            R.string.data_restore_summary,
+            R.string.data_reset_summary,
+            R.string.data_reread_summary
+        };
+        ArrayAdapter<String> actions = new ArrayAdapter<>(this,
+                android.R.layout.simple_list_item_1, options) {
+            @Override public boolean hasStableIds() {
+                return true;
+            }
+
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                boolean reset = position == 2;
+                LinearLayout row = ExpressiveUi.column(MainActivity.this);
+                row.setPaddingRelative(dp(16), dp(reset ? 10 : 3), dp(16), dp(3));
+                LinearLayout card = ExpressiveUi.card(MainActivity.this,
+                    resColor(R.color.expressive_surface_container), ExpressiveUi.RADIUS_CONTROL, 12);
+                card.setMinimumHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
+                TextView title = ExpressiveUi.heading(MainActivity.this, getItem(position), 16);
+                title.setId(android.R.id.text1);
+                if (reset) title.setTextColor(resColor(R.color.negative));
+                card.addView(title);
+                TextView summary = ExpressiveUi.label(MainActivity.this,
+                    getString(summaries[position]), 13, resColor(R.color.expressive_on_surface_variant));
+                card.addView(summary, ExpressiveUi.widthMatch(MainActivity.this, 4, 0));
+                row.addView(card, ExpressiveUi.widthMatch(MainActivity.this, 0, 0));
+                return row;
+            }
+        };
+        android.app.AlertDialog data = showDialog(new android.app.AlertDialog.Builder(this)
             .setTitle(getString(R.string.data_title))
-            .setItems(options, (d, which) -> {
+            .setAdapter(actions, (d, which) -> {
                 if (which == 0) askPassword(true, null);
                 else if (which == 1) pickRestoreSource();
                 else if (which == 2) hardRefreshDialog();
@@ -1422,6 +1420,10 @@ public class MainActivity extends Activity {
                     .create());
             })
             .create());
+        ListView list = data.getListView();
+        list.setDivider(null);
+        list.setDrawSelectorOnTop(true);
+        list.setPaddingRelative(0, dp(4), 0, dp(12));
     }
 
     private void pickBackupTarget() {

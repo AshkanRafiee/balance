@@ -114,6 +114,9 @@
     <string name="settings_theme_label">Theme</string>
     <string name="settings_color_label">Theme color</string>
     <string name="settings_widget_theme_label">Widget theme</string>
+    <string name="display_section_appearance">Appearance</string>
+    <string name="display_section_formats">Language and formats</string>
+    <string name="display_section_dashboard">Dashboard</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_back">Back</string>
     <string name="onboarding_progress">Step %1$d of %2$d</string>
@@ -176,6 +179,10 @@
     <string name="data_title">Data</string>
     <string name="backup_action_create">Create backup</string>
     <string name="backup_action_restore">Restore backup</string>
+    <string name="data_create_summary">Save an encrypted backup file</string>
+    <string name="data_restore_summary">Choose a saved backup file</string>
+    <string name="data_reset_summary">Delete saved bank data and commitments</string>
+    <string name="data_reread_summary">Re-scan your inbox and keep personal data</string>
     <string name="data_action_reset">Reset &amp; rescan</string>
     <string name="backup_create_title">Encrypt and save a backup</string>
     <string name="backup_restore_title">Restore a backup</string>

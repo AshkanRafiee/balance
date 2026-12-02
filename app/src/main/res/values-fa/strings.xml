@@ -114,6 +114,9 @@
     <string name="settings_theme_label">پوسته</string>
     <string name="settings_color_label">رنگ پوسته</string>
     <string name="settings_widget_theme_label">پوستهٔ ویجت</string>
+    <string name="display_section_appearance">ظاهر</string>
+    <string name="display_section_formats">زبان و قالب‌ها</string>
+    <string name="display_section_dashboard">صفحهٔ اصلی</string>
     <string name="onboarding_next">بعدی</string>
     <string name="onboarding_back">بازگشت</string>
     <string name="onboarding_progress">مرحلهٔ %1$d از %2$d</string>
@@ -176,6 +179,10 @@
     <string name="data_title">داده‌ها</string>
     <string name="backup_action_create">ساخت نسخهٔ پشتیبان</string>
     <string name="backup_action_restore">بازیابی نسخهٔ پشتیبان</string>
+    <string name="data_create_summary">ذخیرهٔ فایل پشتیبان رمزگذاری‌شده</string>
+    <string name="data_restore_summary">انتخاب فایل پشتیبان ذخیره‌شده</string>
+    <string name="data_reset_summary">حذف داده‌های بانکی ذخیره‌شده و تعهدها</string>
+    <string name="data_reread_summary">بازخوانی صندوق پیامک با حفظ داده‌های شخصی</string>
     <string name="data_action_reset">بازنشانی و خواندن دوباره</string>
     <string name="backup_create_title">رمزگذاری و ذخیرهٔ نسخهٔ پشتیبان</string>
     <string name="backup_restore_title">بازیابی نسخهٔ پشتیبان</string>

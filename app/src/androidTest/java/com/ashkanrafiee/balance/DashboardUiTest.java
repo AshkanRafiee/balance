@@ -6,12 +6,17 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.ListView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import androidx.test.core.app.ActivityScenario;
@@ -236,6 +241,123 @@ public final class DashboardUiTest {
         });
         await(() -> hasText(currentRoot(), "1,000") && hasText(currentRoot(),
             context.getString(R.string.unit_rial)), 5_000);
+    }
+
+    @Test public void dataMenuKeepsActionOrderAndConfirmationFlows() {
+        launch();
+        scenario.onActivity(activity -> {
+            AlertDialog data = openDashboardDialog(activity, R.string.footer_data);
+            ListView list = data.getListView();
+            assertNotNull(list);
+            int[] actions = {R.string.backup_action_create, R.string.backup_action_restore,
+                R.string.scan_reset_title, R.string.scan_reread_action};
+            assertEquals(actions.length, list.getCount());
+            for (int i = 0; i < actions.length; i++) {
+                assertEquals(activity.getString(actions[i]), list.getItemAtPosition(i));
+            }
+            assertTrue(list.performItemClick(null, 0, list.getItemIdAtPosition(0)));
+            assertTrue(hasText(activeDialog(activity).getWindow().getDecorView(),
+                activity.getString(R.string.backup_password_info)));
+
+            list = openDashboardDialog(activity, R.string.footer_data).getListView();
+            assertTrue(list.performItemClick(null, 2, list.getItemIdAtPosition(2)));
+            AlertDialog reset = activeDialog(activity);
+            assertTrue(hasText(reset.getWindow().getDecorView(),
+                activity.getString(R.string.cash_dashboard_scan_reset_warning)));
+            TextView notes = findText(reset.getWindow().getDecorView(),
+                activity.getString(R.string.dialog_hard_refresh_notes_label));
+            assertTrue(notes instanceof CheckBox);
+            assertFalse(((CheckBox) notes).isChecked());
+            assertEquals(activity.getString(R.string.backup_action_create),
+                reset.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+
+            list = openDashboardDialog(activity, R.string.footer_data).getListView();
+            assertTrue(list.performItemClick(null, 3, list.getItemIdAtPosition(3)));
+            AlertDialog reread = activeDialog(activity);
+            assertTrue(hasText(reread.getWindow().getDecorView(),
+                activity.getString(R.string.scan_reread_message)));
+            assertEquals(activity.getString(R.string.scan_reread_action),
+                reread.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+        });
+    }
+
+    @Test public void displayKeepsImmediateChoicesAndSavesCustomCurrencyOnlyOnOk() {
+        launch();
+        scenario.onActivity(activity -> {
+            AlertDialog display = openDashboardDialog(activity, R.string.footer_display);
+            View root = display.getWindow().getDecorView();
+            int[] labels = {R.string.settings_theme_label, R.string.settings_color_label,
+                R.string.settings_widget_theme_label, R.string.settings_language_label,
+                R.string.settings_calendar_label, R.string.settings_currency_label,
+                R.string.settings_stale_label};
+            for (int label : labels) assertNotNull(displayPicker(activity, root, label));
+            TextView commitments = findText(root, activity.getString(
+                R.string.settings_commitments_card_label));
+            assertTrue(commitments instanceof CheckBox);
+            assertTrue(commitments.performClick());
+            assertTrue(BalanceData.getShowCommitments(activity));
+            displayPicker(activity, root, R.string.settings_currency_label).setSelection(0);
+        });
+        await(() -> CurrencyHelper.CURRENCY_TOMAN.equals(CurrencyHelper.currency(context)), 5_000);
+
+        setCustomCurrencyDraft();
+        scenario.onActivity(activity -> activeDialog(activity)
+            .getButton(AlertDialog.BUTTON_NEGATIVE).performClick());
+        assertEquals(CurrencyHelper.CURRENCY_TOMAN, CurrencyHelper.currency(context));
+
+        scenario.onActivity(activity -> openDashboardDialog(activity, R.string.footer_display));
+        setCustomCurrencyDraft();
+        scenario.onActivity(activity -> activeDialog(activity)
+            .getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+        await(() -> (CurrencyHelper.CUSTOM_PREFIX + "Credits").equals(
+            CurrencyHelper.currency(context)), 5_000);
+    }
+
+    private static AlertDialog openDashboardDialog(MainActivity activity, int actionLabel) {
+        View action = findDescription(activity.getWindow().getDecorView(), activity.getString(actionLabel));
+        assertNotNull(action);
+        assertTrue(action.performClick());
+        AlertDialog dialog = activeDialog(activity);
+        assertNotNull(dialog);
+        assertTrue(dialog.isShowing());
+        return dialog;
+    }
+
+    private static Spinner displayPicker(MainActivity activity, View root, int labelResource) {
+        TextView label = findText(root, activity.getString(labelResource));
+        assertNotNull(label);
+        return root.findViewById(label.getLabelFor());
+    }
+
+    private void setCustomCurrencyDraft() {
+        scenario.onActivity(activity -> {
+            View root = activeDialog(activity).getWindow().getDecorView();
+            displayPicker(activity, root, R.string.settings_currency_label).setSelection(2);
+        });
+        await(() -> {
+            boolean[] edited = {false};
+            scenario.onActivity(activity -> {
+                View root = activeDialog(activity).getWindow().getDecorView();
+                EditText input = findEditWithHint(root, activity.getString(R.string.amount_custom_name));
+                if (input != null && input.getVisibility() == View.VISIBLE) {
+                    input.setText(" Credits ");
+                    edited[0] = true;
+                }
+            });
+            return edited[0];
+        }, 5_000);
+    }
+
+    private static EditText findEditWithHint(View view, String hint) {
+        if (view instanceof EditText && hint.equals(((EditText) view).getHint())) return (EditText) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                EditText input = findEditWithHint(group.getChildAt(i), hint);
+                if (input != null) return input;
+            }
+        }
+        return null;
     }
 
     @Test public void persianDashboardPlacesBrandOnTheReadingSide() {
