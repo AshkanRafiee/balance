@@ -155,6 +155,7 @@ public final class AboutActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = text(rtl ? "›" : "‹", 28, fg);
         back.setGravity(Gravity.CENTER);
+        back.setTextDirection(View.TEXT_DIRECTION_LTR);
         back.setContentDescription(getString(R.string.about_back));
         back.setBackground(ExpressiveUi.ripple(this,
             ExpressiveUi.shape(this, color(R.color.expressive_surface_container_high),
@@ -404,10 +405,15 @@ public final class AboutActivity extends Activity {
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
 
-    TextView section(String h, String b) {
-        TextView v = text(h + "\n" + b, 12, muted);
-        v.setLineSpacing(2, 1.05f);
-        return v;
+    private View section(String title, String body) {
+        LinearLayout section = ExpressiveUi.column(this);
+        TextView heading = ExpressiveUi.heading(this, title, 16);
+        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        section.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+        TextView description = ExpressiveUi.label(this, body, 14, muted);
+        description.setLineSpacing(dp(2), 1.05f);
+        section.addView(description, margin(0, 6, 0, 0));
+        return section;
     }
 
     String appVersion() {
