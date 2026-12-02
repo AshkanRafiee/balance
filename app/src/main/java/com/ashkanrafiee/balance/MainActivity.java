@@ -691,9 +691,17 @@ public class MainActivity extends Activity {
         heading.setPaddingRelative(dp(4), 0, dp(4), 0);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         parent.addView(heading, ExpressiveUi.widthMatch(this, topMargin, 8));
-        LinearLayout card = ExpressiveUi.card(this,
-            resColor(R.color.expressive_surface_container), ExpressiveUi.RADIUS_CONTROL, 12);
+        LinearLayout card = outlinedDialogCard();
         parent.addView(card, ExpressiveUi.widthMatch(this, 0, 0));
+        return card;
+    }
+
+    private LinearLayout outlinedDialogCard() {
+        LinearLayout card = ExpressiveUi.column(this);
+        card.setBackground(ExpressiveUi.outline(this, resColor(R.color.expressive_surface_container),
+            ExpressiveUi.RADIUS_CONTROL, resColor(R.color.outline)));
+        int padding = dp(12);
+        card.setPaddingRelative(padding, padding, padding, padding);
         return card;
     }
 
@@ -1390,9 +1398,8 @@ public class MainActivity extends Activity {
             @Override public View getView(int position, View convertView, ViewGroup parent) {
                 boolean reset = position == 2;
                 LinearLayout row = ExpressiveUi.column(MainActivity.this);
-                row.setPaddingRelative(dp(16), dp(reset ? 10 : 3), dp(16), dp(3));
-                LinearLayout card = ExpressiveUi.card(MainActivity.this,
-                    resColor(R.color.expressive_surface_container), ExpressiveUi.RADIUS_CONTROL, 12);
+                row.setPaddingRelative(dp(16), dp(reset ? 12 : 4), dp(16), dp(4));
+                LinearLayout card = outlinedDialogCard();
                 card.setMinimumHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
                 TextView title = ExpressiveUi.heading(MainActivity.this, getItem(position), 16);
                 title.setId(android.R.id.text1);
