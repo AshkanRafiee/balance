@@ -35,6 +35,7 @@ import java.nio.charset.StandardCharsets;
 
 public final class AboutActivity extends Activity {
     private static final String TAG = "About";
+    private static final int CONTENT_INSET_DP = 16;
     static final String APP_WEBSITE = "https://balance.ashkanrafiee.com/";
     static final String ISSUES_URL = "https://github.com/AshkanRafiee/balance/issues";
     static final String DONATION_URL = "https://balance.ashkanrafiee.com/#donate";
@@ -253,7 +254,7 @@ public final class AboutActivity extends Activity {
         };
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
-        row.setPaddingRelative(dp(16), dp(13), dp(16), dp(13));
+        row.setPaddingRelative(dp(CONTENT_INSET_DP), dp(13), dp(CONTENT_INSET_DP), dp(13));
         row.setBackground(ExpressiveUi.ripple(this,
             ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CONTROL)));
         row.setFocusable(true);
@@ -407,6 +408,7 @@ public final class AboutActivity extends Activity {
 
     private View section(String title, String body) {
         LinearLayout section = ExpressiveUi.column(this);
+        section.setPaddingRelative(dp(CONTENT_INSET_DP), 0, dp(CONTENT_INSET_DP), 0);
         TextView heading = ExpressiveUi.heading(this, title, 16);
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         section.addView(heading, new LinearLayout.LayoutParams(-1, -2));
@@ -441,7 +443,7 @@ public final class AboutActivity extends Activity {
     LinearLayout info(String h, String value, View.OnClickListener onClick) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(13), dp(16), dp(13));
+        box.setPaddingRelative(dp(CONTENT_INSET_DP), dp(13), dp(CONTENT_INSET_DP), dp(13));
         box.setBackground(ExpressiveUi.ripple(this,
             ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CONTROL)));
         box.addView(text(h, 12, muted));
