@@ -294,7 +294,8 @@ public final class DashboardUiTest {
             TextView commitments = findText(root, activity.getString(
                 R.string.settings_commitments_card_label));
             assertTrue(commitments instanceof CheckBox);
-            assertTrue(commitments.performClick());
+            commitments.performClick();
+            assertTrue(((CheckBox) commitments).isChecked());
             assertTrue(BalanceData.getShowCommitments(activity));
             displayPicker(activity, root, R.string.settings_currency_label).setSelection(0);
         });
