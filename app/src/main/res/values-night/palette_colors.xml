@@ -41,4 +41,12 @@
     <color name="palette_berry_on_primary">#5B1540</color>
     <color name="palette_berry_container">#752653</color>
     <color name="palette_berry_on_container">#FFD8EC</color>
+    <!-- Muted section boundaries with the same contrast as the Ocean outline. -->
+    <color name="palette_violet_outline">#9B95AA</color>
+    <color name="palette_rose_outline">#A89299</color>
+    <color name="palette_forest_outline">#859D94</color>
+    <color name="palette_sunset_outline">#9F9788</color>
+    <color name="palette_indigo_outline">#9198A7</color>
+    <color name="palette_coral_outline">#A5958F</color>
+    <color name="palette_berry_outline">#A8929D</color>
 </resources>

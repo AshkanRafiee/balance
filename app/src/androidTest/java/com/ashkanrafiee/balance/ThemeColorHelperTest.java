@@ -77,6 +77,31 @@ public class ThemeColorHelperTest {
             .getCurrentTextColor());
     }
 
+    @Test public void sectionOutlinesFollowEveryPaletteWithoutLosingContrast() {
+        for (boolean dark : new boolean[]{false, true}) {
+            Context themed = forced(ctx, dark);
+            int ocean = themed.getColor(R.color.section_outline);
+            java.util.Set<Integer> distinct = new java.util.HashSet<>();
+            for (String choice : ThemeColorHelper.CHOICES) {
+                ThemeColorHelper.setThemeColor(ctx, choice);
+                int outline = ThemeColorHelper.color(themed, R.color.section_outline);
+                assertTrue(choice + " has its own outline", distinct.add(outline));
+                assertTrue(choice + " keeps Ocean's outline luminance",
+                    Math.abs(luminance(outline) - luminance(ocean)) < .01f);
+                for (int surface : new int[]{R.color.bg, R.color.panel,
+                        R.color.expressive_surface_container, R.color.expressive_surface_container_high,
+                        R.color.warn_bg}) {
+                    assertTrue(choice + " section outline contrast",
+                        contrast(outline, themed.getColor(surface)) >= 3f);
+                }
+                for (int semantic : new int[]{R.color.negative, R.color.warn,
+                        R.color.history_dep_fg, R.color.history_wit_fg}) {
+                    assertEquals(themed.getColor(semantic), ThemeColorHelper.color(themed, semantic));
+                }
+            }
+        }
+    }
+
     private static Context forced(Context base, boolean dark) {
         Configuration config = new Configuration(base.getResources().getConfiguration());
         int uiMode = config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK;

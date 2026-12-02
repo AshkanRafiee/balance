@@ -80,6 +80,18 @@ final class ThemeColorHelper {
     }
 
     private static int replacement(String choice, int resource) {
+        if (resource == R.color.section_outline) {
+            return switch (choice) {
+                case COLOR_VIOLET -> R.color.palette_violet_outline;
+                case COLOR_ROSE -> R.color.palette_rose_outline;
+                case COLOR_FOREST -> R.color.palette_forest_outline;
+                case COLOR_SUNSET -> R.color.palette_sunset_outline;
+                case COLOR_INDIGO -> R.color.palette_indigo_outline;
+                case COLOR_CORAL -> R.color.palette_coral_outline;
+                case COLOR_BERRY -> R.color.palette_berry_outline;
+                default -> R.color.section_outline;
+            };
+        }
         if (resource == R.color.accent
                 || resource == R.color.expressive_primary
                 || resource == R.color.expressive_primary_container

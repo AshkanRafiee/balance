@@ -700,7 +700,7 @@ public final class HistoryActivity extends Activity {
         muted = color(R.color.expressive_on_surface_variant);
         accent = color(R.color.expressive_primary);
         fg = color(R.color.fg);
-        divider = color(R.color.outline);
+        divider = color(R.color.section_outline);
         positiveColor = color(R.color.expressive_primary);
         negativeColor = color(R.color.negative);
         todayColor = color(R.color.expressive_primary);
@@ -5237,7 +5237,7 @@ public final class HistoryActivity extends Activity {
         float w = (float) (-withdrawals.doubleValue() / total);
         LinearLayout track = new LinearLayout(this);
         track.setOrientation(LinearLayout.HORIZONTAL);
-        track.setBackground(rounded(divider, 2));
+        track.setBackground(rounded(color(R.color.outline), 2));
         track.setAlpha(0.7f);
         if (d > 0) {
             View seg = new View(this);
