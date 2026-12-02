@@ -699,7 +699,7 @@ public class MainActivity extends Activity {
     private LinearLayout outlinedDialogCard() {
         LinearLayout card = ExpressiveUi.column(this);
         card.setBackground(ExpressiveUi.outline(this, resColor(R.color.expressive_surface_container),
-            ExpressiveUi.RADIUS_CONTROL, resColor(R.color.outline)));
+            ExpressiveUi.RADIUS_CONTROL, resColor(R.color.section_outline)));
         int padding = dp(12);
         card.setPaddingRelative(padding, padding, padding, padding);
         return card;

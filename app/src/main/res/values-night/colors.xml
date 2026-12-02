@@ -15,6 +15,7 @@
     <color name="footer">#A7BEC1</color>
     <color name="divider">#263438</color>
     <color name="outline">#8A9B9E</color>
+    <color name="section_outline">@color/outline</color>
     <color name="bank_name">#D9E8E9</color>
     <color name="empty">#8EA5A8</color>
     <color name="widget_bg">#0B1220</color>
