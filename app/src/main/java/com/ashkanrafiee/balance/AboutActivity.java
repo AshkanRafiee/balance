@@ -4,10 +4,12 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.BidiFormatter;
 import android.text.Spannable;
@@ -21,6 +23,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -35,7 +38,7 @@ public final class AboutActivity extends Activity {
     static final String APP_WEBSITE = "https://balance.ashkanrafiee.com/";
     static final String ISSUES_URL = "https://github.com/AshkanRafiee/balance/issues";
     static final String DONATION_URL = "https://balance.ashkanrafiee.com/#donate";
-    int bg, card, muted, accent, heroColor, link, footerColor, fg;
+    int bg, card, muted, accent, link, footerColor, fg;
     private LockOverlay lockOverlay;
     /** About dialogs belong to this activity and must not remain above its lock overlay. */
     private AlertDialog activeDialog;
@@ -105,7 +108,6 @@ public final class AboutActivity extends Activity {
         card = color(R.color.panel);
         muted = color(R.color.expressive_on_surface_variant);
         accent = color(R.color.expressive_primary);
-        heroColor = color(R.color.expressive_primary_container);
         link = color(R.color.link);
         footerColor = color(R.color.footer);
         fg = color(R.color.fg);
@@ -117,23 +119,29 @@ public final class AboutActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(10), dp(20), dp(14));
-        root.setBackgroundColor(bg);
         root.setOnApplyWindowInsetsListener((v, i) -> {
-            int top = 0, bottom = 0;
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets x = i.getInsets(android.view.WindowInsets.Type.systemBars());
+            int top, bottom, left, right;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets x = i.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
                 top = x.top;
                 bottom = x.bottom;
+                left = x.left;
+                right = x.right;
             } else {
                 top = i.getSystemWindowInsetTop();
                 bottom = i.getSystemWindowInsetBottom();
+                left = i.getSystemWindowInsetLeft();
+                right = i.getSystemWindowInsetRight();
             }
-            v.setPadding(dp(20), top + dp(14), dp(20), bottom + dp(14));
+            v.setPadding(left + dp(20), top + dp(14), right + dp(20), bottom + dp(14));
             return i;
         });
         FrameLayout host = new FrameLayout(this);
+        host.setBackgroundColor(bg);
         setContentView(host);
-        host.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        int width = getResources().getConfiguration().screenWidthDp > 600 ? dp(600) : -1;
+        host.addView(root, new FrameLayout.LayoutParams(width, -1, Gravity.CENTER_HORIZONTAL));
 
         lockOverlay = new LockOverlay(this);
         lockOverlay.setUnlockListener(this::updateSecureFlag);
@@ -152,7 +160,8 @@ public final class AboutActivity extends Activity {
             ExpressiveUi.shape(this, color(R.color.expressive_surface_container_high),
                 ExpressiveUi.RADIUS_PILL)));
         back.setOnClickListener(v -> finish());
-        bar.addView(back, new LinearLayout.LayoutParams(dp(42), dp(48)));
+        bar.addView(back, new LinearLayout.LayoutParams(
+            dp(ExpressiveUi.MIN_TOUCH_DP), dp(ExpressiveUi.MIN_TOUCH_DP)));
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-2, -2);
         titleParams.setMarginStart(dp(10));
         TextView aboutTitle = text(getString(R.string.about_title), 27, fg);
@@ -167,26 +176,13 @@ public final class AboutActivity extends Activity {
         scroll.addView(body, new ScrollView.LayoutParams(-1, -1));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setGravity(Gravity.CENTER_HORIZONTAL);
-        hero.setPadding(dp(22), dp(28), dp(22), dp(28));
-        hero.setBackground(ExpressiveUi.shape(this, heroColor, ExpressiveUi.RADIUS_HERO));
-        TextView mark = text("B", 25, color(R.color.expressive_on_primary));
-        mark.setGravity(Gravity.CENTER);
-        mark.setTypeface(Fonts.text(mark.getContext()), Typeface.BOLD);
-        mark.setBackground(ExpressiveUi.shape(this, accent, 20));
-        hero.addView(mark, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        TextView title = text(getString(R.string.app_name), 25,
-            color(R.color.expressive_on_primary_container));
-        title.setTypeface(Fonts.medium(this));
-        title.setPadding(0, dp(14), 0, dp(2));
-        hero.addView(title);
-        hero.addView(text(getString(R.string.tagline_offline_bank_balance), 13,
-            color(R.color.expressive_on_primary_container)));
-        body.addView(hero, margin(0, 0, 0, 22));
-
-        body.addView(whatsNewRow(rtl), margin(0, 0, 0, 14));
+        body.addView(appHeader(), margin(0, 0, 0, 16));
+        View whatsNew = actionRow(rtl, R.string.about_whats_new, R.string.about_whats_new_summary,
+            v -> showReleaseNotes());
+        whatsNew.setId(R.id.about_whats_new_row);
+        body.addView(whatsNew, margin(0, 0, 0, 8));
+        body.addView(actionRow(rtl, R.string.about_show_intro_label, R.string.about_show_intro_value,
+            v -> startActivity(new Intent(this, OnboardingActivity.class))), margin(0, 0, 0, 16));
         body.addView(section(getString(R.string.about_section_heading), getString(R.string.about_section_body)), margin(0, 0, 0, 10));
         body.addView(info(getString(R.string.about_created_by_label), "Ashkan Rafiee", "https://AshkanRafiee.com/"), margin(0, 0, 0, 8));
         body.addView(info(getString(R.string.about_license_label), "GNU General Public License v3.0",
@@ -195,9 +191,7 @@ public final class AboutActivity extends Activity {
             "https://github.com/AshkanRafiee/balance"), margin(0, 0, 0, 8));
         body.addView(info(getString(R.string.about_website_label), "balance.ashkanrafiee.com", APP_WEBSITE), margin(0, 0, 0, 8));
         body.addView(info(getString(R.string.about_suggestions_label), "github.com/ashkanrafiee/balance/issues", ISSUES_URL), margin(0, 0, 0, 8));
-        body.addView(info(getString(R.string.about_donate_label), "balance.ashkanrafiee.com/#donate", DONATION_URL), margin(0, 0, 0, 8));
-        body.addView(info(getString(R.string.about_show_intro_label), getString(R.string.about_show_intro_value),
-            v -> startActivity(new Intent(this, OnboardingActivity.class))), margin(0, 0, 0, 20));
+        body.addView(info(getString(R.string.about_donate_label), "balance.ashkanrafiee.com/#donate", DONATION_URL), margin(0, 0, 0, 20));
 
         TextView footerView = text(getString(R.string.about_footer, appVersion()), 11, footerColor);
         footerView.setGravity(Gravity.CENTER);
@@ -216,23 +210,54 @@ public final class AboutActivity extends Activity {
         body.addView(footerView);
     }
 
-    private View whatsNewRow(boolean rtl) {
-        String title = getString(R.string.about_whats_new);
-        String subtitle = getString(R.string.about_whats_new_summary);
+    private View appHeader() {
+        Configuration config = getResources().getConfiguration();
+        boolean stacked = config.screenWidthDp < 340 || config.fontScale >= 1.5f;
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        hero.setGravity(stacked ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER_VERTICAL);
+        hero.setPadding(dp(20), dp(22), dp(20), dp(22));
+        hero.setBackground(ExpressiveUi.shape(this, color(R.color.expressive_surface_container_high),
+            ExpressiveUi.RADIUS_CARD));
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        hero.addView(logo, new LinearLayout.LayoutParams(dp(68), dp(68)));
+
+        int alignment = stacked ? Gravity.CENTER_HORIZONTAL : Gravity.START;
+        LinearLayout labels = ExpressiveUi.column(this);
+        TextView name = ExpressiveUi.heading(this, getString(R.string.app_name), 30);
+        name.setGravity(alignment);
+        if (Build.VERSION.SDK_INT >= 28) name.setAccessibilityHeading(true);
+        labels.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        TextView tagline = ExpressiveUi.label(this, getString(R.string.tagline_offline_bank_balance),
+            15, muted);
+        tagline.setGravity(alignment);
+        labels.addView(tagline, margin(0, 6, 0, 0));
+        LinearLayout.LayoutParams labelsParams = stacked
+            ? margin(0, 12, 0, 0) : new LinearLayout.LayoutParams(0, -2, 1);
+        if (!stacked) labelsParams.setMarginStart(dp(16));
+        hero.addView(labels, labelsParams);
+        return hero;
+    }
+
+    private View actionRow(boolean rtl, int titleRes, int subtitleRes, View.OnClickListener onClick) {
+        String title = getString(titleRes);
+        String subtitle = getString(subtitleRes);
         LinearLayout row = new LinearLayout(this) {
             @Override public CharSequence getAccessibilityClassName() {
                 return Button.class.getName();
             }
         };
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setId(R.id.about_whats_new_row);
         row.setMinimumHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
         row.setPaddingRelative(dp(16), dp(13), dp(16), dp(13));
         row.setBackground(ExpressiveUi.ripple(this,
             ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CONTROL)));
         row.setFocusable(true);
         row.setContentDescription(title + "\n" + subtitle);
-        row.setOnClickListener(v -> showReleaseNotes());
+        row.setOnClickListener(onClick);
 
         LinearLayout labels = ExpressiveUi.column(this);
         labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
