@@ -1,4 +1,5 @@
-• Iran Zamin balances and transactions are now grouped by account when the message identifies it. Balance rechecks older messages still on your phone.
-• Read what changed in this version from the About screen, even offline.
+• Iran Zamin balances and transactions are grouped by account when the SMS identifies it. Balance rechecks older messages still on your phone.
+• Read what’s new in About, even offline.
 • The app now appears as «بالانس» in Persian.
-• A new first-run guide shows you how to use Banks, History, Cash, and Commitments. If you allow SMS access, Balance can start reading your bank messages while you finish the guide.
+• A short first-run guide introduces Balance. If you allow SMS access, it can read bank messages while you finish the guide.
+• History and Commitments are easier to scan, and the Data and Display dialogs are easier to navigate.
