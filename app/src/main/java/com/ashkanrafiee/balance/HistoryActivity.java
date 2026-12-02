@@ -3893,7 +3893,7 @@ public final class HistoryActivity extends Activity {
             LinearLayout row = monthCard(m, monthsHost, months);
             row.setTag(MONTH_TAG);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = dp(i > 0 ? 6 : 0);
+            lp.topMargin = dp(i > 0 ? 12 : 0);
             monthsHost.addView(row, lp);
         }
     }
@@ -3910,31 +3910,38 @@ public final class HistoryActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setClickable(true);
         head.setFocusable(true);
-        head.setBackground(ripple(rounded(openBg, 10)));
-        head.setPaddingRelative(dp(6), dp(7), dp(6), dp(7));
+        int monthInk = color(R.color.expressive_on_primary_container);
+        head.setBackground(ripple(rounded(color(R.color.expressive_primary_container), 16)));
+        head.setMinimumHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
+        head.setPaddingRelative(dp(10), dp(8), dp(12), dp(8));
         head.setOnClickListener(v -> {
             if (open) expandedMonths.remove(m.key()); else expandedMonths.add(m.key());
             renderMonths(monthsHost, months);
         });
-        head.addView(caret(open, 14), new LinearLayout.LayoutParams(dp(22), -2));
+        TextView disclosure = caret(open, 15);
+        disclosure.setTextColor(monthInk);
+        disclosure.setBackground(null);
+        head.addView(disclosure, new LinearLayout.LayoutParams(dp(22), -2));
 
-        TextView date = text(monthName(m.month), 15, fg, medium());
-        LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(-2, -2);
-        dateLp.setMarginStart(dp(5));
-        head.addView(date, dateLp);
-
-        LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 0, 1);
-        head.addView(new View(this), spacer);
+        String title = monthName(m.month);
+        LinearLayout labels = ExpressiveUi.column(this);
+        TextView month = historyHeading(title, 17);
+        month.setTextColor(monthInk);
+        labels.addView(month);
         TextView count = text(getResources().getQuantityString(
-            R.plurals.history_n_tx, quantity(m.n), m.n), 11, muted);
-        head.addView(count);
-        LinearLayout.LayoutParams sumParams = new LinearLayout.LayoutParams(-2, -2);
+            R.plurals.history_n_tx, quantity(m.n), m.n), 12, monthInk);
+        labels.addView(count);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0, -2, 3);
+        labelParams.setMarginStart(dp(8));
+        head.addView(labels, labelParams);
+        LinearLayout.LayoutParams sumParams = new LinearLayout.LayoutParams(0, -2, 2);
         sumParams.setMarginStart(dp(10));
         String amount = signedAmount(m.sum, m.hasCash);
-        TextView sum = bold(amount, 14, valueColor(m.sum.signum()));
-        fitToWidth(sum, 14, 10, 0);
+        TextView sum = bold(amount, 16, monthInk);
+        sum.setGravity(Gravity.END);
+        fitToWidth(sum, 16, 11, 0);
         head.addView(sum, sumParams);
-        head.setContentDescription(state(monthName(m.month), amount, open));
+        head.setContentDescription(count.getText() + ". " + state(title, amount, open));
         box.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
         if (m.dep.signum() > 0 || m.wit.signum() < 0) {
@@ -3951,7 +3958,7 @@ public final class HistoryActivity extends Activity {
             inner.setPaddingRelative(dp(10), 0, 0, 0);
             renderDays(inner, m.days);
             LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
-            ip.topMargin = dp(4);
+            ip.topMargin = dp(8);
             box.addView(inner, ip);
         }
         return box;
@@ -3979,7 +3986,7 @@ public final class HistoryActivity extends Activity {
             LinearLayout card = dayCard(days.get(i), daysHost, days);
             card.setTag(DAY_TAG);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = dp(i > 0 ? 2 : 0);
+            lp.topMargin = dp(i > 0 ? 4 : 0);
             daysHost.addView(card, lp);
         }
     }
@@ -3999,7 +4006,7 @@ public final class HistoryActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setClickable(true);
         head.setFocusable(true);
-        head.setBackground(ripple(rounded(openBg, 12)));
+        head.setBackground(ripple(rounded(bg, 12)));
         head.setMinimumHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
         head.setPaddingRelative(dp(8), dp(7), dp(10), dp(7));
         head.setOnClickListener(v -> {
@@ -4050,9 +4057,9 @@ public final class HistoryActivity extends Activity {
         LinearLayout.LayoutParams sumParams = new LinearLayout.LayoutParams(0, -2, 2);
         sumParams.setMarginStart(dp(10));
         String amount = signedAmount(g.sum, g.hasCash);
-        TextView sum = bold(amount, 15, valueColor(g.sum.signum()));
+        TextView sum = bold(amount, 14, valueColor(g.sum.signum()));
         sum.setGravity(Gravity.END);
-        fitToWidth(sum, 15, 10, 0);
+        fitToWidth(sum, 14, 10, 0);
         head.addView(sum, sumParams);
         head.setContentDescription(count.getText() + ". " + state(dayLabel, amount, open));
         box.addView(head, new LinearLayout.LayoutParams(-1, -2));
