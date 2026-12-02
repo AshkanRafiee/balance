@@ -167,6 +167,21 @@ public class HistoryResidualUiTest {
         assertNotNull(findByDescription(ctx.getString(R.string.residual_explainer_cd)));
     }
 
+    @Test public void totalHistoryKeepsCashAddAndUnaccountedRowWithoutHeadingHelp() {
+        storeAGap();
+        boolean cashEnabled = CashStore.isEnabled(ctx);
+        CashStore.setEnabled(ctx, true);
+        try {
+            scenario = androidx.test.core.app.ActivityScenario.launch(HistoryActivity.class);
+            awaitMovementRows();
+            assertNotNull(findByDescription(ctx.getString(R.string.cash_history_add)));
+            assertNotNull(findByText(ctx.getString(R.string.residual_label)));
+            assertNull(findByDescription(ctx.getString(R.string.residual_explainer_cd)));
+        } finally {
+            CashStore.setEnabled(ctx, cashEnabled);
+        }
+    }
+
     @Test public void englishHistory_showsLatinQuestionMark() {
         // English keeps the Latin mark: both amber badges (the heading button and the row) are
         // exactly "?", and no Persian mark reaches the screen. The rows render after the header,

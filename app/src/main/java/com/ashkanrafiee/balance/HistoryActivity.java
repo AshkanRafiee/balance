@@ -3547,11 +3547,7 @@ public final class HistoryActivity extends Activity {
         return config.screenWidthDp < 360 || config.fontScale >= 1.5f;
     }
 
-    /**
-     * The breakdown heading, carrying a question-mark button only while unaccounted money is on
-     * screen. The button is how the amber rows explain themselves without every row having to spell
-     * it out, and its absence when the history adds up is itself the reassurance.
-     */
+    /** The breakdown heading; scoped history can summarize its unaccounted entries. */
     private LinearLayout breakdownHeading(long shown) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -3578,7 +3574,7 @@ public final class HistoryActivity extends Activity {
             row.addView(add, addParams);
         }
 
-        if (residualCount == 0) return row;
+        if (residualCount == 0 || (selectedBanks.isEmpty() && selectedAccounts.isEmpty())) return row;
 
         TextView ask = text(LocaleHelper.isPersian(this) ? "؟" : "?", 12, warnFg, medium());
         ask.setGravity(Gravity.CENTER);
