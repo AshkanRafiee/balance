@@ -114,7 +114,6 @@
     <string name="settings_theme_label">پوسته</string>
     <string name="settings_color_label">رنگ پوسته</string>
     <string name="settings_widget_theme_label">پوستهٔ ویجت</string>
-    <string name="onboarding_skip">رد کردن آموزش</string>
     <string name="onboarding_next">بعدی</string>
     <string name="onboarding_back">بازگشت</string>
     <string name="onboarding_progress">مرحلهٔ %1$d از %2$d</string>

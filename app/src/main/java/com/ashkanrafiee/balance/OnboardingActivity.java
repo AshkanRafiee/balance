@@ -36,7 +36,7 @@ public final class OnboardingActivity extends Activity {
     private LockOverlay lockOverlay;
     private LinearLayout content;
     private LinearLayout progressTrack;
-    private TextView primary, skip, back, progress;
+    private TextView primary, back, progress;
     private ScrollView scroll;
     private float downX, downY;
     private int step;
@@ -141,18 +141,11 @@ public final class OnboardingActivity extends Activity {
         lockOverlay.setVisibility(View.GONE);
         updateSecureFlag();
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = text(getString(R.string.app_name), 18, fg);
         name.setTypeface(Fonts.text(name.getContext()), Typeface.BOLD);
-        name.setGravity(Gravity.CENTER_VERTICAL
-            | (getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
-                ? Gravity.RIGHT : Gravity.LEFT));
-        bar.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        skip = navigationButton(R.string.onboarding_skip, this::finishGuide);
-        skip.setTextColor(color(R.color.expressive_primary));
-        bar.addView(skip);
-        root.addView(bar);
+        name.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        name.setMinimumHeight(dp(48));
+        root.addView(name, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -231,7 +224,6 @@ public final class OnboardingActivity extends Activity {
         };
         progress.setContentDescription(getString(R.string.onboarding_progress_topic,
             progress.getText(), getString(topic)));
-        skip.setVisibility(!firstRun || step >= PAGE_BANKS ? View.VISIBLE : View.INVISIBLE);
         back.setVisibility(step == PAGE_WELCOME ? View.GONE : View.VISIBLE);
         primary.setEnabled(!smsPending);
         primary.setText(step == PAGE_TOOLS ? R.string.onboarding_continue

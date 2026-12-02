@@ -114,7 +114,6 @@
     <string name="settings_theme_label">Theme</string>
     <string name="settings_color_label">Theme color</string>
     <string name="settings_widget_theme_label">Widget theme</string>
-    <string name="onboarding_skip">Skip tutorial</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_back">Back</string>
     <string name="onboarding_progress">Step %1$d of %2$d</string>
