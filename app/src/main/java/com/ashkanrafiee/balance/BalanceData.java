@@ -1934,11 +1934,11 @@ final class BalanceData {
             Log.w(TAG, "retained account source lookup failed", e);
             return -1;
         }
-        SourceEvidence inbox = null;
-        if (matches[0] == 0 && allowInboxFallback) {
+        SourceEvidence inbox = matches[0] == 0 && allowInboxFallback
+            ? uniqueInboxBalance(sources, saved, now) : null;
+        if (inbox != null) {
             synchronized (EXCLUSIONS_LOCK) {
-                if (readExcluded(context).contains(bank))
-                    inbox = uniqueInboxBalance(sources, saved, now);
+                if (!readExcluded(context).contains(bank)) inbox = null;
             }
         }
         if (inbox == null && matches[0] != 1) return 0;
@@ -1967,9 +1967,14 @@ final class BalanceData {
                     if (competingArrival == null || competingArrival == arrival) return 0;
                     replaceTarget = arrival > competingArrival;
                 }
-                if (inbox != null)
-                    source = SourceStore.capture(context, sender, body, arrival, BankRules.VERSION);
-                SourceStore.observeBalance(context, source, BankRules.VERSION, bank, account, date, balance);
+                if (inbox == null) {
+                    SourceStore.observeBalance(context, source, BankRules.VERSION, bank, account, date, balance);
+                } else {
+                    SourceStore.runInTransaction(context, editor -> {
+                        SourceStore.Source captured = editor.capture(sender, body, arrival, BankRules.VERSION);
+                        return editor.observeBalance(captured, BankRules.VERSION, bank, account, date, balance);
+                    });
+                }
             } catch (Exception e) {
                 Log.w(TAG, "retained account observation failed", e);
                 return -1;
