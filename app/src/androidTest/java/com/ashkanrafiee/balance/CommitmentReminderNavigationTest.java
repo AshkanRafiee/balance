@@ -82,14 +82,14 @@ public class CommitmentReminderNavigationTest {
     @Test public void coldOpenHighlightsOldPaidDueOutsideTheNormalVisibleRowsAndSurvivesRecreation() {
         scenario = ActivityScenario.launch(intent());
         rememberLaunchingIntent();
+        awaitTag(tag());
         scenario.onActivity(activity -> {
             View row = activity.findViewById(android.R.id.content).findViewWithTag(tag());
             assertNotNull(row);
             assertTrue(row.isSelected());
         });
         scenario.recreate();
-        scenario.onActivity(activity -> assertNotNull(activity.findViewById(android.R.id.content)
-            .findViewWithTag(tag())));
+        awaitTag(tag());
     }
 
     @Test public void coldLockedOpenWaitsForVerifiedUnlockBeforeHighlightingTheDue() {
@@ -112,9 +112,6 @@ public class CommitmentReminderNavigationTest {
         while (LockManager.isSessionLocked() && SystemClock.uptimeMillis() < deadline)
             SystemClock.sleep(20);
         assertFalse("verification must finish", LockManager.isSessionLocked());
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-        scenario.onActivity(activity -> assertNotNull(activity.findViewById(android.R.id.content)
-            .findViewWithTag(tag())));
         awaitHighlightedRowVisible();
     }
 
@@ -126,15 +123,13 @@ public class CommitmentReminderNavigationTest {
             activity.onNewIntent(intent());
             assertFalse("warm navigation changes the launch filter identity used by the test harness",
                 originalLaunchingIntent.filterEquals(activity.getIntent()));
-            assertNotNull(activity.findViewById(android.R.id.content).findViewWithTag(tag()));
         });
+        awaitTag(tag());
         CommitmentStore.delete(context, commitment.id);
-        scenario.onActivity(activity -> {
-            activity.onNewIntent(intent());
-            View content = activity.findViewById(android.R.id.content);
-            assertNull(content.findViewWithTag(tag()));
-            assertNotNull(content.findViewWithTag("reminder-due-unavailable"));
-        });
+        scenario.onActivity(activity -> activity.onNewIntent(intent()));
+        awaitTag("reminder-due-unavailable");
+        scenario.onActivity(activity -> assertNull(activity.findViewById(android.R.id.content)
+            .findViewWithTag(tag())));
     }
 
     @Test public void warmLockedIntentKeepsItsExactTargetPendingBehindTheLock() {
@@ -201,6 +196,18 @@ public class CommitmentReminderNavigationTest {
             if (!visible[0]) SystemClock.sleep(20);
         }
         assertTrue("the exact highlighted due must be in the visible viewport", visible[0]);
+    }
+
+    private void awaitTag(String tag) {
+        long deadline = SystemClock.uptimeMillis() + 10_000L;
+        while (SystemClock.uptimeMillis() < deadline) {
+            boolean[] found = {false};
+            scenario.onActivity(activity -> found[0] = activity.findViewById(android.R.id.content)
+                .findViewWithTag(tag) != null);
+            if (found[0]) return;
+            SystemClock.sleep(20L);
+        }
+        fail("the commitments overview did not render " + tag);
     }
 
     @Test public void changedScheduleNeverFallsBackToAnotherInstallment() {

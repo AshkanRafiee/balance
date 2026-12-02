@@ -231,9 +231,9 @@ public final class CommitmentsActivity extends Activity {
     private LinearLayout root;
     private AlertDialog manageDialogWindow;
     private AlertDialog activeDialog;
-    /** A lifecycle return that interrupted a due edit must not wait for the same scan again. */
-    private boolean dueRefreshPending;
-    private volatile int dueRefreshGeneration;
+    private volatile int overviewGeneration;
+    private boolean overviewLoading;
+    private boolean overviewRefreshPending;
     /** Snapshots the open editor's typed input, while it is open. A pause inventories the form
      *  before the editor is dismissed, so the data survives the round-trip. */
     private java.util.function.Supplier<Draft> editorSnapshotter;
@@ -241,12 +241,13 @@ public final class CommitmentsActivity extends Activity {
      *  off, Home, settings link) instead of by save/cancel. Reopened on the next unlocked
      *  resume; never reopened over the lock. */
     private Draft pendingEditorDraft;
-    /** True while onPause's dismiss is in flight, so the editor's dismiss listener keeps the
-     *  just-snapshotted draft instead of discarding it the way a save/cancel dismissal does. */
-    private volatile boolean pausing;
+    /** Workers check admission again after waiting for the store, before reading or writing. */
+    private volatile boolean pausing = true;
+    private volatile boolean finishing;
     private LockOverlay lockOverlay;
     private ReminderTarget reminderTarget;
     private boolean reminderRevealPending;
+    private View reminderCard;
     private boolean olderPaidExpanded;
 
     /** Keep the exact due across the lock and recreation, not a mutable 'next due' lookup. */
@@ -297,7 +298,6 @@ public final class CommitmentsActivity extends Activity {
         // A draft snapshotted before rotation or process death comes back with the screen; the
         // next unlocked resume reopens it, exactly like a plain pause round-trip.
         if (state != null) pendingEditorDraft = Draft.readFrom(state);
-        dueRefreshPending = state != null && state.getBoolean("due_refresh_pending");
         if (state != null && state.getBoolean("reminder_navigation_saved", false)) {
             String id = state.getString("reminder_target_id");
             long due = state.getLong("reminder_target_due", 0);
@@ -351,7 +351,7 @@ public final class CommitmentsActivity extends Activity {
             render();
             // An unlock is a resume the lifecycle never delivers: reopen a paused-away editor
             // here instead of leaving its draft stranded behind the lock.
-            restorePendingEditor();
+            restorePendingEditor(null);
         });
         lockOverlay.setCancelListener(() -> lockOverlay.hide());
         host.addView(lockOverlay, new FrameLayout.LayoutParams(-1, -1));
@@ -363,7 +363,6 @@ public final class CommitmentsActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (pendingEditorDraft != null) pendingEditorDraft.writeTo(out);
-        out.putBoolean("due_refresh_pending", dueRefreshPending || activeDialog instanceof DueEditor);
         out.putBoolean("reminder_navigation_saved", true);
         out.putBoolean("reminder_reveal_pending", reminderRevealPending);
         if (reminderTarget != null) {
@@ -382,6 +381,7 @@ public final class CommitmentsActivity extends Activity {
         pausing = true;
         dismissActiveDialog();
         pausing = wasPausing;
+        removeReminderCard();
         reminderTarget = target;
         reminderRevealPending = true;
         if (LockManager.isEnabled(this) && LockManager.isSessionLocked()) lockOverlay.showLock();
@@ -399,19 +399,20 @@ public final class CommitmentsActivity extends Activity {
         CommitmentReminders.scheduleAll(this);
         render();
         scheduleMonthRefresh();
-        restorePendingEditor();
+        restorePendingEditor(null);
     }
 
     /** Reopens an editor dismissed by a pause with its typed data intact. Never over the lock:
      *  a locked resume keeps the draft for the unlock listener instead. The draft is consumed
      *  before reopening, so a failed open cannot loop back into itself. */
-    private void restorePendingEditor() {
-        if (pendingEditorDraft == null) return;
+    private void restorePendingEditor(List<Commitment> commitments) {
+        if (pendingEditorDraft == null || activeDialog != null || !canShowDue()) return;
         if (reminderTarget != null) return; // Reminder navigation takes priority; OK restores the draft.
-        if (LockManager.isEnabled(this) && LockManager.isSessionLocked()) return;
         Draft draft = pendingEditorDraft;
+        // A new series needs no store data. An existing one uses the fresh overview snapshot.
+        if (draft.id != null && commitments == null) return;
         pendingEditorDraft = null;
-        editorDialog(draft.id, draft);
+        showEditor(draft.id == null ? null : findCommitment(commitments, draft.id), draft.id, draft);
     }
 
     @Override
@@ -434,6 +435,7 @@ public final class CommitmentsActivity extends Activity {
         // not eat what was typed. Save/cancel/back dismiss without pausing, so those still drop
         // the draft in the dismiss listener.
         pausing = true;
+        invalidateOverview();
         if (editorSnapshotter != null) pendingEditorDraft = editorSnapshotter.get();
         dismissActiveDialog();
         if (LockManager.isEnabled(this)) {
@@ -461,9 +463,16 @@ public final class CommitmentsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        pausing = true;
         monthHandler.removeCallbacks(monthRefresh);
+        invalidateOverview();
         if (activeDialog instanceof DueEditor) activeDialog.dismiss();
         super.onDestroy();
+    }
+
+    @Override public void finish() {
+        finishing = true;
+        super.finish();
     }
 
     private void scheduleMonthRefresh() {
@@ -487,8 +496,7 @@ public final class CommitmentsActivity extends Activity {
     }
 
     private void dismissActiveDialog() {
-        if (activeDialog instanceof DueEditor) dueRefreshPending = true;
-        dueRefreshGeneration++;
+        editorSnapshotter = null;
         if (activeDialog != null) {
             activeDialog.dismiss();
             activeDialog = null;
@@ -588,56 +596,83 @@ public final class CommitmentsActivity extends Activity {
     }
 
     private void render() {
-        int generation = ++dueRefreshGeneration;
-        if (dueRefreshPending || activeDialog instanceof DueEditor) {
-            dueRefreshPending = true;
-            if (!canShowDue()) return;
-            if (root.getChildCount() == 0)
-                root.addView(text(getString(R.string.commitments_loading), 14, muted));
-            new Thread(() -> {
-                List<Commitment> snapshot;
-                synchronized (BalanceData.class) {
-                    if (generation != dueRefreshGeneration || !canShowDue()) return;
-                    snapshot = readOverview(getApplicationContext());
-                }
-                runOnUiThread(() -> {
-                    if (generation != dueRefreshGeneration || !canShowDue()) return;
-                    dueRefreshPending = snapshot == null;
-                    render(snapshot);
-                });
-            }, "due-overview").start();
-        } else {
-            render(readOverview(this));
+        overviewGeneration++;
+        overviewRefreshPending = true;
+        startOverviewLoad();
+    }
+
+    private void invalidateOverview() {
+        overviewGeneration++;
+        overviewRefreshPending = false;
+    }
+
+    private void startOverviewLoad() {
+        if (overviewLoading || !overviewRefreshPending || !canShowDue()) return;
+        if (root.getChildCount() == 0)
+            root.addView(text(getString(R.string.commitments_loading), 14, muted));
+        overviewLoading = true;
+        overviewRefreshPending = false;
+        int generation = overviewGeneration;
+        Context app = getApplicationContext();
+        ReminderTarget target = reminderTarget;
+        new Thread(() -> {
+            Overview result = loadOverview(app, target,
+                () -> generation == overviewGeneration && canReadCommitments(app));
+            runOnUiThread(() -> {
+                overviewLoading = false;
+                if (generation == overviewGeneration && canShowDue()) render(result);
+                // Multiple requests while the worker is busy collapse into one fresh load.
+                startOverviewLoad();
+            });
+        }, "commitments-overview").start();
+    }
+
+    private static final class Overview {
+        final List<Commitment> commitments;
+        final Summary summary;
+        final Row reminderDue;
+
+        Overview(List<Commitment> commitments, Summary summary, Row reminderDue) {
+            this.commitments = commitments;
+            this.summary = summary;
+            this.reminderDue = reminderDue;
         }
     }
 
-    private static List<Commitment> readOverview(Context context) {
+    private Overview loadOverview(Context context, ReminderTarget target,
+            java.util.function.BooleanSupplier admitted) {
+        final List<Commitment> commitments;
         try {
-            return BalanceData.readCommitments(context);
+            synchronized (BalanceData.class) {
+                if (!admitted.getAsBoolean()) return null;
+                // The overview snapshot has detached settlement lists.
+                commitments = BalanceData.readCommitments(context);
+            }
         } catch (RuntimeException error) {
             // A transient store/read failure must not take down the activity during resume or look
             // like an empty commitments list. Show an explicit retry state instead.
             android.util.Log.w("CommitmentsActivity", "commitment screen read failed", error);
             return null;
         }
+        if (!admitted.getAsBoolean()) return null;
+        try {
+            CalendarSystem cal = iran ? CalendarSystem.JALALI : CalendarSystem.GREGORIAN;
+            Summary summary = summarize(commitments, cal, System.currentTimeMillis(), WINDOW_MONTHS);
+            return new Overview(commitments, summary, target == null ? null : target.resolve(commitments));
+        } catch (RuntimeException error) {
+            android.util.Log.w("CommitmentsActivity", "commitment summary calculation failed", error);
+            return null;
+        }
     }
 
-    private void render(List<Commitment> commitments) {
-        if (commitments == null) {
+    private void render(Overview overview) {
+        reminderCard = null;
+        if (overview == null) {
             renderLoadError();
             return;
         }
         root.removeAllViews();
-        CalendarSystem cal = iran ? CalendarSystem.JALALI : CalendarSystem.GREGORIAN;
-        long now = System.currentTimeMillis();
-        final Summary summary;
-        try {
-            summary = summarize(commitments, cal, now, WINDOW_MONTHS);
-        } catch (RuntimeException error) {
-            android.util.Log.w("CommitmentsActivity", "commitment summary calculation failed", error);
-            renderLoadError();
-            return;
-        }
+        Summary summary = overview.summary;
 
         LinearLayout titleBar = new LinearLayout(this);
         titleBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -659,11 +694,9 @@ public final class CommitmentsActivity extends Activity {
 
         heroCard(summary);
         buttonsRow();
-        if (reminderTarget != null && !commitmentsLocked()) {
-            reminderDueCard(commitments);
-        }
+        if (reminderTarget != null && canShowDue()) reminderDueCard(overview.reminderDue);
 
-        if (commitments.isEmpty()) {
+        if (overview.commitments.isEmpty()) {
             TextView empty = text(getString(R.string.commitments_empty_hint), 16, muted);
             empty.setGravity(Gravity.CENTER);
             empty.setLineSpacing(dp(2), 1.15f);
@@ -671,7 +704,6 @@ public final class CommitmentsActivity extends Activity {
             empty.setBackground(ExpressiveUi.outline(this, card, ExpressiveUi.RADIUS_CARD,
                 color(R.color.section_outline)));
             root.addView(empty, margin(0, 12, 0, 0));
-            return;
         }
         if (!summary.overdue.isEmpty()) overdueCard(summary);
         if (!summary.settledMonths.isEmpty()) olderPaidMenu(summary);
@@ -684,6 +716,7 @@ public final class CommitmentsActivity extends Activity {
             }
             root.addView(monthCard(group), margin(0, 0, 0, 16));
         }
+        restorePendingEditor(overview.commitments);
     }
 
     private void renderLoadError() {
@@ -699,7 +732,7 @@ public final class CommitmentsActivity extends Activity {
 
     /** A dedicated highlighted row also works for a very old paid due, a collapsed overdue due,
      * or a due outside the usual twelve-month window. No dialogs/details appear before unlock. */
-    private void reminderDueCard(List<Commitment> commitments) {
+    private void reminderDueCard(Row due) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable background = rounded(chipBg, 16);
@@ -707,7 +740,6 @@ public final class CommitmentsActivity extends Activity {
         box.setBackground(background);
         box.setPadding(dp(12), dp(12), dp(12), dp(12));
         box.addView(text(getString(R.string.commitment_reminder_due), 15, accent, medium()));
-        Row due = reminderTarget.resolve(commitments);
         View targetView;
         if (due == null) {
             TextView unavailable = text(getString(R.string.commitment_due_unavailable), 14, muted);
@@ -725,12 +757,20 @@ public final class CommitmentsActivity extends Activity {
         close.setOnClickListener(v -> {
             reminderTarget = null;
             reminderRevealPending = false;
+            removeReminderCard();
             render();
-            restorePendingEditor();
+            restorePendingEditor(null);
         });
         box.addView(close);
         root.addView(box, margin(0, 0, 0, 12));
+        reminderCard = box;
         revealReminderAfterLayout(targetView, reminderTarget);
+    }
+
+    private void removeReminderCard() {
+        if (reminderCard == null) return;
+        root.removeView(reminderCard);
+        reminderCard = null;
     }
 
     /** A warm screen may still be scrolled to a later month. Reveal this navigation once, after
@@ -744,9 +784,7 @@ public final class CommitmentsActivity extends Activity {
                 view.removeOnLayoutChangeListener(this);
                 view.post(() -> {
                     if (!reminderRevealPending || reminderTarget != target
-                            || !view.isAttachedToWindow()
-                            || LockManager.isEnabled(CommitmentsActivity.this)
-                                && LockManager.isSessionLocked()) return;
+                            || !view.isAttachedToWindow() || !canShowDue()) return;
                     reminderRevealPending = false;
                     view.requestRectangleOnScreen(new android.graphics.Rect(0, 0,
                         view.getWidth(), view.getHeight()), true);
@@ -1111,12 +1149,13 @@ public final class CommitmentsActivity extends Activity {
             c.schedule == null ? java.time.ZoneId.systemDefault() : c.schedule.zone);
     }
 
-    private boolean commitmentsLocked() {
-        return LockManager.isEnabled(this) && LockManager.isSessionLocked();
+    private boolean canReadCommitments(Context context) {
+        return !pausing && !finishing
+            && !(LockManager.isSessionLocked() && LockManager.isEnabled(context));
     }
 
     private boolean canShowDue() {
-        return !pausing && !isFinishing() && !isDestroyed() && !commitmentsLocked();
+        return !isFinishing() && !isDestroyed() && canReadCommitments(this);
     }
 
     private void editOccurrence(Row row) {
@@ -1133,6 +1172,7 @@ public final class CommitmentsActivity extends Activity {
         private final String id;
         private final long due;
         private final boolean payment;
+        private final ReminderTarget overviewTarget = reminderTarget;
         private volatile boolean dismissed;
         private boolean saving;
         private Commitment opened;
@@ -1243,11 +1283,11 @@ public final class CommitmentsActivity extends Activity {
             getButton(BUTTON_NEUTRAL).setEnabled(!busy);
         }
 
-        private boolean admitted() { return !dismissed && canShowDue(); }
+        private boolean admitted() { return !dismissed && canReadCommitments(app); }
 
         private boolean currentDialog() {
             if (activeDialog != this || !isShowing()) return false;
-            if (admitted()) return true;
+            if (!dismissed && canShowDue()) return true;
             dismiss();
             return false;
         }
@@ -1281,20 +1321,19 @@ public final class CommitmentsActivity extends Activity {
         }
 
         private void finishEdit(boolean saved) {
-            // readOverview returns detached settlement lists. No store call (even a lazy
-            // isSettled lookup for a reminder target) belongs in the UI callback.
-            List<Commitment> snapshot;
-            synchronized (BalanceData.class) {
-                snapshot = admitted() ? readOverview(app) : null;
-            }
+            int generation = overviewGeneration;
+            Overview result = loadOverview(app, overviewTarget, this::admitted);
             runOnUiThread(() -> {
                 if (!currentDialog()) return;
                 if (!saved) showOccurrenceEditError(R.string.commitments_edit_due_stale);
                 saving = false;
-                dueRefreshGeneration++;
                 dismiss();
-                dueRefreshPending = snapshot == null;
-                render(snapshot);
+                if (generation != overviewGeneration) {
+                    render();
+                } else {
+                    invalidateOverview();
+                    render(result);
+                }
             });
         }
 
@@ -1303,7 +1342,6 @@ public final class CommitmentsActivity extends Activity {
             super.dismiss();
             if (activeDialog != this) return;
             activeDialog = null;
-            dueRefreshPending = true;
             // An admitted save can finish after Cancel. Reading on a worker observes its commit
             // without blocking this window, including across a pause or a new reminder intent.
             if (saving && canShowDue()) render();
@@ -1357,26 +1395,25 @@ public final class CommitmentsActivity extends Activity {
      *  before. */
     private void editorDialog(String commitmentId, Draft seed) {
         final Commitment existing;
-        if (commitmentId == null) {
-            existing = null;
-        } else {
-            try {
-                Commitment found = null;
-                for (Commitment candidate : BalanceData.readCommitments(this)) {
-                    if (commitmentId.equals(candidate.id)) {
-                        found = candidate;
-                        break;
-                    }
-                }
-                existing = found;
-                if (existing == null) {
-                    showCommitmentError(null);
-                    return;
-                }
-            } catch (Exception error) {
-                showCommitmentError(error);
-                return;
-            }
+        try {
+            existing = commitmentId == null ? null
+                : findCommitment(BalanceData.readCommitments(this), commitmentId);
+        } catch (RuntimeException error) {
+            showCommitmentError(error);
+            return;
+        }
+        showEditor(existing, commitmentId, seed);
+    }
+
+    private static Commitment findCommitment(List<Commitment> commitments, String id) {
+        for (Commitment candidate : commitments) if (id.equals(candidate.id)) return candidate;
+        return null;
+    }
+
+    private void showEditor(Commitment existing, String commitmentId, Draft seed) {
+        if (commitmentId != null && existing == null) {
+            showCommitmentError(null);
+            return;
         }
         boolean iranNow = existing != null && existing.schedule != null
             ? existing.schedule.calendar == CalendarSystem.JALALI : iran;
@@ -1683,10 +1720,13 @@ public final class CommitmentsActivity extends Activity {
         });
         dlg.show();
         activeDialog = dlg;
-        editorSnapshotter = () -> snapshotForm(commitmentId, name, amount, pay, frequency,
+        java.util.function.Supplier<Draft> snapshotter = () -> snapshotForm(
+            commitmentId, name, amount, pay, frequency,
             startFields, endMode, countField, endFields, remindBox, leadNumber, unitSelected);
+        editorSnapshotter = snapshotter;
         dlg.setOnDismissListener(d -> {
             if (activeDialog == dlg) activeDialog = null;
+            if (editorSnapshotter != snapshotter) return;
             editorSnapshotter = null;
             // A pause inventories the form into the draft first and reopens it on return; any
             // other dismissal (save, cancel, back, delete-confirm) discards it.

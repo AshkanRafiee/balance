@@ -42,6 +42,7 @@ import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 /**
  * The commitments screen's two layers of interaction: a due can be edited or settled independently,
@@ -162,6 +163,7 @@ public class CommitmentsInteractionTest {
 
         commitmentsScenario = ActivityScenario.launch(CommitmentsActivity.class);
         final String actionLabel = LocaleHelper.wrap(ctx).getString(actionRes);
+        awaitOverviewText(actionRes);
         commitmentsScenario.onActivity(activity -> {
             TextView action = findText(activity.getWindow().getDecorView(), actionLabel);
             assertNotNull("the current monthly occurrence must be rendered", action);
@@ -183,6 +185,7 @@ public class CommitmentsInteractionTest {
             marked.get(0).done);
 
         final String undoLabel = LocaleHelper.wrap(ctx).getString(R.string.commitments_undo);
+        awaitOverviewText(R.string.commitments_undo);
         commitmentsScenario.onActivity(activity -> {
             TextView undo = findText(activity.getWindow().getDecorView(), undoLabel);
             assertNotNull("the settled occurrence must offer Undo", undo);
@@ -210,6 +213,7 @@ public class CommitmentsInteractionTest {
             due, next, false, 0);
         BalanceData.writeCommitments(ctx, singleton(source));
         commitmentsScenario = ActivityScenario.launch(CommitmentsActivity.class);
+        awaitOverviewText(R.string.commitments_edit_due);
         // Simulate a newer saved amount after the row was rendered.
         assertTrue(CommitmentStore.setOccurrenceAmount(ctx, source.id, due, true, -150_000L));
         AlertDialog first = openDueEditor(null, "150000");
@@ -239,6 +243,8 @@ public class CommitmentsInteractionTest {
         assertEquals(-125_000L, marked.amountAt(next));
         assertFalse(marked.isSettled(next));
 
+        awaitOverview(activity -> findText(activity.getWindow().getDecorView(),
+            activity.getString(R.string.commitments_show_older_paid, 1)) != null);
         commitmentsScenario.onActivity(activity -> {
             View screen = activity.getWindow().getDecorView();
             clickText(screen, activity.getString(R.string.commitments_show_older_paid, 1));
@@ -266,6 +272,8 @@ public class CommitmentsInteractionTest {
             assertNotNull(undo);
             assertTrue(undo.performClick());
         });
+        awaitOverview(activity -> findText(activity.getWindow().getDecorView(),
+            activity.getString(R.string.commitments_undo)) == null);
         AlertDialog editor = openDueEditor(null, "75000");
         commitmentsScenario.onActivity(activity -> {
             TextView reset = editor.getButton(AlertDialog.BUTTON_NEUTRAL);
@@ -286,6 +294,7 @@ public class CommitmentsInteractionTest {
             Commitment.startOfDay(System.currentTimeMillis()), null, false, 0);
         BalanceData.writeCommitments(ctx, singleton(once));
         commitmentsScenario = ActivityScenario.launch(CommitmentsActivity.class);
+        awaitOverviewText(R.string.commitments_manage);
         commitmentsScenario.onActivity(activity -> {
             View screen = activity.getWindow().getDecorView();
             assertNotNull(findText(screen, once.name));
@@ -300,6 +309,7 @@ public class CommitmentsInteractionTest {
             Commitment.startOfDay(System.currentTimeMillis()), null, false, 0);
         BalanceData.writeCommitments(ctx, singleton(source));
         commitmentsScenario = ActivityScenario.launch(CommitmentsActivity.class);
+        awaitOverviewText(R.string.commitments_manage);
         AlertDialog[] opened = {null};
         commitmentsScenario.onActivity(activity ->
             opened[0] = openSeriesEditor(activity, source.name));
@@ -330,7 +340,7 @@ public class CommitmentsInteractionTest {
         commitmentsScenario.onActivity(activity -> {
             View screen = activity.getWindow().getDecorView();
             assertTrue(LockManager.isSessionLocked());
-            clickText(screen, activity.getString(R.string.commitments_edit_due));
+            assertNull(findText(screen, activity.getString(R.string.commitments_edit_due)));
             assertNull(dialogField(activity, "activeDialog"));
             EditText code = findEditText(screen, "");
             assertNotNull(code);
@@ -405,9 +415,31 @@ public class CommitmentsInteractionTest {
         assertNull(CommitmentStore.get(ctx, source.id));
     }
 
+    @Test public void normalOverviewResumeDoesNotWaitForScanAndRefreshesAfterRelease()
+            throws Exception {
+        Commitment source = seedDue();
+        commitmentsScenario = ActivityScenario.launch(CommitmentsActivity.class);
+        awaitOverview(activity -> findText(activity.getWindow().getDecorView(), source.name) != null);
+        commitmentsScenario.moveToState(Lifecycle.State.STARTED);
+        assertTrue(CommitmentStore.setOccurrenceAmount(ctx, source.id, source.start, true, -2000L));
+
+        withStoreHeld(() -> {
+            commitmentsScenario.moveToState(Lifecycle.State.RESUMED);
+            blockedWorker("commitments-overview");
+            commitmentsScenario.onActivity(activity -> {
+                View screen = activity.getWindow().getDecorView();
+                assertNotNull(findText(screen, source.name));
+                assertNull("the blocked refresh must not replace the current overview",
+                    findText(screen, "−2,000"));
+            });
+        });
+        awaitOverview(activity -> findText(activity.getWindow().getDecorView(), "−2,000") != null);
+    }
+
     @Test public void blockedDueOpenIsDismissedAndResumeDoesNotWaitForScan() throws Exception {
         seedDue();
         commitmentsScenario = ActivityScenario.launch(CommitmentsActivity.class);
+        awaitOverviewText(R.string.commitments_edit_due);
         Thread[] workers = new Thread[2];
         withStoreHeld(() -> {
             commitmentsScenario.onActivity(activity -> {
@@ -420,7 +452,7 @@ public class CommitmentsInteractionTest {
             workers[0] = blockedWorker("due-open");
             commitmentsScenario.moveToState(Lifecycle.State.STARTED);
             commitmentsScenario.moveToState(Lifecycle.State.RESUMED);
-            workers[1] = blockedWorker("due-overview");
+            workers[1] = blockedWorker("commitments-overview");
             commitmentsScenario.onActivity(activity -> assertNull(dialogField(activity, "activeDialog")));
         });
         for (Thread worker : workers) awaitWorker(worker);
@@ -494,11 +526,12 @@ public class CommitmentsInteractionTest {
         Commitment source = seedDue();
         commitmentsScenario = ActivityScenario.launch(CommitmentReminders.dueIntent(ctx,
             source.id, source.start).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        String tag = "reminder-due:" + source.id + ":" + source.start;
+        awaitOverview(activity -> activity.getWindow().getDecorView().findViewWithTag(tag) != null);
         assertTrue(CommitmentStore.delete(ctx, source.id));
         AlertDialog[] editor = {null};
         assertPublishesDuringScan("due-open", () -> commitmentsScenario.onActivity(activity -> {
-            View row = activity.getWindow().getDecorView().findViewWithTag(
-                "reminder-due:" + source.id + ":" + source.start);
+            View row = activity.getWindow().getDecorView().findViewWithTag(tag);
             clickText(row, activity.getString(R.string.commitments_edit_due));
             editor[0] = dialogField(activity, "activeDialog");
             assertNotNull(editor[0]);
@@ -675,6 +708,7 @@ public class CommitmentsInteractionTest {
         BalanceData.writeCommitments(ctx, singleton(source));
 
         commitmentsScenario = ActivityScenario.launch(CommitmentsActivity.class);
+        awaitOverviewText(R.string.commitments_manage);
         AlertDialog[] opened = {null};
         commitmentsScenario.onActivity(activity -> {
             AlertDialog editor = openSeriesEditor(activity, source.name);
@@ -742,6 +776,7 @@ public class CommitmentsInteractionTest {
 
     private void changeSeriesDirection(Commitment source, int direction, String manageAmount,
             String seriesSummary) {
+        awaitOverviewText(R.string.commitments_manage);
         AlertDialog[] opened = {null};
         commitmentsScenario.onActivity(activity -> {
             opened[0] = openSeriesEditor(activity, source.name, manageAmount);
@@ -937,6 +972,7 @@ public class CommitmentsInteractionTest {
 
     private AlertDialog openDueEditor(java.util.function.Function<CommitmentsActivity, View> target,
             String expectedAmount) {
+        awaitOverviewText(R.string.commitments_title);
         AlertDialog[] opened = {null};
         commitmentsScenario.onActivity(activity -> {
             View row = target == null ? activity.getWindow().getDecorView() : target.apply(activity);
@@ -956,6 +992,22 @@ public class CommitmentsInteractionTest {
             SystemClock.sleep(20);
         }
         throw new AssertionError("the occurrence amount did not load");
+    }
+
+    private void awaitOverviewText(int resource) {
+        awaitOverview(activity -> findText(activity.getWindow().getDecorView(),
+            activity.getString(resource)) != null);
+    }
+
+    private void awaitOverview(Predicate<CommitmentsActivity> ready) {
+        long deadline = SystemClock.uptimeMillis() + 10_000L;
+        while (SystemClock.uptimeMillis() < deadline) {
+            boolean[] loaded = {false};
+            commitmentsScenario.onActivity(activity -> loaded[0] = ready.test(activity));
+            if (loaded[0]) return;
+            SystemClock.sleep(20L);
+        }
+        throw new AssertionError("the expected commitments overview did not render");
     }
 
     private static AlertDialog openSeriesEditor(CommitmentsActivity activity, String name) {
