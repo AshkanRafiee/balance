@@ -3793,17 +3793,18 @@ public final class HistoryActivity extends Activity {
      *  deposit/withdrawal chips and a proportion track. Months drop into a soft inset sheet. */
     private LinearLayout yearCard(YearGroup y) {
         boolean open = expandedYears.contains(y.key());
+        int cornerRadius = 20;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(2), dp(2), dp(2), dp(2));
-        box.setBackground(roundedStroke(card, 20, divider));
+        box.setBackground(roundedStroke(card, cornerRadius, divider));
 
         // Header (tap target with ripple).
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setClickable(true);
         head.setFocusable(true);
-        head.setBackground(ripple(rounded(card, 20)));
+        head.setBackground(ripple(rounded(card, cornerRadius)));
         head.setPaddingRelative(dp(8), open ? dp(10) : dp(12), dp(8), open ? dp(8) : dp(12));
         head.setOnClickListener(v -> {
             if (open) expandedYears.remove(y.key()); else expandedYears.add(y.key());
@@ -3853,7 +3854,8 @@ public final class HistoryActivity extends Activity {
             LinearLayout monthsHost = new LinearLayout(this);
             monthsHost.setOrientation(LinearLayout.VERTICAL);
             monthsHost.setPadding(dp(4), dp(6), dp(4), dp(2));
-            monthsHost.setBackground(rounded(openBg, 14));
+            // Match the header curve so the inset fill stays clear of the border at the bottom.
+            monthsHost.setBackground(rounded(openBg, cornerRadius));
             renderMonths(monthsHost, y.months);
             LinearLayout.LayoutParams monthsParams = new LinearLayout.LayoutParams(-1, -2);
             monthsParams.topMargin = dp(8);

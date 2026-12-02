@@ -5,6 +5,7 @@ import static org.junit.Assert.assertNotNull;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
@@ -160,6 +161,18 @@ public class HistoryCascadeTest {
         assertEquals("opening a month must not have built any of its movements", 1, clockTimes());
         tapGroup(days().get(1));
         await(() -> clockTimes() == 2, 10_000, "the older day to show its movements");
+    }
+
+    @Test public void expandedYearSheetUsesTheSameCornerCurveAsItsBorder() {
+        storePastYear();
+        launch();
+        ViewGroup year = (ViewGroup) years().get(0);
+        scenario.onActivity(activity -> {
+            View months = year.getChildAt(year.getChildCount() - 1);
+            GradientDrawable border = (GradientDrawable) year.getBackground();
+            GradientDrawable sheet = (GradientDrawable) months.getBackground();
+            assertEquals(border.getCornerRadius(), sheet.getCornerRadius(), 0f);
+        });
     }
 
     @Test public void askingToExpandEverything_opensEveryLevelAtOnce() {
