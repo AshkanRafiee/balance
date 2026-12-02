@@ -322,24 +322,29 @@ public final class CommitmentsActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(12), dp(20), dp(24));
         root.setOnApplyWindowInsetsListener((v, i) -> {
-            int top;
-            int bottom;
+            int top, bottom, left, right;
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets x =
-                    i.getInsets(android.view.WindowInsets.Type.systemBars());
+                    i.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
                 top = x.top;
                 bottom = x.bottom;
+                left = x.left;
+                right = x.right;
             } else {
                 top = i.getSystemWindowInsetTop();
                 bottom = i.getSystemWindowInsetBottom();
+                left = i.getSystemWindowInsetLeft();
+                right = i.getSystemWindowInsetRight();
             }
-            v.setPadding(dp(16), top + dp(12), dp(16), bottom + dp(24));
+            v.setPadding(left + dp(16), top + dp(12), right + dp(16), bottom + dp(24));
             return i;
         });
         scroll.addView(root, new LinearLayout.LayoutParams(-1, -2));
         FrameLayout host = new FrameLayout(this);
         setContentView(host);
-        host.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        int width = getResources().getConfiguration().screenWidthDp > 640 ? dp(640) : -1;
+        host.addView(scroll, new FrameLayout.LayoutParams(width, -1, Gravity.CENTER_HORIZONTAL));
         lockOverlay = new LockOverlay(this);
         lockOverlay.setUnlockListener(() -> {
             updateSecureFlag();
@@ -639,13 +644,17 @@ public final class CommitmentsActivity extends Activity {
         titleBar.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = text(isRtl() ? "›" : "‹", 24, fg);
         back.setGravity(Gravity.CENTER);
+        back.setTextDirection(View.TEXT_DIRECTION_LTR);
         back.setContentDescription(getString(R.string.history_back));
         back.setBackground(ExpressiveUi.ripple(this,
             ExpressiveUi.shape(this, chipBg, ExpressiveUi.RADIUS_PILL)));
         back.setOnClickListener(v -> finish());
-        titleBar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView title = text(getString(R.string.commitments_title), 27, fg, medium());
-        titleBar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        titleBar.addView(back, new LinearLayout.LayoutParams(
+            dp(ExpressiveUi.MIN_TOUCH_DP), dp(ExpressiveUi.MIN_TOUCH_DP)));
+        TextView title = heading(getString(R.string.commitments_title), 27);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1);
+        titleParams.setMarginStart(dp(12));
+        titleBar.addView(title, titleParams);
         root.addView(titleBar, margin(0, 0, 0, 12));
 
         heroCard(summary);
@@ -655,10 +664,12 @@ public final class CommitmentsActivity extends Activity {
         }
 
         if (commitments.isEmpty()) {
-            TextView empty = text(getString(R.string.commitments_empty_hint), 14, muted);
+            TextView empty = text(getString(R.string.commitments_empty_hint), 16, muted);
             empty.setGravity(Gravity.CENTER);
-            empty.setLineSpacing(0, 1.3f);
-            root.addView(empty, margin(8, 24, 8, 0));
+            empty.setLineSpacing(dp(2), 1.15f);
+            empty.setPadding(dp(20), dp(24), dp(20), dp(24));
+            empty.setBackground(ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CARD));
+            root.addView(empty, margin(0, 12, 0, 0));
             return;
         }
         if (!summary.overdue.isEmpty()) overdueCard(summary);
@@ -758,50 +769,67 @@ public final class CommitmentsActivity extends Activity {
     }
 
     private void heroCard(Summary summary) {
-        LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setBackground(ExpressiveUi.shape(this,
-            ExpressiveUi.color(this, R.color.expressive_primary_container),
-            ExpressiveUi.RADIUS_HERO));
-        hero.setPadding(dp(20), dp(18), dp(20), dp(18));
-        TextView totalLabel = text(getString(R.string.commitments_total), 12,
-            ExpressiveUi.color(this, R.color.expressive_on_primary_container), medium());
-        hero.addView(totalLabel, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout values = new LinearLayout(this);
-        values.setOrientation(LinearLayout.HORIZONTAL);
-        TextView payable = bold(getString(R.string.commitments_payable) + "\n"
-            + signedAmount(summary.remainingPay()), 22, negativeColor);
-        TextView receivable = bold(getString(R.string.commitments_receivable) + "\n"
-            + signedAmount(summary.remainingReceive()), 22, accent);
-        payable.setLineSpacing(0, 1.05f);
-        receivable.setLineSpacing(0, 1.05f);
-        values.addView(payable, new LinearLayout.LayoutParams(0, -2, 1));
-        values.addView(receivable, new LinearLayout.LayoutParams(0, -2, 1));
-        hero.addView(values, new LinearLayout.LayoutParams(-1, -2));
-        TextView window = text(getString(R.string.commitments_window_this_month), 12,
-            ExpressiveUi.color(this, R.color.expressive_on_primary_container));
-        window.setAlpha(.78f);
-        hero.addView(window, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout hero = ExpressiveUi.column(this);
+        hero.setBackground(ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CARD));
+        hero.setPadding(dp(16), dp(16), dp(16), dp(16));
+        hero.addView(heading(getString(R.string.commitments_total), 19));
+        hero.addView(text(getString(R.string.commitments_window_this_month), 13, muted),
+            margin(0, 4, 0, 0));
+        hero.addView(amountPair(summary.remainingPay(), summary.remainingReceive(), true),
+            margin(0, 14, 0, 0));
         root.addView(hero, margin(0, 0, 0, 12));
+    }
+
+    private TextView heading(String label, int size) {
+        TextView title = ExpressiveUi.heading(this, label, size);
+        if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+        return title;
+    }
+
+    private boolean compactLayout() {
+        android.content.res.Configuration config = getResources().getConfiguration();
+        return config.screenWidthDp < 360 || config.fontScale >= 1.4f;
+    }
+
+    private LinearLayout amountPair(BigInteger pay, BigInteger receive, boolean overview) {
+        boolean stacked = compactLayout();
+        LinearLayout pair = new LinearLayout(this);
+        pair.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        pair.addView(amountTile(R.string.commitments_payable, pay, R.color.history_wit_bg,
+            R.color.history_wit_fg, overview), stacked ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams second = stacked ? margin(0, 8, 0, 0)
+            : new LinearLayout.LayoutParams(0, -2, 1);
+        if (!stacked) second.setMarginStart(dp(8));
+        pair.addView(amountTile(R.string.commitments_receivable, receive, R.color.history_dep_bg,
+            R.color.history_dep_fg, overview), second);
+        return pair;
+    }
+
+    private LinearLayout amountTile(int label, BigInteger value, int fill, int ink, boolean overview) {
+        LinearLayout tile = ExpressiveUi.column(this);
+        tile.setBackground(ExpressiveUi.shape(this, color(fill), ExpressiveUi.RADIUS_CONTROL));
+        tile.setPaddingRelative(dp(12), dp(10), dp(12), dp(10));
+        tile.addView(text(getString(label), 13, color(ink), medium()));
+        TextView amount = bold(signedAmount(value), overview ? 22 : 16, color(ink));
+        tile.addView(amount, margin(0, 3, 0, 0));
+        return tile;
     }
 
     private void buttonsRow() {
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        // Manage/Add stay in this order in every language, so Add is always the right-hand
-        // button, instead of mirroring in RTL layouts. The labels are single-direction
-        // strings, so they render the same centered inside either button.
-        row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        TextView manage = ExpressiveUi.button(this,
-            getString(R.string.commitments_manage), false);
-        manage.setOnClickListener(v -> manageDialog());
-        row.addView(manage, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView add = ExpressiveUi.button(this,
-            getString(R.string.commitments_add), true);
+        boolean stacked = compactLayout();
+        row.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        TextView add = ExpressiveUi.button(this, getString(R.string.commitments_add), true);
         add.setOnClickListener(v -> editorDialog(null));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-        lp.setMarginStart(dp(10));
-        row.addView(add, lp);
+        row.addView(add, stacked ? new LinearLayout.LayoutParams(-1, -2)
+            : new LinearLayout.LayoutParams(0, -2, 3));
+        TextView manage = ExpressiveUi.button(this, getString(R.string.commitments_manage), false);
+        manage.setOnClickListener(v -> manageDialog());
+        LinearLayout.LayoutParams lp = stacked ? margin(0, 8, 0, 0)
+            : new LinearLayout.LayoutParams(0, -2, 2);
+        if (!stacked) lp.setMarginStart(dp(8));
+        row.addView(manage, lp);
         root.addView(row, margin(0, 0, 0, 12));
     }
 
@@ -897,16 +925,11 @@ public final class CommitmentsActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(rounded(warnBg, 16));
         box.setPadding(dp(14), dp(12), dp(14), dp(12));
-        box.addView(text(getString(R.string.commitments_overdue), 15, warnFg, medium()),
-            new LinearLayout.LayoutParams(-2, -2));
-        if (!summary.overdue.isEmpty()) {
-            box.addView(text(getString(R.string.commitments_payable) + " "
-                    + signedAmount(summary.overduePay), 16, negativeColor, medium()),
-                new LinearLayout.LayoutParams(-2, -2));
-            box.addView(text(getString(R.string.commitments_receivable) + " "
-                    + signedAmount(summary.overdueReceive), 16, accent, medium()),
-                new LinearLayout.LayoutParams(-2, -2));
-        }
+        TextView title = heading(getString(R.string.commitments_overdue), 18);
+        title.setTextColor(warnFg);
+        box.addView(title);
+        box.addView(amountPair(summary.overduePay, summary.overdueReceive, false),
+            margin(0, 10, 0, 8));
         int shown = Math.min(summary.overdue.size(), MAX_OVERDUE_ROWS);
         for (int i = 0; i < shown; i++) box.addView(occurrenceRow(summary.overdue.get(i)));
         long older = summary.overdueCount - shown;
@@ -928,6 +951,9 @@ public final class CommitmentsActivity extends Activity {
         final boolean[] built = {false};
         TextView toggle = text(getString(R.string.commitments_show_older_paid, olderCount), 14, fg, medium());
         toggle.setPadding(dp(14), dp(13), dp(14), dp(13));
+        toggle.setMinHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
+        toggle.setBackground(ExpressiveUi.ripple(this,
+            ExpressiveUi.shape(this, Color.TRANSPARENT, ExpressiveUi.RADIUS_CONTROL)));
         LinearLayout months = new LinearLayout(this);
         months.setOrientation(LinearLayout.VERTICAL);
         Runnable update = () -> {
@@ -954,8 +980,8 @@ public final class CommitmentsActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(10), dp(14), dp(10));
-        TextView head = text(CalDate.monthName(group.month, iran, persian) + " "
-            + yearText(group.year), 15, fg, medium());
+        TextView head = heading(CalDate.monthName(group.month, iran, persian) + " "
+            + yearText(group.year), 16);
         box.addView(head, new LinearLayout.LayoutParams(-1, -2));
         for (Row row : group.rows) box.addView(occurrenceRow(row));
         return box;
@@ -965,7 +991,7 @@ public final class CommitmentsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = bold(yearText(year), 18, fg);
+        TextView title = heading(yearText(year), 21);
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout totals = new LinearLayout(this);
         totals.setOrientation(LinearLayout.VERTICAL);
@@ -974,7 +1000,8 @@ public final class CommitmentsActivity extends Activity {
             12, negativeColor, medium()));
         totals.addView(text(getString(R.string.commitments_receivable) + " "
             + signedAmount(receive), 12, accent, medium()));
-        row.addView(totals, new LinearLayout.LayoutParams(-2, -2));
+        totals.setGravity(Gravity.END);
+        row.addView(totals, new LinearLayout.LayoutParams(0, -2, 3));
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -984,48 +1011,57 @@ public final class CommitmentsActivity extends Activity {
     private LinearLayout monthCard(MonthGroup group) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(rounded(card, 16));
+        box.setBackground(ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CARD));
         box.setPadding(dp(14), dp(12), dp(14), dp(12));
-        TextView head = text(CalDate.monthName(group.month, iran, persian), 15, fg, medium());
-        box.addView(head, new LinearLayout.LayoutParams(-2, -2));
-        box.addView(text(getString(R.string.commitments_payable) + " "
-            + signedAmount(group.pay), 16, negativeColor, medium()),
-            new LinearLayout.LayoutParams(-2, -2));
-        box.addView(text(getString(R.string.commitments_receivable) + " "
-            + signedAmount(group.receive), 16, accent, medium()),
-            new LinearLayout.LayoutParams(-2, -2));
+        String month = CalDate.monthName(group.month, iran, persian);
+        TextView head = heading(month, 17);
+        head.setTextColor(color(R.color.expressive_on_primary_container));
+        head.setBackground(ExpressiveUi.shape(this, color(R.color.expressive_primary_container),
+            ExpressiveUi.RADIUS_CONTROL));
+        head.setPaddingRelative(dp(12), dp(10), dp(12), dp(10));
+        box.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(amountPair(group.pay, group.receive, false), margin(0, 8, 0, 8));
         for (Row row : group.rows) box.addView(occurrenceRow(row));
         return box;
     }
 
     private LinearLayout occurrenceRow(Row row) {
         LinearLayout line = new LinearLayout(this);
-        line.setOrientation(LinearLayout.HORIZONTAL);
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setPadding(dp(10), dp(7), dp(10), dp(7));
-        if (row.settled) line.setBackground(rounded(depBg, 10));
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        TextView name = text(row.commitment.name, 14, row.settled ? muted : fg);
+        line.setOrientation(LinearLayout.VERTICAL);
+        line.setPadding(dp(10), dp(12), dp(10), dp(12));
+        if (row.settled) line.setBackground(rounded(depBg, 14));
+        LinearLayout content = new LinearLayout(this);
+        boolean stacked = compactLayout();
+        content.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        content.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout info = ExpressiveUi.column(this);
+        TextView name = text(row.commitment.name, 16, row.settled ? muted : fg, medium());
         applyUserTextDirection(name);
         if (row.settled) {
             name.setPaintFlags(name.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
         }
         info.addView(name, new LinearLayout.LayoutParams(-1, -2));
         String date = occurrenceDateText(row.commitment, row.date);
-        info.addView(text(date, 12, muted), new LinearLayout.LayoutParams(-2, -2));
-        line.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView figure = bold(signedAmount(row.amount), 15,
+        info.addView(text(date, 13, muted), margin(0, 2, 0, 0));
+        content.addView(info, stacked ? new LinearLayout.LayoutParams(-1, -2)
+            : new LinearLayout.LayoutParams(0, -2, 3));
+        TextView figure = bold(signedAmount(row.amount), 17,
             row.settled ? muted : valueColor(row.amount));
+        figure.setGravity(Gravity.END);
         if (row.settled) {
             figure.setPaintFlags(
                 figure.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
         }
-        if (row.commitment.frequency == Commitment.ONCE) {
-            line.addView(figure, new LinearLayout.LayoutParams(-2, -2));
-        } else {
-            // Stacking the amount with the date leaves room for two distinct touch targets.
-            info.addView(figure, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams figureParams = stacked ? margin(0, 6, 0, 0)
+            : new LinearLayout.LayoutParams(0, -2, 2);
+        if (!stacked) figureParams.setMarginStart(dp(10));
+        content.addView(figure, figureParams);
+        line.addView(content, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        boolean recurring = row.commitment.frequency != Commitment.ONCE;
+        if (recurring) {
             TextView edit = ExpressiveUi.button(this, getString(R.string.commitments_edit_due),
                 false);
             edit.setTextColor(accent);
@@ -1034,32 +1070,25 @@ public final class CommitmentsActivity extends Activity {
             edit.setContentDescription(getString(R.string.commitments_edit_due_description,
                 row.commitment.name, date));
             edit.setOnClickListener(v -> editOccurrence(row));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.setMarginStart(dp(8));
-            line.addView(edit, lp);
+            actions.addView(edit, stacked ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1));
         }
-        if (row.settled) {
-            TextView undo = ExpressiveUi.button(this,
-                getString(R.string.commitments_undo), false);
-            undo.setTextColor(accent);
-            undo.setMinimumHeight(dp(48));
-            undo.setPadding(dp(12), 0, dp(12), 0);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.setMarginStart(dp(10));
-            undo.setOnClickListener(v -> undoSettled(row));
-            line.addView(undo, lp);
-        } else {
-            TextView pay = ExpressiveUi.button(this, row.commitment.isPayment()
-                    ? getString(R.string.commitments_mark_paid)
-                    : getString(R.string.commitments_mark_received), false);
-            pay.setTextColor(accent);
-            pay.setMinimumHeight(dp(48));
-            pay.setPadding(dp(12), 0, dp(12), 0);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.setMarginStart(dp(10));
-            pay.setOnClickListener(v -> markSettled(row));
-            line.addView(pay, lp);
+        int settleLabel = row.commitment.isPayment()
+            ? R.string.commitments_mark_paid : R.string.commitments_mark_received;
+        TextView settle = ExpressiveUi.button(this,
+            getString(row.settled ? R.string.commitments_undo : settleLabel), false);
+        settle.setTextColor(accent);
+        settle.setPadding(dp(12), dp(8), dp(12), dp(8));
+        settle.setOnClickListener(row.settled ? v -> undoSettled(row) : v -> markSettled(row));
+        LinearLayout.LayoutParams settleParams = new LinearLayout.LayoutParams(-2, -2);
+        if (stacked) {
+            settleParams = margin(0, recurring ? 6 : 0, 0, 0);
+        } else if (recurring) {
+            settleParams = new LinearLayout.LayoutParams(0, -2, 1);
+            settleParams.setMarginStart(dp(8));
         }
+        actions.addView(settle, settleParams);
+        line.addView(actions, margin(0, 8, 0, 0));
         return line;
     }
 
