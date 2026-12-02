@@ -527,15 +527,12 @@ public final class HistoryActivity extends Activity {
     private int availableWidth(TextView v, int capDp) {
         int avail;
         View p = v.getParent() instanceof View ? (View) v.getParent() : null;
-        boolean fills = v.getLayoutParams() instanceof LinearLayout.LayoutParams
-            && ((LinearLayout.LayoutParams) v.getLayoutParams()).width
-                == LinearLayout.LayoutParams.MATCH_PARENT;
+        boolean hasAllocatedWidth = v.getLayoutParams() instanceof LinearLayout.LayoutParams lp
+            && (lp.width == LinearLayout.LayoutParams.MATCH_PARENT || (lp.width == 0 && lp.weight > 0));
         if (capDp > 0) {
             avail = dp(capDp);
-        } else if (fills && p != null && p.getWidth() > 0) {
-            // A fill-width view (hero total, stat labels/values) spans the whole column, so its
-            // own laid-out width is the budget — using parent-relative maths here would read as
-            // zero in RTL and skip the fit entirely.
+        } else if (hasAllocatedWidth) {
+            // Fill-width and weighted children are already measured to their available space.
             avail = v.getWidth() - v.getCompoundPaddingLeft() - v.getCompoundPaddingRight();
         } else if (p != null && p.getWidth() > 0) {
             // Space still left for a wrap-content sum on the reading side of its parent, regardless
@@ -3539,15 +3536,6 @@ public final class HistoryActivity extends Activity {
         return cell;
     }
 
-    /** A list-style section header. Letter-spaced only in left-to-right layouts: in the Persian
-     *  interface extra letter spacing would break the joining of the script's characters. */
-    private TextView sectionLabel(String s) {
-        TextView t = text(s, 12, muted, medium());
-        t.setLetterSpacing(t.getResources().getConfiguration().getLayoutDirection()
-            == View.LAYOUT_DIRECTION_LTR ? 0.09f : 0f);
-        return t;
-    }
-
     private TextView historyHeading(String title, int size) {
         TextView heading = ExpressiveUi.heading(this, title, size);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
@@ -4031,25 +4019,27 @@ public final class HistoryActivity extends Activity {
 
         LinearLayout dateWrap = new LinearLayout(this);
         dateWrap.setGravity(Gravity.CENTER_VERTICAL);
-        dateWrap.setOrientation(LinearLayout.HORIZONTAL);
+        boolean stacked = useStackedAmounts();
+        dateWrap.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         if (g.date.sameDay(today)) {
             TextView tag = text(getString(R.string.history_today), 11, badgeFg, medium());
             tag.setPadding(dp(6), dp(2), dp(6), dp(2));
             tag.setBackground(rounded(badgeBg, 8));
-            dateWrap.addView(tag);
+            dateWrap.addView(tag, new LinearLayout.LayoutParams(-2, -2));
         } else if (g.date.sameDay(yesterday)) {
             TextView tag = text(getString(R.string.history_yesterday), 11, muted, medium());
             tag.setPadding(dp(6), dp(2), dp(6), dp(2));
             tag.setBackground(rounded(chipBg, 8));
-            dateWrap.addView(tag);
+            dateWrap.addView(tag, new LinearLayout.LayoutParams(-2, -2));
         }
         String dayLabel = dateText(g.date);
         TextView date = text(dayLabel, 14, fg, medium());
         LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(-2, -2);
-        dateParams.setMarginStart(dp(6));
+        if (stacked) dateParams.topMargin = dp(2);
+        else dateParams.setMarginStart(dp(6));
         dateWrap.addView(date, dateParams);
         LinearLayout dateColumn = ExpressiveUi.column(this);
-        dateColumn.addView(dateWrap);
+        dateColumn.addView(dateWrap, new LinearLayout.LayoutParams(-1, -2));
         TextView count = text(getResources().getQuantityString(
             R.plurals.history_n_tx, quantity(g.n), g.n), 12, muted);
         count.setPaddingRelative(dp(6), 0, 0, 0);
@@ -4240,7 +4230,7 @@ public final class HistoryActivity extends Activity {
         cell.addView(why, wp);
         String note = residualNote(r);
         if (note != null && !note.isEmpty()) {
-            addNotePreview(cell, note, 37);
+            addNotePreview(cell, note, false, 37);
         }
         StringBuilder description = new StringBuilder(
             getString(R.string.residual_row_cd, amountText));
@@ -4710,7 +4700,7 @@ public final class HistoryActivity extends Activity {
             addBankFact(cell, getString(R.string.row_fact_merchant, merchant), inset);
         }
         String note = metadata == null ? null : metadata.note;
-        if (note != null) addNotePreview(cell, note, inset);
+        if (note != null) addNotePreview(cell, note, true, inset);
         List<String> tagValues = metadata == null ? null : metadata.tags;
         if (tagValues != null && !tagValues.isEmpty()) tagFlow(cell, tagValues, inset);
         // The row is a single clickable node, so a screen reader announces this description and never
@@ -4746,15 +4736,27 @@ public final class HistoryActivity extends Activity {
         cell.addView(fact, lp);
     }
 
-    private void addNotePreview(LinearLayout cell, String note, int inset) {
+    private void addNotePreview(LinearLayout cell, String note, boolean showEditCue, int inset) {
         TextView preview = text(note, 13, badgeFg);
         preview.setLineSpacing(dp(2), 1.05f);
         preview.setPaddingRelative(dp(10), dp(6), dp(10), dp(6));
-        preview.setBackground(rounded(badgeBg, 10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMarginStart(dp(inset));
         lp.topMargin = dp(6);
-        cell.addView(preview, lp);
+        if (showEditCue) {
+            LinearLayout strip = new LinearLayout(this);
+            strip.setGravity(Gravity.TOP);
+            strip.setBackground(rounded(badgeBg, 10));
+            TextView pencil = text("\u270e", 14, badgeFg);
+            pencil.setPaddingRelative(dp(10), dp(6), 0, 0);
+            pencil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            strip.addView(pencil);
+            strip.addView(preview, new LinearLayout.LayoutParams(0, -2, 1));
+            cell.addView(strip, lp);
+        } else {
+            preview.setBackground(rounded(badgeBg, 10));
+            cell.addView(preview, lp);
+        }
     }
 
     /** Adds all tags in a compact wrapping flow: chips use the available horizontal space and move
