@@ -179,10 +179,6 @@ public final class AboutActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         body.addView(appHeader(), margin(0, 0, 0, 16));
-        View whatsNew = actionRow(rtl, R.string.about_whats_new, R.string.about_whats_new_summary,
-            v -> showReleaseNotes());
-        whatsNew.setId(R.id.about_whats_new_row);
-        body.addView(whatsNew, margin(0, 0, 0, 8));
         body.addView(actionRow(rtl, R.string.about_show_intro_label, R.string.about_show_intro_value,
             v -> startActivity(new Intent(this, OnboardingActivity.class))), margin(0, 0, 0, 16));
         body.addView(section(getString(R.string.about_section_heading), getString(R.string.about_section_body)), margin(0, 0, 0, 10));
@@ -215,12 +211,20 @@ public final class AboutActivity extends Activity {
     private View appHeader() {
         Configuration config = getResources().getConfiguration();
         boolean stacked = config.screenWidthDp < 340 || config.fontScale >= 1.5f;
-        LinearLayout hero = new LinearLayout(this);
+        LinearLayout hero = new LinearLayout(this) {
+            @Override public CharSequence getAccessibilityClassName() {
+                return Button.class.getName();
+            }
+        };
+        hero.setId(R.id.about_hero);
         hero.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         hero.setGravity(stacked ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER_VERTICAL);
         hero.setPadding(dp(20), dp(22), dp(20), dp(22));
-        hero.setBackground(ExpressiveUi.shape(this, color(R.color.expressive_surface_container_high),
-            ExpressiveUi.RADIUS_CARD));
+        hero.setBackground(ExpressiveUi.ripple(this,
+            ExpressiveUi.shape(this, color(R.color.expressive_surface_container_high),
+                ExpressiveUi.RADIUS_CARD)));
+        hero.setFocusable(true);
+        hero.setOnClickListener(v -> showReleaseNotes());
 
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
@@ -229,14 +233,19 @@ public final class AboutActivity extends Activity {
 
         int alignment = stacked ? Gravity.CENTER_HORIZONTAL : Gravity.START;
         LinearLayout labels = ExpressiveUi.column(this);
+        labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         TextView name = ExpressiveUi.heading(this, getString(R.string.app_name), 30);
         name.setGravity(alignment);
-        if (Build.VERSION.SDK_INT >= 28) name.setAccessibilityHeading(true);
         labels.addView(name, new LinearLayout.LayoutParams(-1, -2));
         TextView tagline = ExpressiveUi.label(this, getString(R.string.tagline_offline_bank_balance),
             15, muted);
         tagline.setGravity(alignment);
         labels.addView(tagline, margin(0, 6, 0, 0));
+        String hintText = getString(R.string.about_whats_new_hint);
+        TextView hint = ExpressiveUi.label(this, hintText, 14, accent);
+        hint.setGravity(alignment);
+        labels.addView(hint, margin(0, 8, 0, 0));
+        hero.setContentDescription(name.getText() + "\n" + tagline.getText() + "\n" + hintText);
         LinearLayout.LayoutParams labelsParams = stacked
             ? margin(0, 12, 0, 0) : new LinearLayout.LayoutParams(0, -2, 1);
         if (!stacked) labelsParams.setMarginStart(dp(16));

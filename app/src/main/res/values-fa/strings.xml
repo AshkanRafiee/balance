@@ -229,8 +229,7 @@
 
     <string name="about_title">درباره</string>
     <string name="about_back">بازگشت</string>
-    <string name="about_whats_new">تازه‌ها</string>
-    <string name="about_whats_new_summary">تغییرات این نسخه را ببینید</string>
+    <string name="about_whats_new_hint">برای دیدن تازه‌ها بزنید</string>
     <string name="about_whats_new_in_version">تازه‌های نسخه‌ی %1$s</string>
     <string name="about_whats_new_unavailable">یادداشت‌های انتشار این نسخه در دسترس نیست.</string>
     <string name="about_whats_new_close">بستن</string>

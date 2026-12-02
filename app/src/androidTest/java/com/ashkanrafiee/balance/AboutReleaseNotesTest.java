@@ -27,6 +27,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.stream.Collectors;
 
 @RunWith(AndroidJUnit4.class)
@@ -41,13 +42,18 @@ public class AboutReleaseNotesTest {
                 try (ActivityScenario<AboutActivity> scenario =
                         ActivityScenario.launch(AboutActivity.class)) {
                     scenario.onActivity(activity -> {
-                        View row = activity.findViewById(R.id.about_whats_new_row);
-                        assertTrue(row.isFocusable());
-                        assertEquals(Button.class.getName(), row.getAccessibilityClassName());
-                        assertEquals(activity.getString(R.string.about_whats_new) + "\n"
-                                + activity.getString(R.string.about_whats_new_summary),
-                            row.getContentDescription());
-                        assertTrue(row.performClick());
+                         View hero = activity.findViewById(R.id.about_hero);
+                         String hint = activity.getString(R.string.about_whats_new_hint);
+                         ArrayList<View> hintViews = new ArrayList<>();
+                         hero.findViewsWithText(hintViews, hint, View.FIND_VIEWS_WITH_TEXT);
+                         assertEquals(1, hintViews.size());
+                         assertTrue(hintViews.get(0).isShown());
+                         assertTrue(hero.isFocusable());
+                         assertEquals(Button.class.getName(), hero.getAccessibilityClassName());
+                         assertEquals(activity.getString(R.string.app_name) + "\n"
+                                 + activity.getString(R.string.tagline_offline_bank_balance) + "\n" + hint,
+                             hero.getContentDescription());
+                         assertTrue(hero.performClick());
                         AlertDialog dialog = activity.activeDialogForTest();
                         assertNotNull(dialog);
                         assertTrue(dialog.isShowing());
@@ -71,7 +77,7 @@ public class AboutReleaseNotesTest {
                     });
                     scenario.onActivity(activity -> assertNull(activity.activeDialogForTest()));
                     scenario.onActivity(activity -> {
-                        activity.findViewById(R.id.about_whats_new_row).performClick();
+                         activity.findViewById(R.id.about_hero).performClick();
                         assertNotNull(activity.activeDialogForTest());
                     });
                     scenario.recreate();
@@ -91,13 +97,13 @@ public class AboutReleaseNotesTest {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
             scenario.onActivity(activity -> {
                 assertTrue(LockManager.isSessionLocked());
-                activity.findViewById(R.id.about_whats_new_row).performClick();
+                 activity.findViewById(R.id.about_hero).performClick();
                 assertNull(activity.activeDialogForTest());
             });
             AlertDialog[] opened = new AlertDialog[1];
             scenario.onActivity(activity -> {
                 LockManager.unlockSession();
-                activity.findViewById(R.id.about_whats_new_row).performClick();
+                 activity.findViewById(R.id.about_hero).performClick();
                 opened[0] = activity.activeDialogForTest();
                 assertNotNull(opened[0]);
                 assertTrue((opened[0].getWindow().getAttributes().flags
