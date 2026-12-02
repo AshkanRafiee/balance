@@ -3195,7 +3195,7 @@ public final class HistoryActivity extends Activity {
     }
 
     private String pageLoadFailure() {
-        return LocaleHelper.isPersian(this) ? "بارگذاری صفحهٔ تاریخچه ناموفق بود"
+        return LocaleHelper.isPersian(this) ? "بارگذاری صفحه‌ی تاریخچه ناموفق بود"
             : "History page could not be loaded";
     }
 

@@ -27,7 +27,9 @@ import java.util.regex.Pattern;
 public class PersianResourcesTest {
     private static final Pattern ARGUMENT = Pattern.compile("%(\\d+)\\$([sd])");
     private static final Pattern PERSIAN_LETTER = Pattern.compile("[\\u0621-\\u063a\\u0641-\\u064a\\u067e\\u0686\\u0698\\u06a9\\u06af\\u06cc]");
-    private static final Pattern NON_PERSIAN_YEH = Pattern.compile("[\\u0649\\u064a\\ufeef-\\ufef4]");
+    private static final Pattern NON_PERSIAN_YEH =
+        Pattern.compile("[\\u0649\\u064a\\ufbfc-\\ufbff\\ufeef-\\ufef4]");
+    private static final Pattern SHORT_EZAFE = Pattern.compile("\\u0647\\u0654|[\\u06c0\\u06c2]");
 
     private Resources resources(String language) {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -78,6 +80,8 @@ public class PersianResourcesTest {
     private static void assertFormat(String name, String source, String translated) {
         assertFalse(name + " must not be empty", translated.trim().isEmpty());
         assertFalse(name + " must use Persian yeh", NON_PERSIAN_YEH.matcher(translated).find());
+        assertFalse(name + " must use full-size yeh for ezafe after heh",
+            SHORT_EZAFE.matcher(translated).find());
         assertFalse(name + " must use the Persian app name", translated.contains("Balance"));
         assertEquals(name + " must retain placeholder positions and types",
             arguments(source), arguments(translated));

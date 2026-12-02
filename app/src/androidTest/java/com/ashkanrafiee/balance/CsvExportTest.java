@@ -411,7 +411,7 @@ public class CsvExportTest {
         String row = line(CsvExport.csv(fa, Arrays.asList(t),
             withChannels(channelsOf(t, "سامانه پل (پرداخت لحظه ای)"))), 1);
 
-         assertEquals("سامانهٔ پل (پرداخت لحظه‌ای)", parse(row).get(11));
+         assertEquals("سامانه‌ی پل (پرداخت لحظه‌ای)", parse(row).get(11));
     }
 
     @Test public void row_uncaptionableStoredChannel_leavesTheCellEmpty() {
