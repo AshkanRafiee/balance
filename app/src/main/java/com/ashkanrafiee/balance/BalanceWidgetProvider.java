@@ -12,6 +12,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
@@ -20,6 +21,7 @@ import java.math.BigInteger;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -43,10 +45,13 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
     private static final int REFRESH_FRAME_COUNT = 8;
     private static final int MAX_REFRESH_FRAME_SIZE = 128;
     private static final AtomicBoolean REFRESHING = new AtomicBoolean(false);
-    /** Serializes full renders and icon-only updates, especially when replacing a locked layout. */
+    /** Serializes launcher writes without holding the balance-store monitor. */
     private static final Object WIDGET_UPDATE_LOCK = new Object();
+    private static final Object WIDGET_RENDER_LOCK = new Object();
     private static final ScheduledExecutorService WIDGET_PUSHES =
         Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "balance-widget"));
+    private static final Executor MASK_PUSHES =
+        Executors.newSingleThreadExecutor(r -> new Thread(r, "balance-widget-privacy"));
     private static final AtomicBoolean PUSH_QUEUED = new AtomicBoolean();
     private static final Object MASK_LOCK = new Object();
     /** A mask toggle, lock, or launcher failure stops animation for this refresh. */
@@ -97,11 +102,9 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
             new Thread(() -> {
                 try {
                     long start = SystemClock.uptimeMillis();
-                    synchronized (WIDGET_UPDATE_LOCK) {
-                        refreshAnimation = true;
-                        // Partial updates need a full render first; ticks never rebuild balances.
-                        updateAll(app);
-                    }
+                    refreshAnimation = true;
+                    // Partial updates need a full render first; ticks never rebuild balances.
+                    updateAll(app);
                     Bitmap[] frames = null;
                     try {
                         frames = refreshFrames(app);
@@ -133,13 +136,11 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
                     Log.w(TAG, "widget refresh failed", e);
                 } finally {
                     // Do this even when building RemoteViews or talking to AppWidgetManager failed.
-                    synchronized (WIDGET_UPDATE_LOCK) {
-                        refreshAnimation = false;
-                        try {
-                            updateAll(app);
-                        } finally {
-                            REFRESHING.set(false);
-                        }
+                    refreshAnimation = false;
+                    try {
+                        updateAll(app);
+                    } finally {
+                        REFRESHING.set(false);
                     }
                 }
             }, "balance-refresh").start();
@@ -164,21 +165,28 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
     }
 
     static void updateAll(Context context) {
-        synchronized (WIDGET_UPDATE_LOCK) {
+        publishViews(context, true);
+    }
+
+    private static void publishViews(Context context, boolean includeAdapter) {
+        synchronized (WIDGET_RENDER_LOCK) {
             try {
                 AppWidgetManager manager = AppWidgetManager.getInstance(context);
                 int[] ids = manager.getAppWidgetIds(new ComponentName(context, BalanceWidgetProvider.class));
                 if (ids.length == 0) return;
-                RemoteViews views = buildViews(context);
-                boolean locked = widgetLocked(context);
-                if (locked) {
-                    views = lockedViews(context);
-                    // Never target the refresh button after a locked layout replaces the normal one.
-                    refreshAnimation = false;
+                int generation = maskToggleGen;
+                RemoteViews views = buildViews(context, includeAdapter);
+                synchronized (WIDGET_UPDATE_LOCK) {
+                    if (generation != maskToggleGen) return;
+                    boolean locked = widgetLocked(context);
+                    if (locked) {
+                        views = lockedViews(context);
+                        refreshAnimation = false;
+                    }
+                    for (int id : ids) manager.updateAppWidget(id, views);
+                    if (!locked && includeAdapter)
+                        manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
                 }
-                // Push the safe frame first, even if notifying the launcher fails afterwards.
-                for (int id : ids) manager.updateAppWidget(id, views);
-                if (!locked) manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
             } catch (Exception e) {
                 refreshAnimation = false;
                 Log.w(TAG, "widget update failed", e);
@@ -191,19 +199,7 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
      *  settled: on some launchers the rebind completion re-displays a stale header, and a second
      *  full update plus notify would only retrigger the same cycle. */
     static void pushHeaderOnly(Context context) {
-        synchronized (WIDGET_UPDATE_LOCK) {
-            try {
-                AppWidgetManager manager = AppWidgetManager.getInstance(context);
-                int[] ids = manager.getAppWidgetIds(new ComponentName(context, BalanceWidgetProvider.class));
-                if (ids.length == 0) return;
-                RemoteViews views = buildViews(context, false);
-                if (widgetLocked(context)) views = lockedViews(context);
-                for (int id : ids) manager.updateAppWidget(id, views);
-            } catch (Exception e) {
-                refreshAnimation = false;
-                Log.w(TAG, "widget update failed", e);
-            }
-        }
+        publishViews(context, false);
     }
 
     /** One bounded, refresh-local cache: at most 512 KiB of pixels, independent of scan duration. */
@@ -236,7 +232,7 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
             try {
                 if (widgetLocked(context)) {
                     refreshAnimation = false;
-                    updateAll(context);
+                    push(context);
                     return false;
                 }
                 AppWidgetManager manager = AppWidgetManager.getInstance(context);
@@ -305,8 +301,7 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
         }
         boolean hidden = BalanceData.isWidgetHidden(c);
         RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.widget_balance);
-        if (includeAdapter)
-            views.setRemoteAdapter(R.id.widget_list, new Intent(c, BalanceWidgetService.class));
+        if (includeAdapter) bindList(c, views, hidden);
         views.setInt(R.id.widget_root, "setLayoutDirection",
             c.getResources().getConfiguration().getLayoutDirection());
         views.setInt(R.id.widget_root, "setBackgroundResource", WidgetTheme.background(c));
@@ -340,7 +335,7 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
     static RemoteViews unreadableViews(Context context) {
         Context c = WidgetTheme.context(context);
         RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.widget_balance);
-        views.setRemoteAdapter(R.id.widget_list, new Intent(c, BalanceWidgetService.class));
+        bindList(c, views, BalanceData.isWidgetHidden(c));
         views.setInt(R.id.widget_root, "setLayoutDirection",
             c.getResources().getConfiguration().getLayoutDirection());
         views.setInt(R.id.widget_root, "setBackgroundResource", WidgetTheme.background(c));
@@ -359,6 +354,32 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_mask, pending(c, ACTION_MASK, REQ_MASK));
         views.setOnClickPendingIntent(R.id.widget_refresh, pending(c, ACTION_REFRESH, REQ_REFRESH));
         return views;
+    }
+
+    private static void bindList(Context context, RemoteViews views, boolean hidden) {
+        Intent adapter = new Intent(context, BalanceWidgetService.class);
+        // Launchers can keep old rows while rebinding an adapter. Masked views must not reuse
+        // the launcher cache for the unmasked adapter.
+        if (hidden) adapter.setData(Uri.parse("balance-widget://masked"));
+        views.setRemoteAdapter(R.id.widget_list, adapter);
+        views.setViewVisibility(R.id.widget_list, View.VISIBLE);
+    }
+
+    static RemoteViews maskedFrame(Context context) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_balance);
+        views.setTextViewText(R.id.widget_total, "\u2022\u2022\u2022\u2022\u2022\u2022");
+        views.setImageViewResource(R.id.widget_mask, R.drawable.ic_visibility_off);
+        views.setViewVisibility(R.id.widget_list, View.GONE);
+        return views;
+    }
+
+    private static void publishMaskedFrame(Context context, int generation) {
+        synchronized (WIDGET_UPDATE_LOCK) {
+            if (generation != maskToggleGen || widgetLocked(context)) return;
+            AppWidgetManager manager = AppWidgetManager.getInstance(context);
+            int[] ids = manager.getAppWidgetIds(new ComponentName(context, BalanceWidgetProvider.class));
+            if (ids.length != 0) manager.partiallyUpdateAppWidget(ids, maskedFrame(context));
+        }
     }
 
     /** The locked widget: a lock glyph and a short message, still tappable to open the app. */
@@ -527,20 +548,31 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
                 // so none can interleave either.
                 final Context app = appContext(context);
                 final int toggleGen;
+                final boolean hidden;
                 synchronized (MASK_LOCK) {
                     long now = SystemClock.uptimeMillis();
                     if (now - lastMaskToggleMs < MASK_DEBOUNCE_MS) return;
                     lastMaskToggleMs = now;
                     refreshAnimation = false;
+                    hidden = !BalanceData.isWidgetHidden(app);
+                    BalanceData.setWidgetHidden(app, hidden);
                     toggleGen = ++maskToggleGen;
-                    BalanceData.setWidgetHidden(app, !BalanceData.isWidgetHidden(app));
                 }
-                WIDGET_PUSHES.execute(() -> {
-                    if (toggleGen != maskToggleGen) return;
-                    updateAll(app);
-                    reassertMask(app, toggleGen, MASK_REASSERT_DELAY_MS);
-                    reassertMask(app, toggleGen, MASK_REASSERT_DELAY_MS + MASK_REASSERT_DELAY_MS_2);
-                });
+                if (hidden) {
+                    PendingResult pending = goAsync();
+                    MASK_PUSHES.execute(() -> {
+                        try {
+                            publishMaskedFrame(app, toggleGen);
+                        } catch (RuntimeException error) {
+                            Log.w(TAG, "widget mask frame failed", error);
+                        } finally {
+                            if (pending != null) pending.finish();
+                            queueMaskRender(app, toggleGen);
+                        }
+                    });
+                } else {
+                    queueMaskRender(app, toggleGen);
+                }
             } else if (ACTION_BOOT_COMPLETED.equals(action) && hasWidgets(context)) {
                 scheduleAlarm(context);
             } else if (Intent.ACTION_CONFIGURATION_CHANGED.equals(action) && hasWidgets(context)) {
@@ -550,6 +582,15 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
             Log.w(TAG, "widget receiver failed", e);
             push(context);
         }
+    }
+
+    private static void queueMaskRender(Context context, int generation) {
+        WIDGET_PUSHES.execute(() -> {
+            if (generation != maskToggleGen) return;
+            updateAll(context);
+            reassertMask(context, generation, MASK_REASSERT_DELAY_MS);
+            reassertMask(context, generation, MASK_REASSERT_DELAY_MS + MASK_REASSERT_DELAY_MS_2);
+        });
     }
 
     private static void reassertMask(Context context, int generation, long delay) {

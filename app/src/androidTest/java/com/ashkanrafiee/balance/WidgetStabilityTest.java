@@ -126,6 +126,19 @@ public class WidgetStabilityTest {
         }
     }
 
+    @Test public void immediateMaskFrameHidesPreviouslyRenderedTotalsAndRows() {
+        LinkedHashMap<String, Bank> saved = privacyBanks();
+        assertTrue(BalanceData.write(context, saved));
+        View widget = BalanceWidgetProvider.buildViews(context).apply(context, null);
+        assertVisibleText(widget, R.id.widget_total, CurrencyHelper.amount(context, privateTotal(saved)));
+        assertEquals(View.VISIBLE, widget.findViewById(R.id.widget_list).getVisibility());
+
+        BalanceWidgetProvider.maskedFrame(context).reapply(context, widget);
+
+        assertVisibleText(widget, R.id.widget_total, "\u2022\u2022\u2022\u2022\u2022\u2022");
+        assertEquals(View.GONE, widget.findViewById(R.id.widget_list).getVisibility());
+    }
+
     @Test public void maskToggle_rapidDoubleTap_countsAsOneToggle() throws Exception {
         BalanceData.setWidgetHidden(context, false);
         BalanceWidgetProvider provider = new BalanceWidgetProvider();
