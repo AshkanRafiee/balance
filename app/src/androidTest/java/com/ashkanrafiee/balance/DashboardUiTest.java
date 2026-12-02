@@ -249,8 +249,8 @@ public final class DashboardUiTest {
             AlertDialog data = openDashboardDialog(activity, R.string.footer_data);
             ListView list = data.getListView();
             assertNotNull(list);
-            int[] actions = {R.string.backup_action_create, R.string.scan_reread_action,
-                R.string.backup_action_restore, R.string.scan_reset_title};
+            int[] actions = {R.string.backup_action_create, R.string.backup_action_restore,
+                R.string.scan_reread_action, R.string.scan_reset_title};
             assertEquals(actions.length, list.getCount());
             for (int i = 0; i < actions.length; i++) {
                 assertEquals(activity.getString(actions[i]), list.getItemAtPosition(i));
@@ -272,7 +272,7 @@ public final class DashboardUiTest {
                 reset.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
 
             list = openDashboardDialog(activity, R.string.footer_data).getListView();
-            assertTrue(list.performItemClick(null, 1, list.getItemIdAtPosition(1)));
+            assertTrue(list.performItemClick(null, 2, list.getItemIdAtPosition(2)));
             AlertDialog reread = activeDialog(activity);
             assertTrue(hasText(reread.getWindow().getDecorView(),
                 activity.getString(R.string.scan_reread_message)));
