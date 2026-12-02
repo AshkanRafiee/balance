@@ -668,7 +668,8 @@ public final class CommitmentsActivity extends Activity {
             empty.setGravity(Gravity.CENTER);
             empty.setLineSpacing(dp(2), 1.15f);
             empty.setPadding(dp(20), dp(24), dp(20), dp(24));
-            empty.setBackground(ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CARD));
+            empty.setBackground(ExpressiveUi.outline(this, card, ExpressiveUi.RADIUS_CARD,
+                color(R.color.outline)));
             root.addView(empty, margin(0, 12, 0, 0));
             return;
         }
@@ -681,7 +682,7 @@ public final class CommitmentsActivity extends Activity {
                 root.addView(yearHeader(group.year, yearPay(summary, lastYear),
                     yearReceive(summary, lastYear)), margin(4, 20, 4, 8));
             }
-            root.addView(monthCard(group), margin(0, 0, 0, 12));
+            root.addView(monthCard(group), margin(0, 0, 0, 16));
         }
     }
 
@@ -770,7 +771,8 @@ public final class CommitmentsActivity extends Activity {
 
     private void heroCard(Summary summary) {
         LinearLayout hero = ExpressiveUi.column(this);
-        hero.setBackground(ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CARD));
+        hero.setBackground(ExpressiveUi.outline(this, card, ExpressiveUi.RADIUS_CARD,
+            color(R.color.outline)));
         hero.setPadding(dp(16), dp(16), dp(16), dp(16));
         hero.addView(heading(getString(R.string.commitments_total), 19));
         hero.addView(text(getString(R.string.commitments_window_this_month), 13, muted),
@@ -923,7 +925,7 @@ public final class CommitmentsActivity extends Activity {
     private void overdueCard(Summary summary) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(rounded(warnBg, 16));
+        box.setBackground(ExpressiveUi.outline(this, warnBg, 16, color(R.color.outline)));
         box.setPadding(dp(14), dp(12), dp(14), dp(12));
         TextView title = heading(getString(R.string.commitments_overdue), 18);
         title.setTextColor(warnFg);
@@ -931,7 +933,7 @@ public final class CommitmentsActivity extends Activity {
         box.addView(amountPair(summary.overduePay, summary.overdueReceive, false),
             margin(0, 10, 0, 8));
         int shown = Math.min(summary.overdue.size(), MAX_OVERDUE_ROWS);
-        for (int i = 0; i < shown; i++) box.addView(occurrenceRow(summary.overdue.get(i)));
+        addOccurrences(box, summary.overdue.subList(0, shown));
         long older = summary.overdueCount - shown;
         if (older > 0) {
             box.addView(text(getString(R.string.commitments_older, older),
@@ -947,7 +949,7 @@ public final class CommitmentsActivity extends Activity {
         final int olderCount = count;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(rounded(chipBg, 14));
+        box.setBackground(ExpressiveUi.outline(this, chipBg, 14, color(R.color.outline)));
         final boolean[] built = {false};
         TextView toggle = text(getString(R.string.commitments_show_older_paid, olderCount), 14, fg, medium());
         toggle.setPadding(dp(14), dp(13), dp(14), dp(13));
@@ -983,7 +985,7 @@ public final class CommitmentsActivity extends Activity {
         TextView head = heading(CalDate.monthName(group.month, iran, persian) + " "
             + yearText(group.year), 16);
         box.addView(head, new LinearLayout.LayoutParams(-1, -2));
-        for (Row row : group.rows) box.addView(occurrenceRow(row));
+        addOccurrences(box, group.rows);
         return box;
     }
 
@@ -1000,7 +1002,6 @@ public final class CommitmentsActivity extends Activity {
             12, negativeColor, medium()));
         totals.addView(text(getString(R.string.commitments_receivable) + " "
             + signedAmount(receive), 12, accent, medium()));
-        totals.setGravity(Gravity.END);
         row.addView(totals, new LinearLayout.LayoutParams(0, -2, 3));
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -1011,7 +1012,8 @@ public final class CommitmentsActivity extends Activity {
     private LinearLayout monthCard(MonthGroup group) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(ExpressiveUi.shape(this, card, ExpressiveUi.RADIUS_CARD));
+        box.setBackground(ExpressiveUi.outline(this, card, ExpressiveUi.RADIUS_CARD,
+            color(R.color.outline)));
         box.setPadding(dp(14), dp(12), dp(14), dp(12));
         String month = CalDate.monthName(group.month, iran, persian);
         TextView head = heading(month, 17);
@@ -1021,8 +1023,20 @@ public final class CommitmentsActivity extends Activity {
         head.setPaddingRelative(dp(12), dp(10), dp(12), dp(10));
         box.addView(head, new LinearLayout.LayoutParams(-1, -2));
         box.addView(amountPair(group.pay, group.receive, false), margin(0, 8, 0, 8));
-        for (Row row : group.rows) box.addView(occurrenceRow(row));
+        addOccurrences(box, group.rows);
         return box;
+    }
+
+    private void addOccurrences(LinearLayout section, List<Row> rows) {
+        LinearLayout list = ExpressiveUi.column(this);
+        GradientDrawable divider = ExpressiveUi.shape(this, color(R.color.outline), 0);
+        divider.setSize(0, dp(1));
+        divider.setAlpha(160);
+        list.setDividerDrawable(divider);
+        list.setDividerPadding(dp(10));
+        list.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        for (Row row : rows) list.addView(occurrenceRow(row));
+        section.addView(list, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private LinearLayout occurrenceRow(Row row) {
