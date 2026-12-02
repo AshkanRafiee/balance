@@ -266,7 +266,7 @@
     <string name="commitments_load_failed">بارگذاری تعهدات ممکن نشد.</string>
     <string name="commitments_retry">تلاش دوباره</string>
     <string name="commitments_card_title">تعهدات (%1$s)</string>
-    <string name="settings_commitments_card_label">نمایش کارت تعهدات در صفحهٔ اصلی</string>
+    <string name="settings_commitments_card_label">نمایش تعهدات</string>
     <string name="commitments_mark_paid">ثبت پرداخت</string>
     <string name="commitments_mark_received">ثبت دریافت</string>
     <string name="commitments_undo">لغو ثبت</string>

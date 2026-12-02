@@ -266,7 +266,7 @@
     <string name="commitments_load_failed">Commitments could not be loaded.</string>
     <string name="commitments_retry">Try again</string>
     <string name="commitments_card_title">Commitments (%1$s)</string>
-    <string name="settings_commitments_card_label">Show commitments card on the dashboard</string>
+    <string name="settings_commitments_card_label">Show commitments</string>
     <string name="commitments_mark_paid">Mark paid</string>
     <string name="commitments_mark_received">Mark received</string>
     <string name="commitments_undo">Undo</string>

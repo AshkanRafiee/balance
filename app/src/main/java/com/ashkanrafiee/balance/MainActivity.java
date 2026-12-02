@@ -402,7 +402,7 @@ public class MainActivity extends Activity {
     /** Display selections apply immediately; only a typed custom currency name needs OK. */
     private void displayDialog() {
         LinearLayout box = ExpressiveUi.column(this);
-        box.setPaddingRelative(dp(16), dp(8), dp(16), dp(12));
+        box.setPaddingRelative(dp(16), dp(4), dp(16), dp(8));
 
         String[] themeLabels = {
             getString(R.string.theme_system), getString(R.string.theme_dark), getString(R.string.theme_light)
@@ -634,7 +634,7 @@ public class MainActivity extends Activity {
         addDisplayPicker(appearance, R.string.settings_color_label, colorSpin);
         addDisplayPicker(appearance, R.string.settings_widget_theme_label, widgetThemeSpin);
 
-        LinearLayout formats = displaySection(box, R.string.display_section_formats, 16);
+        LinearLayout formats = displaySection(box, R.string.display_section_formats, 12);
         addDisplayPicker(formats, R.string.settings_language_label, langSpin);
         addDisplayPicker(formats, R.string.settings_calendar_label, calendarSpin);
         addDisplayPicker(formats, R.string.settings_currency_label, currencySpin);
@@ -642,7 +642,7 @@ public class MainActivity extends Activity {
         formats.addView(customInput, ExpressiveUi.widthMatch(this, 4, 0));
         formats.addView(customHelp, ExpressiveUi.widthMatch(this, 4, 0));
 
-        LinearLayout dashboardSettings = displaySection(box, R.string.display_section_dashboard, 16);
+        LinearLayout dashboardSettings = displaySection(box, R.string.display_section_dashboard, 12);
         addDisplayPicker(dashboardSettings, R.string.settings_stale_label, staleSpin);
 
         CheckBox showCommitments = new CheckBox(this);
@@ -655,7 +655,7 @@ public class MainActivity extends Activity {
             if (view != null) view.invalidate();
             if (dashboard != null && mainResumed) dashboard.render();
         });
-        dashboardSettings.addView(showCommitments, ExpressiveUi.widthMatch(this, 8, 0));
+        dashboardSettings.addView(showCommitments, ExpressiveUi.widthMatch(this, 4, 0));
 
         CheckBox showCash = new CheckBox(this);
         showCash.setText(R.string.cash_dashboard_display);
@@ -690,8 +690,9 @@ public class MainActivity extends Activity {
         TextView heading = ExpressiveUi.heading(this, getString(title), 15);
         heading.setPaddingRelative(dp(4), 0, dp(4), 0);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        parent.addView(heading, ExpressiveUi.widthMatch(this, topMargin, 8));
+        parent.addView(heading, ExpressiveUi.widthMatch(this, topMargin, 6));
         LinearLayout card = outlinedDialogCard();
+        card.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
         parent.addView(card, ExpressiveUi.widthMatch(this, 0, 0));
         return card;
     }
@@ -711,8 +712,21 @@ public class MainActivity extends Activity {
         TextView label = ExpressiveUi.label(this, getString(labelResource), 14,
             resColor(R.color.expressive_on_surface_variant));
         label.setLabelFor(picker.getId());
-        section.addView(label, ExpressiveUi.widthMatch(this, section.getChildCount() == 0 ? 0 : 8, 0));
-        section.addView(picker, ExpressiveUi.widthMatch(this, 0, 0));
+        android.content.res.Configuration config = getResources().getConfiguration();
+        boolean inline = config.screenWidthDp >= 360 && config.fontScale < 1.25f;
+        LinearLayout row = ExpressiveUi.column(this);
+        if (inline) {
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 2));
+            LinearLayout.LayoutParams pickerParams = new LinearLayout.LayoutParams(0, -2, 3);
+            pickerParams.setMarginStart(dp(8));
+            row.addView(picker, pickerParams);
+        } else {
+            row.addView(label, ExpressiveUi.widthMatch(this, 0, 0));
+            row.addView(picker, ExpressiveUi.widthMatch(this, 0, 0));
+        }
+        section.addView(row, ExpressiveUi.widthMatch(this, section.getChildCount() == 0 ? 0 : 4, 0));
     }
 
     private boolean canUseCashUi() {
@@ -1379,15 +1393,15 @@ public class MainActivity extends Activity {
     private void dataDialog() {
         String[] options = {
             getString(R.string.backup_action_create),
+            getString(R.string.scan_reread_action),
             getString(R.string.backup_action_restore),
-            getString(R.string.scan_reset_title),
-            getString(R.string.scan_reread_action)
+            getString(R.string.scan_reset_title)
         };
         int[] summaries = {
             R.string.data_create_summary,
+            R.string.data_reread_summary,
             R.string.data_restore_summary,
-            R.string.data_reset_summary,
-            R.string.data_reread_summary
+            R.string.data_reset_summary
         };
         ArrayAdapter<String> actions = new ArrayAdapter<>(this,
                 android.R.layout.simple_list_item_1, options) {
@@ -1396,7 +1410,7 @@ public class MainActivity extends Activity {
             }
 
             @Override public View getView(int position, View convertView, ViewGroup parent) {
-                boolean reset = position == 2;
+                boolean reset = position == options.length - 1;
                 LinearLayout row = ExpressiveUi.column(MainActivity.this);
                 row.setPaddingRelative(dp(16), dp(reset ? 12 : 4), dp(16), dp(4));
                 LinearLayout card = outlinedDialogCard();
@@ -1415,16 +1429,18 @@ public class MainActivity extends Activity {
         android.app.AlertDialog data = showDialog(new android.app.AlertDialog.Builder(this)
             .setTitle(getString(R.string.data_title))
             .setAdapter(actions, (d, which) -> {
-                if (which == 0) askPassword(true, null);
-                else if (which == 1) pickRestoreSource();
-                else if (which == 2) hardRefreshDialog();
-                else showDialog(new android.app.AlertDialog.Builder(this)
-                    .setTitle(R.string.scan_reread_action)
-                    .setMessage(R.string.scan_reread_message)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.scan_reread_action,
-                        (confirm, button) -> view.refresh(false, false, false, true))
-                    .create());
+                switch (which) {
+                    case 0 -> askPassword(true, null);
+                    case 1 -> showDialog(new android.app.AlertDialog.Builder(this)
+                        .setTitle(R.string.scan_reread_action)
+                        .setMessage(R.string.scan_reread_message)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.scan_reread_action,
+                            (confirm, button) -> view.refresh(false, false, false, true))
+                        .create());
+                    case 2 -> pickRestoreSource();
+                    case 3 -> hardRefreshDialog();
+                }
             })
             .create());
         ListView list = data.getListView();
