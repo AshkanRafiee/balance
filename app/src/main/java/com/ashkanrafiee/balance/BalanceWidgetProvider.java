@@ -246,14 +246,31 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
         return buildViews(context, true);
     }
 
-    static Map<String, Bank> widgetBalances(Context context) {
+    static final class WidgetSnapshot {
+        final Map<String, Bank> balances;
+        final Set<String> excluded;
+
+        WidgetSnapshot(Map<String, Bank> balances, Set<String> excluded) {
+            this.balances = balances;
+            this.excluded = excluded;
+        }
+    }
+
+    static WidgetSnapshot widgetSnapshot(Context context) {
         synchronized (BalanceData.class) {
+            // A scan can rekey a balance and carry its exclusion forward. Read both under the
+            // scan's monitor, and read balances first in case they trigger reset recovery.
             Map<String, Bank> balances = BalanceData.read(context);
-            BalanceData.limitZaminBalancesForDisplay(balances, BalanceData.getExcluded(context));
+            Set<String> excluded = BalanceData.getExcluded(context);
+            BalanceData.limitZaminBalancesForDisplay(balances, excluded);
             Bank cash = CashStore.visibleBalance(context);
             if (cash != null && cash.date != 0) balances.put(CashStore.KEY, cash);
-            return balances;
+            return new WidgetSnapshot(balances, excluded);
         }
+    }
+
+    static Map<String, Bank> widgetBalances(Context context) {
+        return widgetSnapshot(context).balances;
     }
 
     /** Same header with or without the list-adapter binding. The delayed mask re-assertion
@@ -267,12 +284,11 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
         BigInteger total = BigInteger.ZERO;
         boolean includesCash;
         try {
-            Map<String, Bank> banks = widgetBalances(c);
-            Set<String> excluded = BalanceData.getExcluded(c);
-            includesCash = banks.containsKey(CashStore.KEY)
-                && !BalanceData.isExcluded(excluded, CashStore.KEY);
-            for (Map.Entry<String, Bank> e : banks.entrySet())
-                if (!BalanceData.isExcluded(excluded, e.getKey()))
+            WidgetSnapshot snapshot = widgetSnapshot(c);
+            includesCash = snapshot.balances.containsKey(CashStore.KEY)
+                && !BalanceData.isExcluded(snapshot.excluded, CashStore.KEY);
+            for (Map.Entry<String, Bank> e : snapshot.balances.entrySet())
+                if (!BalanceData.isExcluded(snapshot.excluded, e.getKey()))
                     total = total.add(BigInteger.valueOf(e.getValue().amount));
         } catch (Exception e) {
             Log.w(TAG, "widget balance store unreadable");

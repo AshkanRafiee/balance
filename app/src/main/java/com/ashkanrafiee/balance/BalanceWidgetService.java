@@ -8,7 +8,6 @@ import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 public class BalanceWidgetService extends RemoteViewsService {
     private static final String TAG = "BalanceWidget";
@@ -23,11 +22,11 @@ public class BalanceWidgetService extends RemoteViewsService {
     static List<Bank> widgetBanks(Context context) {
         if (BalanceWidgetProvider.widgetLocked(context)) return new ArrayList<>();
         Context c = WidgetTheme.context(context);
-        Set<String> excluded = BalanceData.getExcluded(c);
+        BalanceWidgetProvider.WidgetSnapshot snapshot = BalanceWidgetProvider.widgetSnapshot(c);
         List<Bank> included = new ArrayList<>();
         for (Bank b : BalanceData.orderForDisplay(
-                BalanceWidgetProvider.widgetBalances(c), excluded, BalanceData.getSort(c))) {
-            if (!BalanceData.isExcluded(excluded, BalanceData.storageKey(b.name, b.account)))
+                snapshot.balances, snapshot.excluded, BalanceData.getSort(c))) {
+            if (!BalanceData.isExcluded(snapshot.excluded, BalanceData.storageKey(b.name, b.account)))
                 included.add(b);
         }
         return included;

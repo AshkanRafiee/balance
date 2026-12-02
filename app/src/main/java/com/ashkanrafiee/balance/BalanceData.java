@@ -278,12 +278,14 @@ final class BalanceData {
      *  authentication-free and usable by this process at all times, and the app lock gates the
      *  UI through independent keys. A use failure (e.g. a wiped keystore) drops the cache and
      *  retries once with a fresh load. */
+    private static final Object KEY_LOCK = new Object();
     private static volatile SecretKey cachedKey;
 
     private static SecretKey getOrCreateKey() throws Exception {
         SecretKey key = cachedKey;
         if (key != null) return key;
-        synchronized (BalanceData.class) {
+        // Exclusion reads can load this key while holding EXCLUSIONS_LOCK.
+        synchronized (KEY_LOCK) {
             key = cachedKey;
             if (key != null) return key;
             KeyStore ks = KeyStore.getInstance(KEYSTORE);
@@ -296,7 +298,7 @@ final class BalanceData {
     }
 
     private static void dropCachedKey() {
-        synchronized (BalanceData.class) { cachedKey = null; }
+        synchronized (KEY_LOCK) { cachedKey = null; }
     }
 
     private static String encrypt(String plain) throws Exception {
@@ -1629,7 +1631,7 @@ final class BalanceData {
     }
 
     private static ScanOutcome scanSmsChecked(Context context, LinkedHashMap<String, Bank> saved,
-            WorkProgress progress) {
+            WorkProgress progress) throws Exception {
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
             return new ScanOutcome(ScanOutcome.Status.NO_ACCESS, 0);
         boolean resetWasPending = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
@@ -1656,8 +1658,8 @@ final class BalanceData {
         // watermark, so a plain incremental read would skip every one of them. Treat that as a full
         // rescan, which re-reads the whole inbox and re-pins the watermark under the current clock.
         long now = System.currentTimeMillis();
-        boolean full = resetWasPending || watermark == 0 || watermark > now
-            || prefs.getInt(KEY_RULES_VERSION, -1) != rulesVersion
+        boolean rulesChanged = prefs.getInt(KEY_RULES_VERSION, -1) != rulesVersion;
+        boolean full = resetWasPending || watermark == 0 || watermark > now || rulesChanged
             || retrySourceEvidence(context, KEY_SOURCE_PENDING_BALANCE,
                 KEY_SOURCE_FAILURE_BALANCE, KEY_SOURCE_RETRY_BALANCE);
         if (full) {
@@ -1735,10 +1737,11 @@ final class BalanceData {
         // inbox, so upgrade a source-proven retained snapshot before the legacy-slot cleanup can
         // replace it with an older message (possibly belonging to a different account).
         if (full)
-            matched += Math.max(0, migrateRetainedAccountBalance(context, current, sourceRows, now, "Wepod"));
+            matched += Math.max(0, migrateRetainedAccountBalance(
+                context, current, sourceRows, now, "Wepod", false));
         boolean retryZamin = prefs.getBoolean(KEY_ZAMIN_BALANCE_RETRY, false);
         int zaminMigration = full || retryZamin
-            ? migrateRetainedAccountBalance(context, current, sourceRows, now, "Zamin") : 0;
+            ? migrateRetainedAccountBalance(context, current, sourceRows, now, "Zamin", rulesChanged) : 0;
         matched += Math.max(0, zaminMigration);
         // A full re-scan that re-keys a bank's messages per account supersedes the legacy plain
         // bank slot (which pre-dates account extraction): drop it so the old merged balance is not
@@ -1908,7 +1911,8 @@ final class BalanceData {
     /** Only exact, unique source proof may assign a retained bank-wide balance to an account.
      *  Missing or competing evidence deliberately leaves the existing legacy-slot fallback alone. */
     private static int migrateRetainedAccountBalance(Context context, Map<String, Bank> current,
-            List<SourceEvidence> sources, long now, String bank) {
+            List<SourceEvidence> sources, long now, String bank, boolean allowInboxFallback)
+            throws Exception {
         Bank saved = current.get(bank);
         if (saved == null || !bank.equals(saved.name) || saved.account != null) return 0;
         SourceStore.Source[] candidate = {null};
@@ -1930,28 +1934,41 @@ final class BalanceData {
             Log.w(TAG, "retained account source lookup failed", e);
             return -1;
         }
-        if (matches[0] != 1) return 0;
+        SourceEvidence inbox = null;
+        if (matches[0] == 0 && allowInboxFallback) {
+            synchronized (EXCLUSIONS_LOCK) {
+                if (readExcluded(context).contains(bank))
+                    inbox = uniqueInboxBalance(sources, saved, now);
+            }
+        }
+        if (inbox == null && matches[0] != 1) return 0;
         SourceStore.Source source = candidate[0];
-        if (!bank.equals(source.bank) || !bank.equals(BankRules.resolve(source.sender))
-                || source.arrivalTime <= 0 || source.arrivalTime > now) return 0;
-        String account = BankRules.extractAccount(bank, source.rawBody);
-        long balance = extract(bank, source.rawBody);
+        String sender = inbox != null ? inbox.sender : source.sender;
+        String body = inbox != null ? inbox.body : source.rawBody;
+        long arrival = inbox != null ? inbox.arrival : source.arrivalTime;
+        if ((source != null && !bank.equals(source.bank)) || !bank.equals(BankRules.resolve(sender))
+                || arrival <= 0 || arrival > now) return 0;
+        String account = BankRules.extractAccount(bank, body);
+        long balance = extract(bank, body);
         if (account == null || account.isEmpty() || balance < 0 || balance != saved.amount) return 0;
         // In particular, a year-less date must use the original physical arrival, not today's year.
-        long date = MessageDate.eventTime(source.rawBody, source.arrivalTime, BankRules.calendar(bank));
+        long date = MessageDate.eventTime(body, arrival, BankRules.calendar(bank));
         String key = storageKey(bank, account);
         Bank target = current.get(key);
         boolean replaceTarget = target == null || date > target.date;
         if ("Zamin".equals(bank)) {
+            // Do not publish a named snapshot if its exclusion could not be made durable.
+            preserveZaminExclusion(context, key);
             // A deleted SMS cannot be replayed from the inbox after its plain slot is gone.
             // Make the new observation durable before replacing that slot.
             try {
-                preserveZaminExclusion(context, key);
                 if (target != null && date == target.date && balance != target.amount) {
                     Long competingArrival = uniqueBalanceArrival(context, target);
-                    if (competingArrival == null || competingArrival == source.arrivalTime) return 0;
-                    replaceTarget = source.arrivalTime > competingArrival;
+                    if (competingArrival == null || competingArrival == arrival) return 0;
+                    replaceTarget = arrival > competingArrival;
                 }
+                if (inbox != null)
+                    source = SourceStore.capture(context, sender, body, arrival, BankRules.VERSION);
                 SourceStore.observeBalance(context, source, BankRules.VERSION, bank, account, date, balance);
             } catch (Exception e) {
                 Log.w(TAG, "retained account observation failed", e);
@@ -1959,17 +1976,34 @@ final class BalanceData {
             }
         } else {
             // Wepod uses the ordinary scan capture batch.
-            SourceEvidence evidence = new SourceEvidence(source.sender, source.rawBody, source.arrivalTime);
+            SourceEvidence evidence = new SourceEvidence(sender, body, arrival);
             evidence.balanceBank = bank;
             evidence.balanceAccount = account;
             evidence.balanceDate = date;
             evidence.balance = balance;
             sources.add(evidence);
         }
-        if (replaceTarget) current.put(key, new Bank(bank, balance, date, source.sender, account));
+        if (replaceTarget) current.put(key, new Bank(bank, balance, date, sender, account));
         current.remove(bank);
 
         return 1;
+    }
+
+    /** A legacy balance may have been saved even when saving its source failed. On a rules upgrade,
+     * only a unique inbox row matching the saved sender, amount and event time can replace that
+     * excluded balance. An accountless or competing row leaves the legacy exclusion unassigned. */
+    private static SourceEvidence uniqueInboxBalance(List<SourceEvidence> sources, Bank saved, long now) {
+        if (saved.sender == null) return null;
+        SourceEvidence match = null;
+        for (SourceEvidence source : sources) {
+            if (!saved.name.equals(source.balanceBank) || !saved.sender.equals(source.sender)
+                    || source.balance == null || source.balance != saved.amount
+                    || source.balanceDate != saved.date || source.arrival <= 0
+                    || source.arrival > now) continue;
+            if (match != null) return null;
+            match = source;
+        }
+        return match != null && match.balanceAccount != null ? match : null;
     }
 
     private static Long uniqueBalanceArrival(Context context, Bank target) throws Exception {

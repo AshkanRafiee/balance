@@ -5,7 +5,12 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.os.LocaleList;
+import android.view.View;
+import android.widget.TextView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -160,6 +165,51 @@ public class WidgetOrderTest {
         android.view.View header = BalanceWidgetProvider.buildViews(ctx).apply(ctx, null);
         android.widget.TextView total = header.findViewById(R.id.widget_total);
         assertEquals(CurrencyHelper.amount(WidgetTheme.context(ctx), 7_000_000),
+            total.getText().toString());
+    }
+
+    @Test public void widgetKeepsZaminExcludedWhenTheBalanceIsRekeyed() {
+        String account = "200-809-0123456-1";
+        String accountKey = BalanceData.storageKey("Zamin", account);
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        saved.put("Zamin", new Bank("Zamin", 2_000_000, 1000L, "IZBANK"));
+        saved.put("Tejarat", new Bank("Tejarat", 1_000_000, 1000L, "5301"));
+        assertTrue(BalanceData.write(ctx, saved));
+        BalanceData.setExcluded(ctx, Collections.singleton("Zamin"));
+        CashStore.setEnabled(ctx, false);
+
+        Context rekeyOnRead = new ContextWrapper(ctx) {
+            private boolean rekeyed;
+
+            @Override public Context getApplicationContext() {
+                return this;
+            }
+
+            @Override public Context createConfigurationContext(Configuration configuration) {
+                // Keep the fixture attached while the list applies its theme and locale.
+                return this;
+            }
+
+            @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                if (!rekeyed && BalanceData.PREFS_DATA.equals(name)) {
+                    rekeyed = true;
+                    // Simulate the upgrade publishing the account and carrying its exclusion
+                    // forward just before the widget reads the updated balance store.
+                    BalanceData.setExcluded(ctx, new HashSet<>(Arrays.asList("Zamin", accountKey)));
+                    saved.remove("Zamin");
+                    saved.put(accountKey, new Bank("Zamin", 2_000_000, 1000L, "IZBANK", account));
+                    assertTrue(BalanceData.write(ctx, saved));
+                }
+                return super.getSharedPreferences(name, mode);
+            }
+        };
+
+        assertEquals(Collections.singletonList("Tejarat"),
+            keys(BalanceWidgetService.widgetBanks(rekeyOnRead)));
+        assertTrue(BalanceData.read(ctx).containsKey(accountKey));
+        View header = BalanceWidgetProvider.buildViews(ctx, false).apply(ctx, null);
+        TextView total = header.findViewById(R.id.widget_total);
+        assertEquals(CurrencyHelper.amount(WidgetTheme.context(ctx), 1_000_000),
             total.getText().toString());
     }
 

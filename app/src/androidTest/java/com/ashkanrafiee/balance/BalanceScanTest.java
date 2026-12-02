@@ -492,6 +492,44 @@ public class BalanceScanTest {
         assertNotNull(display.get(second));
     }
 
+    @Test public void zaminRuleUpgradePreservesExclusionWhenOnlyTheInboxHasTheSource() throws Exception {
+        String account = "200-809-0123456-1";
+        String key = "Zamin|" + account;
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        saved.put("Zamin", new Bank("Zamin", 367_511L, T, "IZBANK", null));
+        assertTrue(BalanceData.write(ctx, saved));
+        BalanceData.setExcluded(ctx, java.util.Collections.singleton("Zamin"));
+        assertEquals(0L, SourceStore.balanceObservationCount(ctx));
+        seed("IZBANK", account + "\n-180,950\nمانده 367,511", T);
+        seed("IZBANK", "200-809-0123457-1\n-100,000\nمانده 548,461", T + 1000);
+
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertNull(saved.get("Zamin"));
+        assertEquals(367_511L, saved.get(key).amount);
+        assertTrue(BalanceData.isExcluded(ctx, key));
+        assertFalse(BalanceData.isExcluded(ctx, "Zamin|200-809-0123457-1"));
+
+        BalanceData.toggleExcluded(ctx, key);
+        assertTrue(prefs().edit().remove(BalanceData.KEY_RULES_VERSION).commit());
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertFalse("a later rescan must preserve the user's new choice", BalanceData.isExcluded(ctx, key));
+    }
+
+    @Test public void zaminRuleUpgradeDoesNotAssignExclusionToCompetingInboxAccounts() throws Exception {
+        String dateLine = "\n1405/8/29-2:47";
+        long date = at(2026, 11, 20, 2, 47);
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        saved.put("Zamin", new Bank("Zamin", 367_511L, date, "IZBANK", null));
+        assertTrue(BalanceData.write(ctx, saved));
+        BalanceData.setExcluded(ctx, java.util.Collections.singleton("Zamin"));
+        seed("IZBANK", "200-809-0123456-1\n-180,950\nمانده 367,511" + dateLine, date + 1000);
+        seed("IZBANK", "200-809-0123457-1\n-125,000\nمانده 367,511" + dateLine, date + 2000);
+
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertEquals(3, saved.size());
+        assertEquals(java.util.Collections.singleton("Zamin"), BalanceData.getExcluded(ctx));
+    }
+
     @Test public void zaminRuleUpgradeRetriesDeletedBalanceAfterSourceWriteFailure() throws Exception {
         String account = "200-809-0123456-1";
         String dateLine = "\n1405/8/29-2:47";
