@@ -8,7 +8,9 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.os.Handler;
 import android.os.LocaleList;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -22,6 +24,8 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.LinkedHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Privacy and corruption boundaries for the home-screen widget's encrypted balance store. */
 @RunWith(AndroidJUnit4.class)
@@ -102,6 +106,24 @@ public class WidgetStabilityTest {
         assertEquals(true, BalanceData.isWidgetHidden(context));
         assertEquals(false, refreshAnimation());
         assertEquals(genBefore + 1, maskToggleGen());
+    }
+
+    @Test public void widgetRequestsDoNotBlockMainWhileAnotherRenderIsBusy() throws Exception {
+        java.lang.reflect.Field field =
+            BalanceWidgetProvider.class.getDeclaredField("WIDGET_UPDATE_LOCK");
+        field.setAccessible(true);
+        CountDownLatch returned = new CountDownLatch(1);
+        synchronized (field.get(null)) {
+            new Handler(Looper.getMainLooper()).post(() -> {
+                BalanceWidgetProvider.push(context);
+                new BalanceWidgetProvider().onReceive(context,
+                    new android.content.Intent(BalanceWidgetProvider.ACTION_MASK));
+                returned.countDown();
+            });
+            assertTrue("Widget requests must return without waiting for the active render",
+                returned.await(3, TimeUnit.SECONDS));
+            assertTrue(BalanceData.isWidgetHidden(context));
+        }
     }
 
     @Test public void maskToggle_rapidDoubleTap_countsAsOneToggle() throws Exception {

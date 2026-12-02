@@ -19,6 +19,9 @@ import android.widget.RemoteViews;
 import java.math.BigInteger;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class BalanceWidgetProvider extends AppWidgetProvider {
@@ -42,11 +45,15 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
     private static final AtomicBoolean REFRESHING = new AtomicBoolean(false);
     /** Serializes full renders and icon-only updates, especially when replacing a locked layout. */
     private static final Object WIDGET_UPDATE_LOCK = new Object();
-    /** Guarded by WIDGET_UPDATE_LOCK; a lock or launcher failure stops animation for this refresh. */
-    private static boolean refreshAnimation;
-    /** Guarded by WIDGET_UPDATE_LOCK; coalesces the delayed mask re-assertions below. */
-    private static int maskToggleGen;
-    /** Guarded by WIDGET_UPDATE_LOCK; last processed mask toggle, monotonic ms. */
+    private static final ScheduledExecutorService WIDGET_PUSHES =
+        Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "balance-widget"));
+    private static final AtomicBoolean PUSH_QUEUED = new AtomicBoolean();
+    private static final Object MASK_LOCK = new Object();
+    /** A mask toggle, lock, or launcher failure stops animation for this refresh. */
+    private static volatile boolean refreshAnimation;
+    /** Coalesces the delayed mask re-assertions below. */
+    private static volatile int maskToggleGen;
+    /** Guarded by MASK_LOCK; last processed mask toggle, monotonic ms. */
     private static long lastMaskToggleMs;
     /** Bounce window for the mask button: one physical tap must equal one toggle even when the
      *  launcher delivers the tap twice in rapid succession. Intentional re-taps land well after
@@ -82,7 +89,7 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
                     != PackageManager.PERMISSION_GRANTED) {
                 // No point scanning without the permission: render the saved values plus the hint row
                 // (and never risk the scan thread crashing on the denied read).
-                updateAll(app);
+                push(app);
                 return;
             }
             refreshing = REFRESHING.compareAndSet(false, true);
@@ -139,18 +146,21 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
         } catch (Exception e) {
             Log.w(TAG, "widget refresh could not start", e);
             if (refreshing) {
-                synchronized (WIDGET_UPDATE_LOCK) {
-                    refreshAnimation = false;
-                    REFRESHING.set(false);
-                }
+                refreshAnimation = false;
+                REFRESHING.set(false);
             }
-            updateAll(context);
+            push(context);
         }
     }
 
-    /** Renders the widget again from saved balances; called by the app after its own refresh. */
+    /** Coalesce requests without making UI callbacks wait for a scan or the launcher. */
     static void push(Context context) {
-        updateAll(context);
+        Context app = appContext(context);
+        if (!PUSH_QUEUED.compareAndSet(false, true)) return;
+        WIDGET_PUSHES.execute(() -> {
+            PUSH_QUEUED.set(false);
+            updateAll(app);
+        });
     }
 
     static void updateAll(Context context) {
@@ -280,7 +290,6 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
     static RemoteViews buildViews(Context context, boolean includeAdapter) {
         Context c = WidgetTheme.context(context);
         if (widgetLocked(c)) return lockedViews(c);
-        boolean hidden = BalanceData.isWidgetHidden(c);
         BigInteger total = BigInteger.ZERO;
         boolean includesCash;
         try {
@@ -294,6 +303,7 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
             Log.w(TAG, "widget balance store unreadable");
             return unreadableViews(c);
         }
+        boolean hidden = BalanceData.isWidgetHidden(c);
         RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.widget_balance);
         if (includeAdapter)
             views.setRemoteAdapter(R.id.widget_list, new Intent(c, BalanceWidgetService.class));
@@ -517,36 +527,34 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
                 // so none can interleave either.
                 final Context app = appContext(context);
                 final int toggleGen;
-                synchronized (WIDGET_UPDATE_LOCK) {
+                synchronized (MASK_LOCK) {
                     long now = SystemClock.uptimeMillis();
                     if (now - lastMaskToggleMs < MASK_DEBOUNCE_MS) return;
                     lastMaskToggleMs = now;
                     refreshAnimation = false;
                     toggleGen = ++maskToggleGen;
+                    BalanceData.setWidgetHidden(app, !BalanceData.isWidgetHidden(app));
                 }
-                boolean before = BalanceData.isWidgetHidden(app);
-                BalanceData.setWidgetHidden(app, !before);
-                updateAll(app);
-                new Thread(() -> {
-                    SystemClock.sleep(MASK_REASSERT_DELAY_MS);
-                    synchronized (WIDGET_UPDATE_LOCK) {
-                        if (toggleGen != maskToggleGen) return;
-                    }
-                    pushHeaderOnly(app);
-                    SystemClock.sleep(MASK_REASSERT_DELAY_MS_2);
-                    synchronized (WIDGET_UPDATE_LOCK) {
-                        if (toggleGen != maskToggleGen) return;
-                    }
-                    pushHeaderOnly(app);
-                }, "balance-widget-mask").start();
+                WIDGET_PUSHES.execute(() -> {
+                    if (toggleGen != maskToggleGen) return;
+                    updateAll(app);
+                    reassertMask(app, toggleGen, MASK_REASSERT_DELAY_MS);
+                    reassertMask(app, toggleGen, MASK_REASSERT_DELAY_MS + MASK_REASSERT_DELAY_MS_2);
+                });
             } else if (ACTION_BOOT_COMPLETED.equals(action) && hasWidgets(context)) {
                 scheduleAlarm(context);
             } else if (Intent.ACTION_CONFIGURATION_CHANGED.equals(action) && hasWidgets(context)) {
-                updateAll(context);
+                push(context);
             }
         } catch (Exception e) {
             Log.w(TAG, "widget receiver failed", e);
-            updateAll(context);
+            push(context);
         }
+    }
+
+    private static void reassertMask(Context context, int generation, long delay) {
+        WIDGET_PUSHES.schedule(() -> {
+            if (generation == maskToggleGen) pushHeaderOnly(context);
+        }, delay, TimeUnit.MILLISECONDS);
     }
 }

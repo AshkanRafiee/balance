@@ -1315,14 +1315,13 @@ public class MainActivity extends Activity {
                         // Publish the locked widget before touching the Activity UI. The activity
                         // may be destroyed while PBKDF2 runs, but an existing widget must not keep
                         // an unlocked RemoteViews snapshot until the next periodic update.
-                        BalanceWidgetProvider.push(getApplicationContext());
+                        BalanceWidgetProvider.updateAll(getApplicationContext());
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
                             dismissProgress();
                             lockChangeBusy = false;
                             updateSecureFlag();
                             toast(changing ? R.string.lock_toast_code_changed : R.string.lock_toast_enabled);
-                            BalanceWidgetProvider.push(this);
                         });
                     } catch (Exception e) {
                         android.util.Log.w("BalanceLock", "setup failed", e);
@@ -3175,8 +3174,7 @@ public class MainActivity extends Activity {
             updateSmsBanner();
             invalidate();
             if (dashboard != null) dashboard.render();
-            final Context appContext = app.getApplicationContext();
-            new Thread(() -> BalanceWidgetProvider.push(appContext), "balance-widget").start();
+            BalanceWidgetProvider.push(app);
         }
 
         private void updateDisplayedBanks(Context context) {
