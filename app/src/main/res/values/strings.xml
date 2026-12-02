@@ -122,6 +122,7 @@
     <string name="onboarding_progress">Step %1$d of %2$d</string>
     <string name="onboarding_progress_topic">%1$s: %2$s</string>
     <string name="onboarding_continue">Open Balance</string>
+    <string name="onboarding_done">Done</string>
     <string name="onboarding_allow_sms">Allow SMS access</string>
     <string name="onboarding_welcome_title">Welcome to Balance</string>
     <string name="onboarding_welcome_body">See your bank balances, track your cash, and keep up with what you owe and what you’re owed.</string>

@@ -226,9 +226,12 @@ public final class OnboardingActivity extends Activity {
             progress.getText(), getString(topic)));
         back.setVisibility(step == PAGE_WELCOME ? View.GONE : View.VISIBLE);
         primary.setEnabled(!smsPending);
-        primary.setText(step == PAGE_TOOLS ? R.string.onboarding_continue
-            : step == PAGE_SMS && !smsHandled && !hasSmsAccess() ? R.string.onboarding_allow_sms
-            : R.string.onboarding_next);
+        if (step == PAGE_TOOLS) {
+            primary.setText(firstRun ? R.string.onboarding_continue : R.string.onboarding_done);
+        } else {
+            primary.setText(step == PAGE_SMS && !smsHandled && !hasSmsAccess()
+                ? R.string.onboarding_allow_sms : R.string.onboarding_next);
+        }
     }
 
     private void updateProgressTrack(int pageNumber, int pageCount) {
@@ -455,12 +458,20 @@ public final class OnboardingActivity extends Activity {
     }
 
     @Override
-    public void onRequestPermissionsResult(int r, String[] p, int[] g) {
-        super.onRequestPermissionsResult(r, p, g);
-        if (r == SMS_REQUEST) {
-            smsPending = false;
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != SMS_REQUEST) return;
+        smsPending = false;
+        if (isSmsRequestInterrupted(grantResults, hasSmsAccess())) {
+            primary.setEnabled(true);
+        } else {
             finishSmsStep();
         }
+    }
+
+    static boolean isSmsRequestInterrupted(int[] grantResults, boolean hasSmsAccess) {
+        // Android returns no results if the permission interaction was interrupted.
+        return grantResults.length == 0 && !hasSmsAccess;
     }
 
     @Override

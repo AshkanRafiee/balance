@@ -8,11 +8,12 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.TextView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-import android.view.MotionEvent;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
 import androidx.test.runner.lifecycle.Stage;
@@ -116,12 +117,20 @@ public class OnboardingTest {
         assertFalse(BalanceData.isOnboardingSeen(ctx));
     }
 
+    @Test public void smsPermissionRequestIsInterruptedOnlyWithoutAResultOrAccess() {
+        // Revoking READ_SMS in the running instrumentation can terminate the test process.
+        assertTrue(OnboardingActivity.isSmsRequestInterrupted(new int[0], false));
+        assertFalse(OnboardingActivity.isSmsRequestInterrupted(
+            new int[]{PackageManager.PERMISSION_DENIED}, false));
+        assertFalse(OnboardingActivity.isSmsRequestInterrupted(new int[0], true));
+    }
+
     @Test public void replayDoesNotShowPermissionPageOrChangeFirstRunState() throws Exception {
         launch(OnboardingActivity.class);
         clickText(ctx.getString(R.string.onboarding_next));
         assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_banks_title);
         clickText(ctx.getString(R.string.onboarding_next));
-        clickText(ctx.getString(R.string.onboarding_continue));
+        clickText(ctx.getString(R.string.onboarding_done));
         assertTrue(waitUntil(() -> finished(OnboardingActivity.class), 5_000));
         assertFalse(BalanceData.isOnboardingSeen(ctx));
     }
@@ -196,9 +205,24 @@ public class OnboardingTest {
         return result;
     }
 
-    @Test public void aboutScreen_offersReopenLink() throws Exception {
+    @Test public void replayFromAboutShowsLocalizedDoneAndReturnsToAbout() throws Exception {
+        BalanceData.setOnboardingSeen(ctx, true);
+        LocaleHelper.setLanguage(ctx, "fa");
+        Context localized = LocaleHelper.wrap(ctx);
         launch(AboutActivity.class);
-        assertOnScreen(AboutActivity.class, ctx.getString(R.string.about_show_intro_value));
+        String intro = localized.getString(R.string.about_show_intro_label);
+        assertOnScreen(AboutActivity.class, intro);
+        clickText(intro);
+
+        assertOnScreen(OnboardingActivity.class, localized.getString(R.string.onboarding_welcome_title));
+        clickText(localized.getString(R.string.onboarding_next));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_banks_title);
+        clickText(localized.getString(R.string.onboarding_next));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.onboarding_tools_title);
+        clickText("پایان");
+
+        assertOnScreen(AboutActivity.class, intro);
+        assertTrue(BalanceData.isOnboardingSeen(ctx));
     }
 
     // ---- helpers ----
@@ -331,8 +355,10 @@ public class OnboardingTest {
             for (Activity a : ActivityLifecycleMonitorRegistry.getInstance()
                     .getActivitiesInStage(Stage.RESUMED)) {
                 View v = findText(a.getWindow().getDecorView(), text);
-                if (v != null) {
-                    v.performClick();
+                while (v != null && !v.isClickable() && v.getParent() instanceof View parent) {
+                    v = parent;
+                }
+                if (v != null && v.isEnabled() && v.performClick()) {
                     done.set(true);
                     return;
                 }

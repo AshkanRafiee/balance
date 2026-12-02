@@ -122,6 +122,7 @@
     <string name="onboarding_progress">مرحلهٔ %1$d از %2$d</string>
     <string name="onboarding_progress_topic">%1$s: %2$s</string>
     <string name="onboarding_continue">ورود به بالانس</string>
+    <string name="onboarding_done">پایان</string>
     <string name="onboarding_allow_sms">اجازهٔ دسترسی به پیامک</string>
     <string name="onboarding_welcome_title">به بالانس خوش آمدید</string>
     <string name="onboarding_welcome_body">موجودی حساب‌های بانکی‌تان را ببینید و پول نقد، پرداختنی‌ها و دریافتنی‌هایتان را پیگیری کنید.</string>
