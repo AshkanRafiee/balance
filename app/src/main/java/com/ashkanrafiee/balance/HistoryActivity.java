@@ -2267,9 +2267,6 @@ public final class HistoryActivity extends Activity {
     /** A small bounded set of day pages is kept in the activity heap. The disk timeline retains the rest. */
     private final Map<String, HistoryReader.DayRows> loadedDayPages = new java.util.LinkedHashMap<>();
 
-    /** The unaccounted money on screen for the current data, newest first. Drives the explainer
-     *  affordance next to the breakdown heading; empty whenever the history fully adds up. */
-    private List<Residual> allResiduals = new ArrayList<>();
     /** All visible residuals, including collapsed days, are represented by this count. */
     private long residualCount;
 
@@ -2938,7 +2935,6 @@ public final class HistoryActivity extends Activity {
                         ? readSavedZaminNotes(app) : Collections.emptyList();
                 }
                 final Lists lists = listsFromSummary(result, initialPages);
-                final List<Residual> requestedResiduals = residualsFromPages(initialPages);
                 final HistoryReader.Result completed = result;
                 deliverRender(() -> {
                     if (gen != renderGen || lifecycleStale(uiGen)
@@ -2986,7 +2982,6 @@ public final class HistoryActivity extends Activity {
                     loadedDayPages.clear();
                     loadedDayPages.putAll(initialPages);
                     pageMetadata = collectPageMetadata(loadedDayPages);
-                    allResiduals = requestedResiduals;
                     residualCount = completed.residualCount;
                     refreshDates();
                     rebuildFilterBar();
@@ -3176,7 +3171,6 @@ public final class HistoryActivity extends Activity {
                     // always has rows.
                     expandedDays.add(dayKey);
                     pageMetadata = collectPageMetadata(loadedDayPages);
-                    allResiduals = residualsFromPages(loadedDayPages);
                     rebuildLoadedBreakdown();
                 });
             } catch (Exception e) {
@@ -3198,15 +3192,6 @@ public final class HistoryActivity extends Activity {
         body.setVisibility(View.GONE);
         renderYears(body, allYears);
         body.setVisibility(View.VISIBLE);
-    }
-
-    private List<Residual> residualsFromPages(Map<String, HistoryReader.DayRows> pages) {
-        List<Residual> out = new ArrayList<>();
-        if (pages != null) for (HistoryReader.DayRows page : pages.values()) {
-            out.addAll(page.residuals);
-        }
-        out.sort((a, b) -> Long.compare(b.toDate, a.toDate));
-        return out;
     }
 
     private String pageLoadFailure() {
@@ -4462,11 +4447,16 @@ public final class HistoryActivity extends Activity {
      * the "?" once can see the whole picture rather than hunting row by row.
      */
     private void residualExplainer() {
+        List<Residual> loadedResiduals = new ArrayList<>();
+        for (HistoryReader.DayRows page : loadedDayPages.values()) {
+            loadedResiduals.addAll(page.residuals);
+        }
+        loadedResiduals.sort((a, b) -> Long.compare(b.toDate, a.toDate));
         StringBuilder body = new StringBuilder(getString(R.string.residual_explainer_body));
         body.append("\n\n").append(LocaleHelper.isPersian(this)
             ? "تعداد اختلاف‌های موجودی: " + faDigits(residualCount)
             : "Unaccounted amounts: " + residualCount);
-        for (Residual r : allResiduals) {
+        for (Residual r : loadedResiduals) {
             body.append("\n\n• ")
                 .append(BankRules.displayName(this, r.bank))
                 .append(r.account == null ? "" : " " + digits(r.account))
@@ -4474,7 +4464,7 @@ public final class HistoryActivity extends Activity {
                 .append(" (").append(dateText(calOfResidual(r.fromDate)))
                 .append(" → ").append(dateText(calOfResidual(r.toDate))).append(")");
         }
-        if (residualCount > allResiduals.size()) {
+        if (residualCount > loadedResiduals.size()) {
             body.append("\n\n").append(LocaleHelper.isPersian(this)
                 ? "برای دیدن سایر اختلاف‌های موجودی، روزهای مربوط را در تاریخچه باز کنید."
                 : "Open the relevant history days to see the other details.");
