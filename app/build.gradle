@@ -44,16 +44,20 @@ android { namespace 'com.ashkanrafiee.balance'; compileSdk 36
     def signingFile = rootProject.file('signing.properties')
     def signingValues = new Properties()
     if (signingFile.exists()) signingFile.withInputStream { signingValues.load(it) }
-    signingConfigs { release {
-        if (signingValues['storeFile']) {
-            storeFile rootProject.file(signingValues['storeFile'])
-            if (signingValues['storeType']) storeType signingValues['storeType']
-            storePassword signingValues['storePassword']
-            keyAlias signingValues['keyAlias']
-            keyPassword signingValues['keyPassword']
-            enableV3Signing true
+    signingConfigs {
+        debug { enableV1Signing false }
+        release {
+            enableV1Signing false
+            if (signingValues['storeFile']) {
+                storeFile rootProject.file(signingValues['storeFile'])
+                if (signingValues['storeType']) storeType signingValues['storeType']
+                storePassword signingValues['storePassword']
+                keyAlias signingValues['keyAlias']
+                keyPassword signingValues['keyPassword']
+                enableV3Signing true
+            }
         }
-    } }
+    }
     buildTypes {
         release {
             if (signingValues['storeFile']) signingConfig signingConfigs.release
