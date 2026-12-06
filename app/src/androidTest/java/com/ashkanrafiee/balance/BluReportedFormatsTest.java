@@ -20,7 +20,11 @@ public class BluReportedFormatsTest {
     private static final long ARRIVAL = persian(1405, 7, 8, 12, 0);
 
     @Test public void doubleBalanceCampaign_doesNotStateABalance() {
-        String body = BluMessages.PROMOTION;
+        String body = "بلو\n"
+            + "روی موجودیت ۲ بار حساب کن\n"
+            + "هر دقیقه موجودی یک نفر در بلو، دو برابر می‌شود.\n"
+            + "با افزایش موجودی، می‌توانید مبلغ جایزه خود را بالاتر ببرید.\n"
+            + "https://campaign.blubank.com/2x";
         assertEquals(-1L, BalanceData.extract(body));
         assertEquals(-1L, BalanceData.extract(BANK, body));
         assertNull(BalanceData.parseMovement(BANK, SENDER, body, ARRIVAL, false, 0));

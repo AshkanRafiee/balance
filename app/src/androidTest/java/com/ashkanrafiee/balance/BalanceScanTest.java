@@ -336,7 +336,8 @@ public class BalanceScanTest {
         long date = T + 1000;
         writeLegacyBluBalance(date);
         retainBluBalance(BLU_LEGACY_CAMPAIGN, date, 2L);
-        retainBluBalance("بلو\nموجودی: 87,654 ریال", T, 87_654L);
+        retainBluBalance("بلو\nموجودی‌حساب: 87,654 ریال", T, 87_654L);
+        retainBluBalance("بلو\nموجودی:\n09:14", T + 500, 9L);
 
         assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
         Bank restored = BalanceData.read(ctx).get("Blu");

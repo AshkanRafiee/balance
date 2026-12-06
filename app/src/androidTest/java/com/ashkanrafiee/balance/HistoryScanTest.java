@@ -2366,7 +2366,7 @@ public class HistoryScanTest {
         // A full scan sees an older inbox balance and the redelivery 90 seconds after the
         // original. The retained genuine predecessor is still absent from the inbox.
         seed(BluMessages.SENDER, "بلو\nموجودی: 1,200,000 ریال", T - 1000);
-        seed(BluMessages.SENDER, BLU_CLOCKLESS_SUCCESSOR, contaminated.date + 90_000);
+        seed(BluMessages.SENDER, BLU_CLOCKLESS_SUCCESSOR + " ", contaminated.date + 90_000);
         markHistoryRulesOutdated(contaminated.date);
 
         assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
@@ -2377,6 +2377,38 @@ public class HistoryScanTest {
         assertEquals(repaired.balance, redelivered.balance);
         assertEquals("keep Blu payment note", BalanceData.getNote(ctx, redelivered));
         assertTrue(Residual.between(saved).isEmpty());
+
+        clearInbox();
+        seed(BluMessages.SENDER, "بلو\nموجودی: 1,200,000 ریال", T - 1000);
+        markHistoryRulesOutdated(contaminated.date);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        long following = contaminated.date + 180_000;
+        seed(BluMessages.SENDER, "بلو\nپرداخت انجام شد\nموجودی: 800,000 ریال", following);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        saved = BalanceData.readTransactions(ctx);
+        assertEquals(2, amountsOf(saved, -100_000L));
+        assertTrue(Residual.between(saved).isEmpty());
+    }
+
+    @Test public void bluCampaignRepairKeepsZeroDeltaOutOfHistoryAfterRedelivery() throws Exception {
+        Transaction previous = retainBluPredecessor();
+        Transaction campaign = retainLegacyBluCampaign(T + 1000, previous.balance);
+        String body = "بلو\nپرداخت انجام شد\nموجودی: 1,000,000 ریال";
+        Transaction contaminated = BalanceData.parseMovement("Blu", BluMessages.SENDER,
+            body, T + 2000, true, campaign.balance);
+        assertNotNull(contaminated);
+        retainBluMovement(body, contaminated);
+        assertTrue(BalanceData.writeTransactions(ctx, java.util.Arrays.asList(
+            previous, campaign, contaminated)));
+        markHistoryRulesOutdated(contaminated.date);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        assertEquals(1, BalanceData.readTransactions(ctx).size());
+
+        seed(BluMessages.SENDER, "بلو\nموجودی: 1,200,000 ریال", T - 1000);
+        seed(BluMessages.SENDER, body + " ", contaminated.date + 90_000);
+        markHistoryRulesOutdated(contaminated.date);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        assertEquals(1, BalanceData.readTransactions(ctx).size());
     }
 
     @Test public void bluCampaignRepairUsesRetainedPredecessorForFirstSeenSuccessor()
@@ -2460,16 +2492,18 @@ public class HistoryScanTest {
         }
 
         // Let the scheduled repair come due without waiting for its real-time retry interval
-        // or simulating a second rules upgrade.
+        // or simulating a second rules upgrade. Its deferred SMS is now archive-only.
+        clearInbox();
         String retryKey = "blu_history_repair_retry";
-        assertTrue(prefs().getLong(retryKey, 0) > 0);
-        assertTrue(prefs().edit().putLong(retryKey, 1L).commit());
+        android.content.SharedPreferences repairPrefs = DataGeneration.dataPrefs(ctx);
+        assertTrue(repairPrefs.getLong(retryKey, 0) > 0);
+        assertTrue(repairPrefs.edit().putLong(retryKey, 1L).commit());
         assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
         List<Transaction> repaired = BalanceData.readTransactions(ctx);
         assertEquals(2, repaired.size());
         assertEquals(T + 2000, transactionOfAmount(repaired, -100_000L).date);
         assertTrue(Residual.between(repaired).isEmpty());
-        assertFalse(prefs().contains(retryKey));
+        assertFalse(repairPrefs.contains(retryKey));
     }
 
     @Test public void bluCampaignRepairKeepsDeltaFromAStoredGenuineTwoRialStatement()
@@ -2498,17 +2532,42 @@ public class HistoryScanTest {
         assertTrue(Residual.between(saved).isEmpty());
     }
 
+    @Test public void bluCampaignRepairDoesNotReplaceDeltaUsingDashboardOnlyPromo()
+            throws Exception {
+        Transaction previous = retainBluPredecessor();
+        SourceStore.Source promo = SourceStore.capture(ctx, BluMessages.SENDER,
+            BLU_LEGACY_CAMPAIGN, T + 1000, 0);
+        assertNotNull(promo);
+        assertTrue(SourceStore.observeBalance(ctx, promo, 0, "Blu", null, T + 1000, 2L));
+        // History had a real two-rial statement, now unavailable. The dashboard observation
+        // cannot establish that the campaign was the statement History actually used.
+        Transaction payment = BalanceData.parseMovement("Blu", BluMessages.SENDER,
+            BLU_CLOCKLESS_SUCCESSOR, T + 2000, true, 2);
+        assertNotNull(payment);
+        retainBluMovement(BLU_CLOCKLESS_SUCCESSOR, payment);
+        assertTrue(BalanceData.writeTransactions(ctx, java.util.Arrays.asList(previous, payment)));
+        seed(BluMessages.SENDER, "بلو\nموجودی: 1,200,000 ریال", T - 1000);
+        seed(BluMessages.SENDER, BLU_CLOCKLESS_SUCCESSOR + " ", T + 3000);
+        markHistoryRulesOutdated(payment.date);
+
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(2, saved.size());
+        assertEquals(payment.date, transactionOfAmount(saved, 899_998L).date);
+    }
+
     @Test public void bluCampaignRepairDoesNotUseAnArchivedClockAsABalance() throws Exception {
         Transaction previous = retainBluPredecessor();
         String malformed = "بلو\nموجودی:\n09:14";
         assertNotNull(SourceStore.capture(ctx, BluMessages.SENDER, malformed, T + 1000, 0));
         Transaction campaign = retainLegacyBluCampaign(T + 2000, previous.balance);
         assertEquals(-999_998L, campaign.amount);
+        String successorBody = BLU_CLOCKLESS_SUCCESSOR.replace("موجودی:", "موجودی‌حساب:");
         Transaction contaminated = BalanceData.parseMovement("Blu", BluMessages.SENDER,
-            BLU_CLOCKLESS_SUCCESSOR, T + 3000, true, campaign.balance);
+            successorBody, T + 3000, true, campaign.balance);
         assertNotNull(contaminated);
         assertEquals(899_998L, contaminated.amount);
-        retainBluMovement(BLU_CLOCKLESS_SUCCESSOR, contaminated);
+        retainBluMovement(successorBody, contaminated);
         assertTrue(BalanceData.writeTransactions(ctx, java.util.Arrays.asList(
             previous, campaign, contaminated)));
         markHistoryRulesOutdated(contaminated.date);
@@ -2520,8 +2579,8 @@ public class HistoryScanTest {
         Transaction successor = saved.stream().filter(t -> t.date == contaminated.date)
             .findFirst().orElseThrow(() -> new AssertionError("missing Blu successor"));
         assertEquals(Long.valueOf(900_000L), successor.balance);
-        assertTrue("repair may keep the old amount or use the verified one-million-rial balance",
-            successor.amount == contaminated.amount || successor.amount == -100_000L);
+        assertEquals(-100_000L, successor.amount);
+        assertTrue(Residual.between(saved).isEmpty());
     }
 
     @Test public void banksWithoutReasonRules_scanExactlyAsBefore() throws Exception {
