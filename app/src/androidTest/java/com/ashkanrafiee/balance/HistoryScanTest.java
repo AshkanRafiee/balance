@@ -2254,22 +2254,26 @@ public class HistoryScanTest {
         assertEquals(-17_000L, after.get(0).amount);
         assertEquals(topup.date, after.get(0).fromDate);
         assertEquals(bill.date, after.get(0).toDate);
+        assertEquals(-17_000L, HistoryResidualReader.read(ctx, "Blu", null, 1).get(0).amount);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        assertEquals(3, BalanceData.readTransactions(ctx).size());
     }
 
     @Test public void bluCampaignRulesReparseRepairsRetainedSuccessorDeltaWithEmptyInbox()
             throws Exception {
+        long date = persian(1405, 7, 6, 9, 14);
         String previousBody = "بلو\nواریز: 100,000 ریال\nموجودی: 1,000,000 ریال";
         Transaction previous = BalanceData.parseMovement("Blu", BluMessages.SENDER, previousBody,
-            T, false, 0L);
+            date - 2000, false, 0L);
         assertNotNull(previous);
         retainBluMovement(previousBody, previous);
 
-        Transaction campaign = retainLegacyBluCampaign(T + 1000, previous.balance);
-        String successorBody = "بلو\nپرداخت انجام شد\nموجودی: 900,000 ریال";
+        Transaction campaign = retainLegacyBluCampaign(date - 1000, previous.balance);
+        String successorBody = "بلو\nپرداخت انجام شد\nموجودی: 900,000 ریال\n۹:۱۴\n۱۴۰۵.۰۷.۰۶";
         // The successor stated its balance only. Recreate the old fallback using the campaign's
         // fictional balance, including the same event fingerprint it would have stored.
         Transaction contaminated = BalanceData.parseMovement("Blu", BluMessages.SENDER,
-            successorBody, T + 2000, true, campaign.balance);
+            successorBody, date, true, campaign.balance);
         assertNotNull(contaminated);
         assertEquals(899_998L, contaminated.amount);
         retainBluMovement(successorBody, contaminated);
@@ -2285,6 +2289,43 @@ public class HistoryScanTest {
         assertEquals(contaminated.content, corrected.content);
         assertEquals(Long.valueOf(900_000L), corrected.balance);
         assertEquals("keep Blu payment note", BalanceData.getNote(ctx, corrected));
+        assertTrue(Residual.between(saved).isEmpty());
+
+        // A later full read sees an older statement and a redelivery, but not the genuine
+        // predecessor. The retained order must continue to anchor the corrected delta.
+        seed(BluMessages.SENDER, "بلو\nموجودی: 1,200,000 ریال", date - 3000);
+        seed(BluMessages.SENDER, successorBody, date + 1000);
+        markHistoryRulesOutdated(date);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        saved = BalanceData.readTransactions(ctx);
+        assertEquals(2, saved.size());
+        assertEquals(corrected.date, transactionOfAmount(saved, -100_000L).date);
+        assertTrue(Residual.between(saved).isEmpty());
+    }
+
+    @Test public void bluCampaignRepairKeepsDeltaFromAStoredGenuineTwoRialStatement()
+            throws Exception {
+        String previousBody = "بلو\nواریز: 100,000 ریال\nموجودی: 1,000,000 ریال";
+        Transaction previous = BalanceData.parseMovement("Blu", BluMessages.SENDER, previousBody,
+            T, false, 0);
+        assertNotNull(previous);
+        retainBluMovement(previousBody, previous);
+        Transaction campaign = retainLegacyBluCampaign(T + 1000, previous.balance);
+        Transaction genuine = new Transaction("Blu", null, T + 2000, 2L - previous.balance,
+            2L, "genuine-two-rial-statement", null);
+        String successorBody = "بلو\nپرداخت انجام شد\nموجودی: 900,000 ریال";
+        Transaction successor = BalanceData.parseMovement("Blu", BluMessages.SENDER,
+            successorBody, T + 3000, true, genuine.balance);
+        assertNotNull(successor);
+        retainBluMovement(successorBody, successor);
+        assertTrue(BalanceData.writeTransactions(ctx, java.util.Arrays.asList(
+            previous, campaign, genuine, successor)));
+        markHistoryRulesOutdated(successor.date);
+
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(3, saved.size());
+        assertEquals(successor.date, transactionOfAmount(saved, 899_998L).date);
         assertTrue(Residual.between(saved).isEmpty());
     }
 

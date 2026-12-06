@@ -144,6 +144,9 @@ final class BalanceData {
     /** Persisted recent-movement window for balance-chain reconciliation across split scans. */
     static final String KEY_RECENT_MOVEMENTS = "recent_movements";
     private static final long RECENT_WINDOW_MS = 5 * 60 * 1000;
+    private static final String KEY_BLU_BALANCE_REPAIR_RETRY = "blu_balance_repair_retry";
+    private static final String KEY_BLU_HISTORY_REPAIR_RETRY = "blu_history_repair_retry";
+    private static final long BLU_CAMPAIGN_FALSE_BALANCE = 2L;
     /** Maximum gap accepted when a verified bank authorization layout omits its own clock. A narrow
      * window is intentional: amount-only matching must fail closed rather than attach to a later
      * same-value payment. */
@@ -1066,19 +1069,22 @@ final class BalanceData {
     }
 
     static boolean write(Context context, LinkedHashMap<String, Bank> map) {
+        return write(context, map, null);
+    }
+
+    private static boolean write(Context context, LinkedHashMap<String, Bank> map,
+            Bank retractedCampaignBalance) {
         try {
             String existing = DataGeneration.dataPrefs(context).getString(KEY_BALANCES, null);
             if (map.isEmpty() && existing != null) {
                 boolean legacy = existing.indexOf('{') == 0;
                 String json = legacy ? existing : decrypt(existing);
-                // Accept only a complete empty JSON object, not JSONObject's permissive prefix
-                // parsing. An unreadable or nonempty payload must never be replaced by emptiness.
-                if (!json.matches("[ \\t\\r\\n]*\\{[ \\t\\r\\n]*\\}[ \\t\\r\\n]*")) {
+                boolean alreadyEmpty = json.matches("[ \\t\\r\\n]*\\{[ \\t\\r\\n]*\\}[ \\t\\r\\n]*");
+                if (!alreadyEmpty && !isOnlyRetractedBalance(json, retractedCampaignBalance)) {
                     Log.w(TAG, "refusing to persist empty balances over existing data");
                     return false;
                 }
-                if (!legacy) return true; // Verified empty-to-empty ciphertext stays unchanged.
-                // Valid legacy emptiness still needs to move into encrypted storage below.
+                if (alreadyEmpty && !legacy) return true;
             } else if (existing != null && balancesEqual(map, existing)) return true;
             String json = serialize(map);
             return DataGeneration.dataPrefs(context).edit()
@@ -1088,6 +1094,15 @@ final class BalanceData {
             Log.w(TAG, "balance write failed");
             return false;
         }
+    }
+
+    private static boolean isOnlyRetractedBalance(String json, Bank retracted) throws Exception {
+        if (retracted == null) return false;
+        org.json.JSONTokener tokener = new org.json.JSONTokener(json);
+        if (!(tokener.nextValue() instanceof JSONObject) || tokener.nextClean() != 0) return false;
+        Map<String, Bank> previous = parse(json);
+        Bank old = previous.get("Blu");
+        return previous.size() == 1 && old != null && sameBank(old, retracted);
     }
 
     /** Compares balance fields without depending on JSON object ordering, so a refresh that found
@@ -1250,6 +1265,8 @@ final class BalanceData {
             .remove(KEY_SOURCE_FAILURE_HISTORY)
             .remove(KEY_SOURCE_RETRY_BALANCE)
             .remove(KEY_SOURCE_RETRY_HISTORY)
+            .remove(KEY_BLU_BALANCE_REPAIR_RETRY)
+            .remove(KEY_BLU_HISTORY_REPAIR_RETRY)
             .remove(KEY_MERCHANT_EVIDENCE_PENDING)
             .remove(KEY_HISTORY_RULES_VERSION)
             .remove(KEY_HISTORY_SCHEMA)
@@ -1660,6 +1677,7 @@ final class BalanceData {
         long now = System.currentTimeMillis();
         boolean rulesChanged = prefs.getInt(KEY_RULES_VERSION, -1) != rulesVersion;
         boolean full = resetWasPending || watermark == 0 || watermark > now || rulesChanged
+            || campaignRepairDue(prefs, KEY_BLU_BALANCE_REPAIR_RETRY, now)
             || retrySourceEvidence(context, KEY_SOURCE_PENDING_BALANCE,
                 KEY_SOURCE_FAILURE_BALANCE, KEY_SOURCE_RETRY_BALANCE);
         if (full) {
@@ -1733,6 +1751,18 @@ final class BalanceData {
             Log.w(TAG, "scan failed", e);
         }
         if (!scanSucceeded) return new ScanOutcome(ScanOutcome.Status.PROVIDER_ERROR, 0);
+        Bank previousBlu = current.get("Blu");
+        Bank retractedCampaignBalance = null;
+        boolean campaignLookupFailed = false;
+        if (full) {
+            try {
+                retractedCampaignBalance = retractBluCampaignBalance(
+                    context, current, rowsByKey, sourceRows, now);
+            } catch (Exception e) {
+                campaignLookupFailed = true;
+                Log.w(TAG, "Blu balance campaign evidence unavailable");
+            }
+        }
         // Wepod only recently gained account keys. Its newest SMS may already be gone from the
         // inbox, so upgrade a source-proven retained snapshot before the legacy-slot cleanup can
         // replace it with an older message (possibly belonging to a different account).
@@ -1847,13 +1877,18 @@ final class BalanceData {
             }
             windows.put(key, pruneWindow(merged));
         }
+        if (retractedCampaignBalance != null && !current.containsKey("Blu")) matched++;
         boolean sourceOk = captureSources(context, sourceRows, BankRules.VERSION,
             KEY_SOURCE_PENDING_BALANCE, KEY_SOURCE_FAILURE_BALANCE);
+        boolean campaignRepairPending = campaignLookupFailed && current.get("Blu") == previousBlu;
         boolean holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_BALANCE, sourceOk)
             || (zaminMigration < 0 && rowsByKey.containsKey("Zamin"));
         if (progress != null) progress.stage(R.string.scan_stage_saving);
-        if (!write(context, current) || (updateWindow && !saveRecentMovements(context, windows)))
+        if (!write(context, current, retractedCampaignBalance)
+                || (updateWindow && !saveRecentMovements(context, windows)))
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
+        if (full && !recordCampaignRepairRetry(prefs, KEY_BLU_BALANCE_REPAIR_RETRY,
+                now, campaignRepairPending)) return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         // A saved-source migration can retry without rescanning the inbox. Its failures must
         // not create a pending inbox identity for a message that is no longer there.
         if (zaminMigration < 0 && !retryZamin) {
@@ -1882,7 +1917,7 @@ final class BalanceData {
         }
         saved.clear();
         saved.putAll(current);
-        return new ScanOutcome(sourceOk ? ScanOutcome.Status.SUCCESS
+        return new ScanOutcome(sourceOk && !campaignRepairPending ? ScanOutcome.Status.SUCCESS
             : ScanOutcome.Status.SOURCE_ERROR, matched);
     }
 
@@ -1906,6 +1941,237 @@ final class BalanceData {
 
     private static String physicalMessageKey(String sender, String body, long arrival) {
         return contentHash(sender, body) + "|" + arrival;
+    }
+
+    private static boolean campaignRepairDue(SharedPreferences prefs, String key, long now) {
+        long retryAt = prefs.getLong(key, 0);
+        return retryAt > 0 && (retryAt <= now || retryAt - now > SOURCE_RECOVERY_INTERVAL_MS);
+    }
+
+    private static boolean recordCampaignRepairRetry(SharedPreferences prefs, String key, long now,
+            boolean pending) {
+        if (pending)
+            return prefs.edit().putLong(key, now + SOURCE_RECOVERY_INTERVAL_MS).commit();
+        return !prefs.contains(key) || prefs.edit().remove(key).commit();
+    }
+
+    /** This promotion was previously read as both a balance and, after a balance, a movement. */
+    private static boolean isRejectedBluCampaign(String bank, String body) {
+        if (!"Blu".equals(bank) || body == null) return false;
+        String normalized = normalizeLetters(body);
+        String headline = "روی موجودیت 2 بار حساب کن";
+        if (!normalized.contains(headline)) return false;
+        for (String line : normalized.split("\\r\\n|\\r|\\n")) {
+            if (line.trim().equals(headline)) return extract(bank, body) < 0;
+        }
+        return false;
+    }
+
+    private static Bank retractBluCampaignBalance(Context context, Map<String, Bank> current,
+            Map<String, List<Object[]>> rowsByKey, List<SourceEvidence> inbox, long now) throws Exception {
+        Bank saved = current.get("Blu");
+        if (saved == null || saved.account != null || saved.amount != BLU_CAMPAIGN_FALSE_BALANCE)
+            return null;
+
+        Set<String> matchingSources = new HashSet<>();
+        Set<String> campaignSources = new HashSet<>();
+        Set<String> inboxSources = new HashSet<>();
+        for (SourceEvidence source : inbox) {
+            if (!"Blu".equals(BankRules.resolve(source.sender))) continue;
+            String key = physicalMessageKey(source.sender, source.body, source.arrival);
+            inboxSources.add(key);
+            if (source.balance != null && source.balanceAccount == null
+                    && source.balance == saved.amount && source.balanceDate == saved.date
+                    && java.util.Objects.equals(saved.sender, source.sender))
+                matchingSources.add(key);
+        }
+
+        // The inbox may no longer contain the promotion or the preceding real balance. Verify
+        // archived observations against their source, and include a valid replacement in the scan.
+        Object[][] newestRetained = {null};
+        long[] retainedArrival = {0};
+        SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
+            if (!"Blu".equals(source.bank) || !"Blu".equals(BankRules.resolve(source.sender))) return;
+            String key = physicalMessageKey(source.sender, source.rawBody, source.arrivalTime);
+            for (SourceStore.BalanceObservation old : balances) {
+                if (!"Blu".equals(old.bank) || old.account != null) continue;
+                if (old.date == saved.date && old.balance == saved.amount
+                        && java.util.Objects.equals(saved.sender, source.sender)) {
+                    matchingSources.add(key);
+                    if (isRejectedBluCampaign(source.bank, source.rawBody))
+                        campaignSources.add(key);
+                }
+                if (inboxSources.contains(key) || source.arrivalTime <= 0 || source.arrivalTime > now
+                        || (newestRetained[0] != null && (old.date < (Long) newestRetained[0][2]
+                            || (old.date == (Long) newestRetained[0][2]
+                                && source.arrivalTime <= retainedArrival[0])))
+                        || extract("Blu", source.rawBody) != old.balance
+                        || BankRules.extractAccount("Blu", source.rawBody) != null
+                        || MessageDate.eventTime(source.rawBody, source.arrivalTime,
+                            BankRules.calendar("Blu")) != old.date) continue;
+                newestRetained[0] = new Object[]{source.sender, source.rawBody, old.date};
+                retainedArrival[0] = source.arrivalTime;
+            }
+        });
+        if (matchingSources.size() != 1 || !campaignSources.containsAll(matchingSources)) return null;
+        current.remove("Blu");
+        if (newestRetained[0] != null) {
+            long retainedDate = (Long) newestRetained[0][2];
+            boolean inboxWinsTie = inbox.stream().anyMatch(source -> "Blu".equals(source.balanceBank)
+                && source.balanceAccount == null && source.balanceDate == retainedDate
+                && source.arrival >= retainedArrival[0]);
+            List<Object[]> rows = rowsByKey.computeIfAbsent("Blu", key -> new ArrayList<>());
+            rows.add(inboxWinsTie ? rows.size() : 0, newestRetained[0]);
+        }
+        return saved;
+    }
+
+    private static final class BluHistoryRepair {
+        final Map<String, Transaction> reparsed = new HashMap<>();
+        final Set<Long> removedDates = new HashSet<>();
+        final Set<Long> correctedDates = new HashSet<>();
+        boolean removed;
+    }
+
+    private static String campaignHistoryEvent(String content, long date) {
+        return content + "|" + date;
+    }
+
+    /** Re-prove affected movements from their messages, including messages deleted from the inbox. */
+    private static BluHistoryRepair repairBluCampaignHistory(Context context, List<Transaction> stored,
+            List<SourceEvidence> inbox, List<Object[]> rows, long now) throws Exception {
+        BluHistoryRepair repair = new BluHistoryRepair();
+        Map<String, List<Transaction>> candidates = new HashMap<>();
+        java.util.NavigableMap<Long, Set<Long>> storedBalances = new java.util.TreeMap<>();
+        for (Transaction transaction : stored) {
+            if (!"Blu".equals(transaction.bank) || transaction.account != null || transaction.balance == null)
+                continue;
+            if (transaction.content != null)
+                candidates.computeIfAbsent(campaignHistoryEvent(transaction.content, transaction.date),
+                    key -> new ArrayList<>()).add(transaction);
+        }
+        if (candidates.isEmpty()) return repair;
+
+        Set<String> campaignContent = new HashSet<>();
+        Set<String> physicalSources = new HashSet<>();
+        java.util.NavigableMap<Long, SourceEvidence> statements = new java.util.TreeMap<>();
+        for (SourceEvidence source : inbox)
+            addBluHistoryStatement(source, now, physicalSources, campaignContent, statements);
+        SourceStore.forEachSource(context, 256, source -> {
+            if ("Blu".equals(source.bank)) {
+                addBluHistoryStatement(new SourceEvidence(source.sender, source.rawBody,
+                    source.arrivalTime), now, physicalSources, campaignContent, statements);
+            }
+        });
+        if (campaignContent.isEmpty()) return repair;
+
+        Set<Transaction> retracted = new HashSet<>();
+        for (Transaction transaction : stored) {
+            if (!"Blu".equals(transaction.bank) || transaction.account != null || transaction.balance == null)
+                continue;
+            if (transaction.balance == BLU_CAMPAIGN_FALSE_BALANCE && campaignContent.contains(transaction.content)) {
+                retracted.add(transaction);
+                repair.removedDates.add(transaction.date);
+            } else {
+                storedBalances.computeIfAbsent(transaction.date, key -> new HashSet<>()).add(transaction.balance);
+            }
+        }
+        Set<String> inboxEvents = new HashSet<>();
+        for (Object[] row : rows) {
+            if ("Blu".equals(row[0])) {
+                SourceEvidence source = (SourceEvidence) row[4];
+                inboxEvents.add(campaignHistoryEvent(contentHash(source.sender, source.body), (Long) row[3]));
+            }
+        }
+        SourceEvidence previous = null;
+        SourceEvidence lastGenuine = null;
+        long lastGenuineDate = 0;
+        for (Map.Entry<Long, SourceEvidence> entry : statements.entrySet()) {
+            SourceEvidence source = entry.getValue();
+            if (source == null) {
+                // Multiple distinct sources with the same event time do not prove an order.
+                previous = null;
+                lastGenuine = null;
+                continue;
+            }
+            String content = contentHash(source.sender, source.body);
+            SourceEvidence preceding = previous;
+            previous = source;
+            if (campaignContent.contains(content)) continue;
+            SourceEvidence genuinePredecessor = lastGenuine;
+            long predecessorDate = lastGenuineDate;
+            lastGenuine = source;
+            long date = entry.getKey();
+            lastGenuineDate = date;
+            String event = campaignHistoryEvent(content, date);
+            List<Transaction> possible = candidates.get(event);
+            if ((possible == null && !inboxEvents.contains(event))
+                    || genuinePredecessor == null || preceding == null
+                    || genuinePredecessor.arrival >= preceding.arrival || preceding.arrival >= source.arrival
+                    || extractTransaction(source.body) != null) continue;
+
+            long genuineBalance = extract("Blu", genuinePredecessor.body);
+            Set<Long> predecessorBalances = storedBalances.get(predecessorDate);
+            Long interveningDate = storedBalances.higherKey(predecessorDate);
+            if ((predecessorBalances != null && !predecessorBalances.equals(java.util.Collections.singleton(genuineBalance)))
+                    || (interveningDate != null && interveningDate < date)) continue;
+
+            // The immediate predecessor must be the campaign, and the stored parse must match
+            // either the old delta against its false 2 rials or the previously repaired version.
+            Transaction contaminated = parseMovement("Blu", source.sender, source.body, date, true,
+                BLU_CAMPAIGN_FALSE_BALANCE);
+            Transaction corrected = parseMovement("Blu", source.sender, source.body, date, true, genuineBalance);
+            if (possible == null) {
+                if (corrected == null) repair.reparsed.put(event, null);
+                continue;
+            }
+            boolean needsCorrection = contaminated != null
+                && possible.stream().anyMatch(old -> sameParse(old, contaminated));
+            if (!needsCorrection) {
+                if (corrected != null && inboxEvents.contains(event)
+                        && possible.stream().anyMatch(old -> sameParse(old, corrected)))
+                    repair.reparsed.put(event, corrected);
+                continue;
+            }
+            if (corrected == null) {
+                for (Transaction old : possible)
+                    if (sameParse(old, contaminated)) retracted.add(old);
+                repair.removedDates.add(date);
+            } else {
+                if (inboxEvents.add(event)) {
+                    // Replay only the proven successor, so the normal merge can carry its metadata.
+                    inbox.add(source);
+                    rows.add(new Object[]{"Blu", source.sender, source.body, date, source});
+                }
+                repair.correctedDates.add(date);
+            }
+            repair.reparsed.put(event, corrected);
+        }
+        repair.removed = stored.removeAll(retracted);
+        return repair;
+    }
+
+    private static void addBluHistoryStatement(SourceEvidence source, long now, Set<String> physicalSources,
+            Set<String> campaignContent, Map<Long, SourceEvidence> statements) {
+        if (!"Blu".equals(BankRules.resolve(source.sender))
+                || BankRules.extractAccount("Blu", source.body) != null) return;
+        boolean campaign = isRejectedBluCampaign("Blu", source.body);
+        if (campaign) campaignContent.add(contentHash(source.sender, source.body));
+        if (source.arrival <= 0 || source.arrival > now
+                || (!campaign && extract("Blu", source.body) < 0)
+                || !physicalSources.add(physicalMessageKey(source.sender, source.body, source.arrival))) return;
+        long date = MessageDate.eventTime(source.body, source.arrival, BankRules.calendar("Blu"));
+        if (!statements.containsKey(date)) {
+            statements.put(date, source);
+        } else {
+            SourceEvidence previous = statements.get(date);
+            if (previous != null) {
+                if (!contentHash(previous.sender, previous.body).equals(contentHash(source.sender, source.body)))
+                    statements.put(date, null);
+                else if (source.arrival < previous.arrival)
+                    statements.put(date, source); // Same dated event, delivered again.
+            }
+        }
     }
 
     /** Only exact, unique source proof may assign a retained bank-wide balance to an account.
@@ -2357,7 +2623,9 @@ final class BalanceData {
         int added = 0;
         boolean failed = false;
         boolean textChanged = accountsMigrated;
+        boolean historyRepaired = false;
         boolean holdWatermark = false;
+        boolean campaignEvidenceReadable = true;
         boolean merchantEvidenceReadable = true;
         boolean sourcesSaved = true;
         try {
@@ -2374,6 +2642,7 @@ final class BalanceData {
             boolean full = resetWasPending || hwm == 0 || hwm > now
                 || prefs.getInt(KEY_HISTORY_RULES_VERSION, -1) != rulesVersion
                 || prefs.getInt(KEY_HISTORY_SCHEMA, -1) != HISTORY_SCHEMA
+                || campaignRepairDue(prefs, KEY_BLU_HISTORY_REPAIR_RETRY, now)
                 || retrySourceEvidence(context, KEY_SOURCE_PENDING_HISTORY,
                     KEY_SOURCE_FAILURE_HISTORY, KEY_SOURCE_RETRY_HISTORY);
             if (full) {
@@ -2453,6 +2722,17 @@ final class BalanceData {
                     rows.add(new Object[]{bank, sender, body,
                         MessageDate.eventTime(body, arrival, BankRules.calendar(bank)), evidence});
                 }
+                BluHistoryRepair bluRepair = new BluHistoryRepair();
+                if (full) {
+                    stored = readTransactions(context);
+                    try {
+                        bluRepair = repairBluCampaignHistory(context, stored, sourceRows, rows, now);
+                    } catch (Exception e) {
+                        campaignEvidenceReadable = false;
+                        Log.w(TAG, "Blu history campaign evidence unavailable");
+                    }
+                    historyRepaired = bluRepair.removed || !bluRepair.correctedDates.isEmpty();
+                }
                 if (rows.isEmpty()) {
                     sourcesSaved = captureSources(context, sourceRows, rulesVersion,
                         KEY_SOURCE_PENDING_HISTORY, KEY_SOURCE_FAILURE_HISTORY);
@@ -2467,14 +2747,17 @@ final class BalanceData {
                             KEY_PENDING_TRANSACTION_METADATA_MIGRATIONS)
                             || hasPendingMetadataMigrations(context,
                                 KEY_PENDING_RESIDUAL_NOTE_MIGRATIONS)) {
-                        stored = readTransactions(context);
+                        if (stored == null) stored = readTransactions(context);
                         textChanged |= completePendingTransactionMetadataMigrations(context, stored);
                         textChanged |= completePendingResidualNoteMigrations(context, stored);
                     }
                     textChanged |= refreshPendingMerchants(context, prefs);
                     if (full) {
-                        if (!saveRecentMovements(context, new HashMap<>())
-                                || !saveLastBalances(context, new HashMap<>())) {
+                        if ((bluRepair.removed && !writeTransactions(context, stored))
+                                || !saveRecentMovements(context, new HashMap<>())
+                                || !saveLastBalances(context, new HashMap<>())
+                                || !recordCampaignRepairRetry(prefs, KEY_BLU_HISTORY_REPAIR_RETRY,
+                                    now, !campaignEvidenceReadable)) {
                             failed = true;
                             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
                         }
@@ -2498,9 +2781,9 @@ final class BalanceData {
                     }
                     if (!emptyEditor.commit())
                         return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
-                    return historyCompletion(context, sourcesSaved, 0);
+                    return historyCompletion(context, sourcesSaved && campaignEvidenceReadable, 0);
                 }
-                stored = readTransactions(context);
+                if (stored == null) stored = readTransactions(context);
                 Map<String, List<Transaction>> priorParses = full
                     ? priorTransactionParses(context, sourceRows) : java.util.Collections.emptyMap();
                 Map<Transaction, List<Transaction>> priorOfFresh = new HashMap<>();
@@ -2520,7 +2803,8 @@ final class BalanceData {
                         residualsByKey.put(residualNoteKey(residual), residual);
                     for (String key : residualNoteKeys) {
                         Residual residual = residualsByKey.get(key);
-                        if (residual != null) notedResiduals.add(residual);
+                        if (residual != null && !isAffectedBluResidual(residual, bluRepair))
+                            notedResiduals.add(residual);
                     }
                 }
                 if (!full) {
@@ -2607,8 +2891,12 @@ final class BalanceData {
                     Long last = lastBalance.get(key);
                     Long seedDate = lastBalanceDates.get(key);
                     boolean canDelta = last != null && (seedDate == null || date >= seedDate);
-                    Transaction t = parseMovement(bank, sender, body, date,
-                        canDelta, last != null ? last : 0);
+                    SourceEvidence evidence = (SourceEvidence) row[4];
+                    String repairEvent = !bluRepair.reparsed.isEmpty() && "Blu".equals(bank)
+                        ? campaignHistoryEvent(contentHash(sender, body), date) : null;
+                    Transaction t = bluRepair.reparsed.containsKey(repairEvent)
+                        ? bluRepair.reparsed.get(repairEvent)
+                        : parseMovement(bank, sender, body, date, canDelta, last != null ? last : 0);
                     if (t == null) {
                         // A previously committed delta movement can parse to zero against its own
                         // saved balance on retry. Recover that exact source's retained movement so
@@ -2625,7 +2913,7 @@ final class BalanceData {
                         // Keep the parser's result tied to its physical source even when the core
                         // history deduplicates this movement against an earlier delivery. The source
                         // store has its own exact observation dedupe for retries.
-                        ((SourceEvidence) row[4]).transaction = t;
+                        evidence.transaction = t;
                         // The reason the bank stated, read from the very message that proves the
                         // movement — so only a settled movement is ever given one, and a promotion or
                         // an OTP prompt (which parse to no movement at all) can never attach a reason
@@ -2667,7 +2955,6 @@ final class BalanceData {
                         String channel = BankRules.extractChannel(bank, body);
                         if (channel != null) detectedChannels.put(noteKey(t), channel);
                         if (keep) {
-                            SourceEvidence evidence = (SourceEvidence) row[4];
                             priorOfFresh.put(t, priorParses.get(physicalMessageKey(sender, body,
                                 evidence.arrival)));
                             indexMovement(seenMovements, t);
@@ -3004,12 +3291,22 @@ final class BalanceData {
                 editor.putLong(KEY_HISTORY_RAW_THROUGH, newestRaw)
                     .putLong(KEY_HISTORY_ID, newestId);
             }
-            if (!editor.commit()) return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
-            return historyCompletion(context, sourcesSaved && merchantEvidenceReadable, added);
+            if ((full && !recordCampaignRepairRetry(prefs, KEY_BLU_HISTORY_REPAIR_RETRY,
+                    now, !campaignEvidenceReadable)) || !editor.commit())
+                return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
+            return historyCompletion(context,
+                sourcesSaved && merchantEvidenceReadable && campaignEvidenceReadable, added);
         } finally {
             HISTORY_SCANNING = false;
-            if (added != 0 || failed || textChanged) notifyHistoryChanged();
+            if (added != 0 || failed || textChanged || historyRepaired) notifyHistoryChanged();
         }
+    }
+
+    private static boolean isAffectedBluResidual(Residual residual, BluHistoryRepair repair) {
+        return "Blu".equals(residual.bank) && residual.account == null
+            && (repair.removedDates.contains(residual.fromDate)
+                || repair.removedDates.contains(residual.toDate)
+                || repair.correctedDates.contains(residual.toDate));
     }
 
     private static ScanOutcome historyCompletion(Context context, boolean sourcesSaved, int added) {

@@ -299,6 +299,23 @@ public class BalanceScanTest {
         assertEquals(date + 1000, preserved.date);
     }
 
+    @Test public void bluCampaignRulesReparseUsesLaterDeliveryForSameEventMinute() throws Exception {
+        long event = persian(1405, 7, 6, 9, 14);
+        long campaignArrival = event + 3000;
+        writeLegacyBluBalance(campaignArrival);
+        retainBluBalance(BluMessages.PROMOTION, campaignArrival, 2L);
+        seed(BluMessages.SENDER, "بلو\nموجودی: 45,678 ریال\n۹:۱۴\n۱۴۰۵.۰۷.۰۶", event + 1000);
+        String later = "بلو\nموجودی: 87,654 ریال\n۹:۱۴\n۱۴۰۵.۰۷.۰۶";
+        SourceStore.Source source = SourceStore.capture(ctx, BluMessages.SENDER, later, event + 2000, 0);
+        assertTrue(SourceStore.observeBalance(ctx, source, 0, "Blu", null, event, 87_654L));
+
+        assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
+        Bank restored = BalanceData.read(ctx).get("Blu");
+        assertNotNull(restored);
+        assertEquals(event, restored.date);
+        assertEquals(87_654L, restored.amount);
+    }
+
     @Test public void rulesReparse_accountCorrectionKeepsNewerDestinationSnapshot() throws Exception {
         long arrival = at(2026, 8, 30, 11, 0);
         seed("TejaratBank", TEJARAT_NEWER_BUT_EARLY, arrival);
