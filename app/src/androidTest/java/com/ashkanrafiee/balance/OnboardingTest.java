@@ -9,8 +9,11 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Rect;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -39,7 +42,6 @@ public class OnboardingTest {
     }
 
     @After public void tearDown() throws Exception {
-        exec("input keyevent 4");
         OnboardingScan preparation = OnboardingScan.current();
         if (preparation != null) {
             preparation.awaitHistory();
@@ -252,13 +254,38 @@ public class OnboardingTest {
         swipe(0.2f, 0.8f);
     }
 
-    /** Injects a horizontal drag across the screen's vertical centre via the instrumentation. */
-    private void swipe(float fromFrac, float toFrac) {
+    /** Injects a horizontal drag through the visible guide content in the focused window. */
+    private void swipe(float fromFrac, float toFrac) throws Exception {
         android.app.Instrumentation inst = InstrumentationRegistry.getInstrumentation();
-        android.content.res.Resources res = inst.getTargetContext().getResources();
-        int from = (int) (res.getDisplayMetrics().widthPixels * fromFrac);
-        int to = (int) (res.getDisplayMetrics().widthPixels * toFrac);
-        int y = res.getDisplayMetrics().heightPixels / 2;
+        AtomicReference<Rect> swipeBounds = new AtomicReference<>();
+        assertTrue("Onboarding window did not gain focus with visible swipe content",
+            waitUntil(() -> {
+                inst.runOnMainSync(() -> {
+                    for (Activity a : ActivityLifecycleMonitorRegistry.getInstance()
+                            .getActivitiesInStage(Stage.RESUMED)) {
+                        if (!(a instanceof OnboardingActivity) || a.isFinishing()
+                                || !a.hasWindowFocus()) continue;
+                        ScrollView scroll = findVisibleScrollView(a.getWindow().getDecorView());
+                        if (scroll == null || !scroll.isLaidOut()) continue;
+                        int[] location = new int[2];
+                        scroll.getLocationOnScreen(location);
+                        Rect visible = new Rect();
+                        scroll.getWindowVisibleDisplayFrame(visible);
+                        if (visible.intersect(location[0], location[1],
+                                location[0] + scroll.getWidth(), location[1] + scroll.getHeight())
+                                && !visible.isEmpty()) {
+                            swipeBounds.set(visible);
+                            return;
+                        }
+                    }
+                });
+                return swipeBounds.get() != null;
+            }, 15_000));
+
+        Rect bounds = swipeBounds.get();
+        int from = bounds.left + (int) (bounds.width() * fromFrac);
+        int to = bounds.left + (int) (bounds.width() * toFrac);
+        int y = bounds.centerY();
         long t = android.os.SystemClock.uptimeMillis();
         MotionEvent down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, from, y, 0);
         inst.sendPointerSync(down);
@@ -275,6 +302,18 @@ public class OnboardingTest {
         MotionEvent up = MotionEvent.obtain(t, t, MotionEvent.ACTION_UP, to, y, 0);
         inst.sendPointerSync(up);
         up.recycle();
+    }
+
+    private ScrollView findVisibleScrollView(View view) {
+        if (!view.isShown()) return null;
+        if (view instanceof ScrollView scroll) return scroll;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                ScrollView scroll = findVisibleScrollView(group.getChildAt(i));
+                if (scroll != null) return scroll;
+            }
+        }
+        return null;
     }
 
     private void exec(String cmd) throws Exception {
