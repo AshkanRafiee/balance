@@ -81,6 +81,12 @@ final class BluMessages {
         + "فعال‌شده فرصت دارید.\n"
         + "برای دریافت وام به بخش وام در اپلیکیشن بلو مراجعه کنید.";
 
+    /** A campaign whose headline contains the word that was mistaken for a balance label. */
+    static final String PROMOTION =
+        "بلو\n"
+        + "روی موجودیت ۲ بار حساب کن\n"
+        + "برای دریافت جایزه، شرایط طرح را در اپلیکیشن بلو ببین.";
+
     /** A dynamic-OTP message: titled, but it states a code and not a movement. */
     static final String OTP =
         "بلو\n"

@@ -238,6 +238,67 @@ public class BalanceScanTest {
         assertEquals(persian(1405, 6, 8, 10, 0), saved.get("Tejarat|" + account).date);
     }
 
+    private void retainBluBalance(String body, long date, long balance) throws Exception {
+        SourceStore.Source source = SourceStore.capture(ctx, BluMessages.SENDER, body, date, 0);
+        assertNotNull(source);
+        assertTrue(SourceStore.observeBalance(ctx, source, 0, "Blu", null, date, balance));
+    }
+
+    private void writeLegacyBluBalance(long date) throws Exception {
+        LinkedHashMap<String, Bank> old = new LinkedHashMap<>();
+        old.put("Blu", new Bank("Blu", 2L, date, BluMessages.SENDER));
+        assertTrue(BalanceData.write(ctx, old));
+        assertTrue(prefs().edit().putLong(BalanceData.KEY_SCANNED_THROUGH, date)
+            .putInt(BalanceData.KEY_RULES_VERSION, BankRules.VERSION - 1).commit());
+    }
+
+    @Test public void bluCampaignRulesReparseRestoresOlderInboxBalance() throws Exception {
+        long date = T + 1000;
+        writeLegacyBluBalance(date);
+        retainBluBalance(BluMessages.PROMOTION, date, 2L);
+        seed(BluMessages.SENDER, "بلو\nموجودی: 87,654 ریال", T);
+        seed(BluMessages.SENDER, BluMessages.PROMOTION, date);
+
+        assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
+        Bank restored = BalanceData.read(ctx).get("Blu");
+        assertNotNull(restored);
+        assertEquals(87_654L, restored.amount);
+        assertEquals(T, restored.date);
+        assertEquals(BluMessages.SENDER, restored.sender);
+        assertEquals(BankRules.VERSION, storedRulesVersion());
+    }
+
+    @Test public void bluCampaignRulesReparseRestoresOlderRetainedBalanceWithEmptyInbox()
+            throws Exception {
+        long date = T + 1000;
+        writeLegacyBluBalance(date);
+        retainBluBalance(BluMessages.PROMOTION, date, 2L);
+        retainBluBalance("بلو\nموجودی: 87,654 ریال", T, 87_654L);
+
+        assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
+        Bank restored = BalanceData.read(ctx).get("Blu");
+        assertNotNull(restored);
+        assertEquals(87_654L, restored.amount);
+        assertEquals(T, restored.date);
+        assertEquals(BluMessages.SENDER, restored.sender);
+    }
+
+    @Test public void bluCampaignRulesReparseClearsOnlyProvenSnapshot() throws Exception {
+        long date = T + 1000;
+        writeLegacyBluBalance(date);
+        retainBluBalance(BluMessages.PROMOTION, date, 2L);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
+        assertFalse(BalanceData.read(ctx).containsKey("Blu"));
+
+        // A later restore of a genuine two-rial snapshot does not match the campaign observation.
+        writeLegacyBluBalance(date + 1000);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
+        Bank preserved = BalanceData.read(ctx).get("Blu");
+        assertNotNull(preserved);
+        assertEquals(2L, preserved.amount);
+        assertEquals(date + 1000, preserved.date);
+    }
+
     @Test public void rulesReparse_accountCorrectionKeepsNewerDestinationSnapshot() throws Exception {
         long arrival = at(2026, 8, 30, 11, 0);
         seed("TejaratBank", TEJARAT_NEWER_BUT_EARLY, arrival);
@@ -896,6 +957,14 @@ public class BalanceScanTest {
         assertEquals(666000L, amount(find(saved, "Tejarat")));
         assertEquals(T + 1600, date(find(saved, "Tejarat")));
         assertEquals(T + 2000, watermark());
+    }
+
+    @Test public void freshInstall_bluCampaignNeverTreatedAsATwoRialBalance() throws Exception {
+        seed(BluMessages.SENDER, BluMessages.PROMOTION, T);
+
+        assertEquals(0, BalanceData.scanSms(ctx, new LinkedHashMap<>()));
+        assertTrue(BalanceData.read(ctx).isEmpty());
+        assertEquals(0L, SourceStore.balanceObservationCount(ctx));
     }
 
     @Test public void freshInstall_sameBankManyMessages_keepsNewestOnly_matchCountsBankOnce() throws Exception {

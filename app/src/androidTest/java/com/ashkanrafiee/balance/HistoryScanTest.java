@@ -2198,6 +2198,96 @@ public class HistoryScanTest {
         assertTrue(BalanceData.readReasons(ctx).isEmpty());
     }
 
+    @Test public void bluCampaignAfterGenuineBalanceDoesNotProduceAHistoryMovement() throws Exception {
+        seed(BluMessages.SENDER, "بلو\nواریز: 100,000 ریال\nموجودی: 1,000,000 ریال", T);
+        seed(BluMessages.SENDER, BluMessages.PROMOTION, T + 1000);
+
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(1, saved.size());
+        assertEquals(100_000L, saved.get(0).amount);
+        assertEquals(Long.valueOf(1_000_000L), saved.get(0).balance);
+    }
+
+    private Transaction retainLegacyBluCampaign(long date, long previousBalance) throws Exception {
+        String content = BalanceData.contentHash(BluMessages.SENDER, BluMessages.PROMOTION);
+        Transaction falseMovement = new Transaction("Blu", null, date, 2L - previousBalance,
+            2L, "old-blu-campaign-signature", content);
+        retainBluMovement(BluMessages.PROMOTION, falseMovement);
+        return falseMovement;
+    }
+
+    private void retainBluMovement(String body, Transaction movement) throws Exception {
+        SourceStore.Source source = SourceStore.capture(ctx, BluMessages.SENDER, body, movement.date, 0);
+        assertNotNull(source);
+        assertTrue(SourceStore.observeTransaction(ctx, source, 0, movement));
+        assertTrue(SourceStore.observeBalance(ctx, source, 0, "Blu", null, movement.date,
+            movement.balance));
+    }
+
+    private void markHistoryRulesOutdated(long watermark) {
+        assertTrue(prefs().edit().putLong(BalanceData.KEY_HISTORY_THROUGH, watermark)
+            .putInt(BalanceData.KEY_HISTORY_RULES_VERSION, BalanceData.historyRulesVersion() - 1)
+            .putInt(BalanceData.KEY_HISTORY_SCHEMA, BalanceData.HISTORY_SCHEMA).commit());
+    }
+
+    @Test public void bluCampaignRulesReparseRemovesFalseGapButKeepsGenuineResidual()
+            throws Exception {
+        Transaction first = new Transaction("Blu", null, T, 100_000L, 1_000_000L, "first", null);
+        Transaction campaign = retainLegacyBluCampaign(T + 1000, first.balance);
+        Transaction topup = new Transaction("Blu", null, T + 2000, -111_000L, 889_000L, "topup", null);
+        Transaction bill = new Transaction("Blu", null, T + 3000, -222_000L, 650_000L, "bill", null);
+        List<Transaction> legacy = java.util.Arrays.asList(first, campaign, topup, bill);
+        assertTrue(BalanceData.writeTransactions(ctx, legacy));
+        markHistoryRulesOutdated(bill.date);
+        List<Residual> before = Residual.between(BalanceData.readTransactions(ctx));
+        assertEquals(2, before.size());
+        assertEquals(999_998L, before.get(0).amount);
+        assertEquals(-17_000L, before.get(1).amount);
+
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(3, saved.size());
+        assertEquals(0, amountsOf(saved, campaign.amount));
+        List<Residual> after = Residual.between(saved);
+        assertEquals(1, after.size());
+        assertEquals(-17_000L, after.get(0).amount);
+        assertEquals(topup.date, after.get(0).fromDate);
+        assertEquals(bill.date, after.get(0).toDate);
+    }
+
+    @Test public void bluCampaignRulesReparseRepairsRetainedSuccessorDeltaWithEmptyInbox()
+            throws Exception {
+        String previousBody = "بلو\nواریز: 100,000 ریال\nموجودی: 1,000,000 ریال";
+        Transaction previous = BalanceData.parseMovement("Blu", BluMessages.SENDER, previousBody,
+            T, false, 0L);
+        assertNotNull(previous);
+        retainBluMovement(previousBody, previous);
+
+        Transaction campaign = retainLegacyBluCampaign(T + 1000, previous.balance);
+        String successorBody = "بلو\nپرداخت انجام شد\nموجودی: 900,000 ریال";
+        // The successor stated its balance only. Recreate the old fallback using the campaign's
+        // fictional balance, including the same event fingerprint it would have stored.
+        Transaction contaminated = BalanceData.parseMovement("Blu", BluMessages.SENDER,
+            successorBody, T + 2000, true, campaign.balance);
+        assertNotNull(contaminated);
+        assertEquals(899_998L, contaminated.amount);
+        retainBluMovement(successorBody, contaminated);
+        assertTrue(BalanceData.writeTransactions(ctx, java.util.Arrays.asList(previous, campaign, contaminated)));
+        BalanceData.setNote(ctx, contaminated, "keep Blu payment note");
+        markHistoryRulesOutdated(contaminated.date);
+
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(2, saved.size());
+        Transaction corrected = transactionOfAmount(saved, -100_000L);
+        assertEquals(contaminated.date, corrected.date);
+        assertEquals(contaminated.content, corrected.content);
+        assertEquals(Long.valueOf(900_000L), corrected.balance);
+        assertEquals("keep Blu payment note", BalanceData.getNote(ctx, corrected));
+        assertTrue(Residual.between(saved).isEmpty());
+    }
+
     @Test public void banksWithoutReasonRules_scanExactlyAsBefore() throws Exception {
         // A bank absent from the reason table keeps its old behaviour down to an empty reason map.
         seed("500095", DEPOSIT, T + 1000);
