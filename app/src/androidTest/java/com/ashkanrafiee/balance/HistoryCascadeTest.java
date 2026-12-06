@@ -2,10 +2,13 @@ package com.ashkanrafiee.balance;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
@@ -43,6 +46,7 @@ public class HistoryCascadeTest {
     private Context ctx;
     private String originalTag;
     private String originalCurrency;
+    private String originalTheme;
     private ActivityScenario<HistoryActivity> scenario;
 
     private static final String MELLAT = "Mellat";
@@ -53,6 +57,7 @@ public class HistoryCascadeTest {
         ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
         originalTag = LocaleHelper.currentTag(ctx);
         originalCurrency = CurrencyHelper.currency(ctx);
+        originalTheme = ThemeHelper.theme(ctx);
         LocaleHelper.setLanguage(ctx, "en");
         CurrencyHelper.setCurrency(ctx, CurrencyHelper.CURRENCY_RIAL);
         BalanceData.setExpandAllHistory(ctx, false);
@@ -62,6 +67,7 @@ public class HistoryCascadeTest {
         if (scenario != null) scenario.close();
         LocaleHelper.setLanguage(ctx, originalTag);
         CurrencyHelper.setCurrency(ctx, originalCurrency);
+        ThemeHelper.setTheme(ctx, originalTheme);
         BalanceData.setExpandAllHistory(ctx, false);
         BalanceData.reset(ctx, true);
     }
@@ -163,15 +169,31 @@ public class HistoryCascadeTest {
         await(() -> clockTimes() == 2, 10_000, "the older day to show its movements");
     }
 
-    @Test public void expandedYearSheetUsesTheSameCornerCurveAsItsBorder() {
+    @Test public void expandedYearsKeepTheirOwnBackgroundsInDarkMode() {
+        ThemeHelper.setTheme(ctx, ThemeHelper.THEME_DARK);
         storePastYear();
         launch();
-        ViewGroup year = (ViewGroup) years().get(0);
+        tapGroup(years().get(1));
+        await(() -> months().size() == 2, 10_000, "both years to show their months");
+
+        List<View> expandedYears = years();
         scenario.onActivity(activity -> {
-            View months = year.getChildAt(year.getChildCount() - 1);
-            GradientDrawable border = (GradientDrawable) year.getBackground();
-            GradientDrawable sheet = (GradientDrawable) months.getBackground();
-            assertEquals(border.getCornerRadius(), sheet.getCornerRadius(), 0f);
+            assertEquals(Configuration.UI_MODE_NIGHT_YES,
+                activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK);
+            for (View view : expandedYears) {
+                ViewGroup year = (ViewGroup) view;
+                RippleDrawable header = (RippleDrawable) year.getChildAt(0).getBackground();
+                View months = year.getChildAt(year.getChildCount() - 1);
+                GradientDrawable border = (GradientDrawable) year.getBackground();
+                GradientDrawable sheet = (GradientDrawable) months.getBackground();
+                assertEquals(border.getCornerRadius(), sheet.getCornerRadius(), 0f);
+
+                // A shared fill can only keep the callback of the last ripple or view to attach it.
+                assertSame("each year header must own its ripple fill",
+                    header, header.getDrawable(0).getCallback());
+                assertSame("each expanded year must own its months sheet fill",
+                    months, sheet.getCallback());
+            }
         });
     }
 

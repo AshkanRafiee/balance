@@ -3804,7 +3804,8 @@ public final class HistoryActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setClickable(true);
         head.setFocusable(true);
-        head.setBackground(ripple(rounded(card, cornerRadius)));
+        // The ripple and the months sheet can have the same color, but each owns its bounds.
+        head.setBackground(ripple(freshRounded(card, cornerRadius)));
         head.setPaddingRelative(dp(8), open ? dp(10) : dp(12), dp(8), open ? dp(8) : dp(12));
         head.setOnClickListener(v -> {
             if (open) expandedYears.remove(y.key()); else expandedYears.add(y.key());
@@ -3855,7 +3856,7 @@ public final class HistoryActivity extends Activity {
             monthsHost.setOrientation(LinearLayout.VERTICAL);
             monthsHost.setPadding(dp(4), dp(6), dp(4), dp(2));
             // Match the header curve so the inset fill stays clear of the border at the bottom.
-            monthsHost.setBackground(rounded(openBg, cornerRadius));
+            monthsHost.setBackground(freshRounded(openBg, cornerRadius));
             renderMonths(monthsHost, y.months);
             LinearLayout.LayoutParams monthsParams = new LinearLayout.LayoutParams(-1, -2);
             monthsParams.topMargin = dp(8);
