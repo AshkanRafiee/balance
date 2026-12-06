@@ -238,6 +238,9 @@ public class BalanceScanTest {
         assertEquals(persian(1405, 6, 8, 10, 0), saved.get("Tejarat|" + account).date);
     }
 
+    private static final String BLU_LEGACY_CAMPAIGN =
+        BluMessages.PROMOTION + "\nhttps://campaign.blubank.com/2x";
+
     private void retainBluBalance(String body, long date, long balance) throws Exception {
         SourceStore.Source source = SourceStore.capture(ctx, BluMessages.SENDER, body, date, 0);
         assertNotNull(source);
@@ -255,9 +258,10 @@ public class BalanceScanTest {
     @Test public void bluCampaignRulesReparseRestoresOlderInboxBalance() throws Exception {
         long date = T + 1000;
         writeLegacyBluBalance(date);
-        retainBluBalance(BluMessages.PROMOTION, date, 2L);
+        retainBluBalance(BLU_LEGACY_CAMPAIGN, date, 2L);
         seed(BluMessages.SENDER, "بلو\nموجودی: 87,654 ریال", T);
-        seed(BluMessages.SENDER, BluMessages.PROMOTION, date);
+        seed(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN, date);
+        seed(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN.replace("\n", "\r\n"), date);
 
         assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
         Bank restored = BalanceData.read(ctx).get("Blu");
@@ -268,11 +272,70 @@ public class BalanceScanTest {
         assertEquals(BankRules.VERSION, storedRulesVersion());
     }
 
+    @Test public void bluCampaignRulesReparseUsesInboxWhenObservationIsMissing() throws Exception {
+        long date = T + 1000;
+        writeLegacyBluBalance(date);
+        seed(BluMessages.SENDER, "بلو\nموجودی: 87,654 ریال", T);
+        seed(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN, date);
+
+        assertEquals(1, BalanceData.scanSms(ctx, new LinkedHashMap<>()));
+        Bank restored = BalanceData.read(ctx).get("Blu");
+        assertNotNull(restored);
+        assertEquals(87_654L, restored.amount);
+        assertEquals(T, restored.date);
+        assertEquals(BankRules.VERSION, storedRulesVersion());
+    }
+
+    @Test public void bluCampaignRulesReparseRequiresUniqueExactInboxMessage() throws Exception {
+        long date = T + 1000;
+        writeLegacyBluBalance(date);
+        String distinct = BLU_LEGACY_CAMPAIGN.replace("\n", "\r\n");
+        assertFalse(BLU_LEGACY_CAMPAIGN.equals(distinct));
+        assertEquals(BalanceData.contentHash(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN),
+            BalanceData.contentHash(BluMessages.SENDER, distinct));
+        seed(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN, date);
+        seed(BluMessages.SENDER, distinct, date);
+
+        assertEquals(0, BalanceData.scanSms(ctx, new LinkedHashMap<>()));
+        Bank preserved = BalanceData.read(ctx).get("Blu");
+        assertNotNull(preserved);
+        assertEquals(2L, preserved.amount);
+        assertEquals(date, preserved.date);
+    }
+
+    @Test public void bluCampaignRulesReparseKeepsCompetingTwoRialInboxBalance() throws Exception {
+        long date = T + 1000;
+        writeLegacyBluBalance(date);
+        seed(BluMessages.SENDER, "بلو\nموجودی: ۲ ریال", date);
+        seed(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN, date);
+
+        assertEquals(0, BalanceData.scanSms(ctx, new LinkedHashMap<>()));
+        Bank preserved = BalanceData.read(ctx).get("Blu");
+        assertNotNull(preserved);
+        assertEquals(2L, preserved.amount);
+        assertEquals(date, preserved.date);
+    }
+
+    @Test public void bluCampaignRulesReparseKeepsCompetingTwoRialArchivedMessage() throws Exception {
+        long date = T + 1000;
+        writeLegacyBluBalance(date);
+        // History can capture the raw message even when it did not record a balance observation.
+        assertNotNull(SourceStore.capture(ctx, BluMessages.SENDER, "بلو\nموجودی: ۲ ریال", date, 0));
+        seed(BluMessages.SENDER, "بلو\nموجودی: 87,654 ریال", T);
+        seed(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN, date);
+
+        assertEquals(0, BalanceData.scanSms(ctx, new LinkedHashMap<>()));
+        Bank preserved = BalanceData.read(ctx).get("Blu");
+        assertNotNull(preserved);
+        assertEquals(2L, preserved.amount);
+        assertEquals(date, preserved.date);
+    }
+
     @Test public void bluCampaignRulesReparseRestoresOlderRetainedBalanceWithEmptyInbox()
             throws Exception {
         long date = T + 1000;
         writeLegacyBluBalance(date);
-        retainBluBalance(BluMessages.PROMOTION, date, 2L);
+        retainBluBalance(BLU_LEGACY_CAMPAIGN, date, 2L);
         retainBluBalance("بلو\nموجودی: 87,654 ریال", T, 87_654L);
 
         assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
@@ -286,7 +349,7 @@ public class BalanceScanTest {
     @Test public void bluCampaignRulesReparseClearsOnlyProvenSnapshot() throws Exception {
         long date = T + 1000;
         writeLegacyBluBalance(date);
-        retainBluBalance(BluMessages.PROMOTION, date, 2L);
+        retainBluBalance(BLU_LEGACY_CAMPAIGN, date, 2L);
         assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
         assertFalse(BalanceData.read(ctx).containsKey("Blu"));
 
@@ -303,7 +366,7 @@ public class BalanceScanTest {
         long event = persian(1405, 7, 6, 9, 14);
         long campaignArrival = event + 3000;
         writeLegacyBluBalance(campaignArrival);
-        retainBluBalance(BluMessages.PROMOTION, campaignArrival, 2L);
+        retainBluBalance(BLU_LEGACY_CAMPAIGN, campaignArrival, 2L);
         seed(BluMessages.SENDER, "بلو\nموجودی: 45,678 ریال\n۹:۱۴\n۱۴۰۵.۰۷.۰۶", event + 1000);
         String later = "بلو\nموجودی: 87,654 ریال\n۹:۱۴\n۱۴۰۵.۰۷.۰۶";
         SourceStore.Source source = SourceStore.capture(ctx, BluMessages.SENDER, later, event + 2000, 0);
@@ -977,7 +1040,7 @@ public class BalanceScanTest {
     }
 
     @Test public void freshInstall_bluCampaignNeverTreatedAsATwoRialBalance() throws Exception {
-        seed(BluMessages.SENDER, BluMessages.PROMOTION, T);
+        seed(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN, T);
 
         assertEquals(0, BalanceData.scanSms(ctx, new LinkedHashMap<>()));
         assertTrue(BalanceData.read(ctx).isEmpty());

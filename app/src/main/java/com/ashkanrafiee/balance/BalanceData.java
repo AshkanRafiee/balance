@@ -1967,53 +1967,77 @@ final class BalanceData {
         return false;
     }
 
+    /** Exact raw identity: normalized content can merge distinct messages with different evidence. */
+    private record BluBalanceSource(String sender, String body, long arrival) {}
+
     private static Bank retractBluCampaignBalance(Context context, Map<String, Bank> current,
             Map<String, List<Object[]>> rowsByKey, List<SourceEvidence> inbox, long now) throws Exception {
         Bank saved = current.get("Blu");
-        if (saved == null || saved.account != null || saved.amount != BLU_CAMPAIGN_FALSE_BALANCE)
+        if (saved == null || !"Blu".equals(saved.name) || saved.account != null
+                || saved.amount != BLU_CAMPAIGN_FALSE_BALANCE || !"Blu".equals(BankRules.resolve(saved.sender)))
             return null;
 
-        Set<String> matchingSources = new HashSet<>();
-        Set<String> campaignSources = new HashSet<>();
-        Set<String> inboxSources = new HashSet<>();
+        CalendarSystem calendar = BankRules.calendar("Blu");
+        Set<BluBalanceSource> inboxCampaigns = new HashSet<>();
+        Set<BluBalanceSource> inboxSources = new HashSet<>();
         for (SourceEvidence source : inbox) {
             if (!"Blu".equals(BankRules.resolve(source.sender))) continue;
-            String key = physicalMessageKey(source.sender, source.body, source.arrival);
+            BluBalanceSource key = new BluBalanceSource(source.sender, source.body, source.arrival);
             inboxSources.add(key);
+            if (!saved.sender.equals(source.sender)) continue;
             if (source.balance != null && source.balanceAccount == null
-                    && source.balance == saved.amount && source.balanceDate == saved.date
-                    && java.util.Objects.equals(saved.sender, source.sender))
-                matchingSources.add(key);
+                    && source.balance == saved.amount && source.balanceDate == saved.date) return null;
+            // The rejected body produced 2 rials under the old rules. Require its original
+            // arrival to reproduce the saved event time without re-clamping it to today's clock.
+            if (source.arrival > 0 && source.arrival <= now
+                    && isRejectedBluCampaign("Blu", source.body)
+                    && BankRules.extractAccount("Blu", source.body) == null
+                    && MessageDate.eventTime(source.body, source.arrival, calendar) == saved.date)
+                inboxCampaigns.add(key);
         }
 
         // The inbox may no longer contain the promotion or the preceding real balance. Verify
         // archived observations against their source, and include a valid replacement in the scan.
+        Set<BluBalanceSource> observedCampaigns = new HashSet<>();
+        boolean[] competingBalance = {false};
         Object[][] newestRetained = {null};
         long[] retainedArrival = {0};
         SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
-            if (!"Blu".equals(source.bank) || !"Blu".equals(BankRules.resolve(source.sender))) return;
-            String key = physicalMessageKey(source.sender, source.rawBody, source.arrivalTime);
+            if (competingBalance[0] || !"Blu".equals(source.bank)
+                    || !"Blu".equals(BankRules.resolve(source.sender))) return;
+            boolean sameSender = saved.sender.equals(source.sender);
+            long balance = extract("Blu", source.rawBody);
+            long event = balance >= 0 && source.arrivalTime > 0
+                    && BankRules.extractAccount("Blu", source.rawBody) == null
+                ? MessageDate.eventTime(source.rawBody, source.arrivalTime, calendar) : -1;
+            // The archive can have a real balance in raw SMS without a balance observation.
+            if (sameSender && balance == saved.amount && event == saved.date) {
+                competingBalance[0] = true;
+                return;
+            }
+            BluBalanceSource key = new BluBalanceSource(source.sender, source.rawBody, source.arrivalTime);
             for (SourceStore.BalanceObservation old : balances) {
                 if (!"Blu".equals(old.bank) || old.account != null) continue;
-                if (old.date == saved.date && old.balance == saved.amount
-                        && java.util.Objects.equals(saved.sender, source.sender)) {
-                    matchingSources.add(key);
-                    if (isRejectedBluCampaign(source.bank, source.rawBody))
-                        campaignSources.add(key);
+                if (sameSender && old.date == saved.date && old.balance == saved.amount) {
+                    if (!isRejectedBluCampaign("Blu", source.rawBody)) {
+                        competingBalance[0] = true;
+                        return;
+                    }
+                    observedCampaigns.add(key);
                 }
-                if (inboxSources.contains(key) || source.arrivalTime <= 0 || source.arrivalTime > now
+                if (inboxSources.contains(key) || event < 0 || source.arrivalTime > now
+                        || balance != old.balance || event != old.date
                         || (newestRetained[0] != null && (old.date < (Long) newestRetained[0][2]
                             || (old.date == (Long) newestRetained[0][2]
-                                && source.arrivalTime <= retainedArrival[0])))
-                        || extract("Blu", source.rawBody) != old.balance
-                        || BankRules.extractAccount("Blu", source.rawBody) != null
-                        || MessageDate.eventTime(source.rawBody, source.arrivalTime,
-                            BankRules.calendar("Blu")) != old.date) continue;
+                                && source.arrivalTime <= retainedArrival[0])))) continue;
                 newestRetained[0] = new Object[]{source.sender, source.rawBody, old.date};
                 retainedArrival[0] = source.arrivalTime;
             }
         });
-        if (matchingSources.size() != 1 || !campaignSources.containsAll(matchingSources)) return null;
+        // Prefer an observation of the old parse. Older installations may only have the inbox
+        // source: accept that fallback only when a single exact message reproduces the saved tuple.
+        Set<BluBalanceSource> proof = observedCampaigns.isEmpty() ? inboxCampaigns : observedCampaigns;
+        if (competingBalance[0] || proof.size() != 1) return null;
         current.remove("Blu");
         if (newestRetained[0] != null) {
             long retainedDate = (Long) newestRetained[0][2];
