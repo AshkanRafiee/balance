@@ -2380,10 +2380,9 @@ public class HistoryScanTest {
 
         clearInbox();
         seed(BluMessages.SENDER, "بلو\nموجودی: 1,200,000 ریال", T - 1000);
-        markHistoryRulesOutdated(contaminated.date);
-        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
         long following = contaminated.date + 180_000;
         seed(BluMessages.SENDER, "بلو\nپرداخت انجام شد\nموجودی: 800,000 ریال", following);
+        markHistoryRulesOutdated(contaminated.date);
         assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
         saved = BalanceData.readTransactions(ctx);
         assertEquals(2, amountsOf(saved, -100_000L));
@@ -2409,6 +2408,35 @@ public class HistoryScanTest {
         markHistoryRulesOutdated(contaminated.date);
         assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
         assertEquals(1, BalanceData.readTransactions(ctx).size());
+
+        clearInbox();
+        seed(BluMessages.SENDER, "بلو\nواریز: 200,000 ریال\nموجودی: 1,200,000 ریال",
+            contaminated.date + 95_000);
+        seed(BluMessages.SENDER, body, contaminated.date + 100_000);
+        markHistoryRulesOutdated(contaminated.date);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        List<Transaction> finalHistory = BalanceData.readTransactions(ctx);
+        assertEquals(3, finalHistory.size());
+        assertEquals(contaminated.date + 100_000,
+            transactionOfAmount(finalHistory, -200_000L).date);
+        assertTrue(Residual.between(finalHistory).isEmpty());
+    }
+
+    @Test public void bluCampaignRepairIgnoresAReplayObservationOnCampaignRedelivery()
+            throws Exception {
+        Transaction previous = retainBluPredecessor();
+        Transaction campaign = retainLegacyBluCampaign(T + 1000, previous.balance);
+        SourceStore.Source redelivery = SourceStore.capture(ctx, BluMessages.SENDER,
+            BLU_LEGACY_CAMPAIGN, T + 2000, 0);
+        assertNotNull(redelivery);
+        assertTrue(SourceStore.observeTransaction(ctx, redelivery, 0, campaign));
+        assertTrue(BalanceData.writeTransactions(ctx, java.util.Arrays.asList(previous, campaign)));
+        markHistoryRulesOutdated(campaign.date);
+
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(1, saved.size());
+        assertEquals(previous.sig, saved.get(0).sig);
     }
 
     @Test public void bluCampaignRepairUsesRetainedPredecessorForFirstSeenSuccessor()
