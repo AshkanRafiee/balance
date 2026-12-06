@@ -167,13 +167,13 @@ final class BalanceData {
 
     /** Initialized on the first SMS parse, independently of preferences and stored balances. */
     private static final class SmsPatterns {
+        // Normalization strips Persian joiners and folds NBSP into space. Recognize known
+        // account and possessive forms, while keeping "موجودیت" outside the label vocabulary.
         private static final Pattern balance = Pattern.compile(
-            "(?<!\\p{L})(?:\u0645\u0648\u062c\u0648\u062f\u06cc \u062d\u0633\u0627\u0628" +
-            "|\u0645\u0627\u0646\u062f\u0647 \u062d\u0633\u0627\u0628" +
-            "|\u0645\u0648\u062c\u0648\u062f\u06cc" +
-            "|\u0645\u0627\u0646\u062f\u0647" +
-            "|available balance|balance|bal)(?!\\p{L})" +
-            "[^\\d]{0,12}?([0-9][0-9,]*)",
+            "(?<!\\p{L})(?:(?:موجودی|مانده)"
+                + "(?:ی?[ \\t]*حساب(?:[متش](?:ان)?)?|مان|تان|شان|ام|ات|اش)?"
+                + "|available balance|balance|bal)(?!\\p{L})"
+                + "[^\\d]{0,12}?([0-9][0-9,]*)",
             Pattern.CASE_INSENSITIVE);
         private static final Pattern otp = Pattern.compile(
             "(?<![\u0621-\u0640A-Za-z])" +

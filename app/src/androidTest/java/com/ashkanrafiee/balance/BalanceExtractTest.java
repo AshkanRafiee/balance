@@ -30,6 +30,32 @@ public class BalanceExtractTest {
         assertEquals(300000L, BalanceData.extract("\u0645\u0648\u062C\u0648\u062F\u06CC: 300,000"));
     }
 
+    @Test public void extract_persianAccountLabels_acceptJoinedAndSpacedForms() {
+        for (String label : new String[]{
+            "موجودی\u200Cحساب", "مانده\u200Cی حساب", "ماندهٔ حساب",
+            "موجودی\tحساب", "مانده\u00A0حساب", "موجودي\u200Dحساب"
+        }) {
+            assertEquals(label, 1_250_000L, BalanceData.extract(label + " مشتری: ۱٬۲۵۰٬۰۰۰ ریال"));
+        }
+    }
+
+    @Test public void extract_persianBalanceLabels_acceptPossessives() {
+        for (String label : new String[]{
+            "موجودی\u200Cتان", "موجودی\u200Cام", "مانده\u200Cشان",
+            "موجودی\u200Cحساب\u200Cتان", "مانده\u200Cی حسابتان"
+        }) {
+            assertEquals(label, 900L, BalanceData.extract(label + ": ۹۰۰ ریال"));
+        }
+    }
+
+    @Test public void extract_persianBalanceLabels_stillRequireLetterBoundaries() {
+        assertEquals(-1L, BalanceData.extract("ناموجودی\u200Cتان: ۲"));
+        assertEquals(-1L, BalanceData.extract("موجودی\u200Cتانما: ۲"));
+        assertEquals(-1L, BalanceData.extract("موجودی\u200Cحسابداری: ۲"));
+        assertEquals(-1L, BalanceData.extract("مانده\u200Cیاد: ۲"));
+        assertEquals(-1L, BalanceData.extract("روی موجودیت ۲ بار حساب کن"));
+    }
+
     // ---- English balance messages ------------------------------------------------------
     @Test public void extract_englishAvailableBalance() {
         assertEquals(5000L, BalanceData.extract("Your available balance is 5,000"));
@@ -146,6 +172,17 @@ public class BalanceExtractTest {
         assertNotNull(t);
         assertEquals(-500_000L, t.amount);
         assertEquals(Long.valueOf(1_250_000L), t.balance);
+    }
+
+    @Test public void parseMovement_bluFixtureKeepsTheJoinedBalanceSeparateFromTheWithdrawal() {
+        for (String label : new String[]{"موجودی\u200Cحساب", "مانده\u200Cی حساب", "موجودی\u200Cتان"}) {
+            String body = BluMessages.WITHDRAWAL.replace("موجودی:", label + ":");
+            Transaction t = BalanceData.parseMovement("Blu", BluMessages.SENDER,
+                body, 1700000000000L, false, 0L);
+            assertNotNull(label, t);
+            assertEquals(label, -6_666_000L, t.amount);
+            assertEquals(label, Long.valueOf(12_345_683L), t.balance);
+        }
     }
 
     @Test public void parseMovement_noStatedBalance_isNotRecordedAtAll() {
