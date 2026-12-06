@@ -50,6 +50,12 @@ public class BluReportedFormatsTest {
         }
     }
 
+    @Test public void bareRialMovementCanEqualTheBalance() {
+        String body = "بلو\nبرداشت پول\nکاربر نمونه عزیز، 742 ریال از حساب شما پرید.\n"
+            + "موجودی: 742 ریال\nمانده: 1,23 ریال\n۹:۱۴\n۱۴۰۵.۰۷.۰۶";
+        assertMovement(body, -742L, 742L, persian(1405, 7, 6, 9, 14));
+    }
+
     @Test public void withdrawal_shortBalance_keepsMovementSeparate() {
         String body = "بلو\n"
             + "برداشت پول\n"

@@ -1,3 +1,3 @@
-• Fixed a Blu promotion that could show as a balance or cause incorrect Unaccounted entries. Saved figures are corrected when the bank messages support the correction.
+• Balance checks that an SMS states a complete balance amount before saving it. The Blu promotion is ignored, and affected figures are repaired when the bank messages support the correction.
 • Tap the Balance card in About to read what’s new.
 • Improved Persian text and the year headings in History.

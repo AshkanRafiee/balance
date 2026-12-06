@@ -352,7 +352,7 @@ final class BankRules {
         v = v * 31 + TextNormalizer.VERSION.hashCode();
         // Amount parsing changed outside the bank tables; re-read available SMS on upgrade.
         v = v * 31 + MOVEMENT_LAYOUT_VERSION.hashCode();
-        v = v * 31 + "balance-label-boundaries-v2".hashCode();
+        v = v * 31 + "balance-monetary-field-v3".hashCode();
         v = v * 31 + MOFID_HEADER.pattern().hashCode();
         v = v * 31 + MOFID_HAMI_ACCOUNT.pattern().hashCode();
         v = v * 31 + AUTH_AMOUNT.pattern().hashCode();

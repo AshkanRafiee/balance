@@ -168,20 +168,6 @@ final class BalanceData {
 
     /** Initialized on the first SMS parse, independently of preferences and stored balances. */
     private static final class SmsPatterns {
-        private static final String PERSIAN_BALANCE_LABEL = "(?:موجودی|مانده)"
-            + "(?:ی?[ \\t]*حساب(?:[متش](?:ان)?)?|مان|تان|شان|ام|ات|اش)?";
-        // Normalization strips Persian joiners and folds NBSP into space. Recognize known
-        // account and possessive forms, while keeping "موجودیت" outside the label vocabulary.
-        private static final Pattern balance = Pattern.compile(
-            "(?<!\\p{L})(?:" + PERSIAN_BALANCE_LABEL
-                + "|available balance|balance|bal)(?!\\p{L})"
-                + "[^\\d]{0,12}?([0-9][0-9,]*)",
-            Pattern.CASE_INSENSITIVE);
-        // A recovery anchor must state the amount on one line; the broad extractor can also
-        // read a clock following a balance label on a different line.
-        private static final Pattern bluRepairBalanceLine = Pattern.compile(
-            "\\h*" + PERSIAN_BALANCE_LABEL + "(?:\\h+شما)?\\h*:?\\h*"
-                + "(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\\h*ریال)?\\h*\\.?\\h*");
         private static final Pattern otp = Pattern.compile(
             "(?<![\u0621-\u0640A-Za-z])" +
             "(?:\u0631\u0645\u0632|\u067e\u0648\u06cc\u0627" +
@@ -1080,14 +1066,14 @@ final class BalanceData {
     }
 
     private static boolean write(Context context, LinkedHashMap<String, Bank> map,
-            Bank retractedCampaignBalance) {
+            Bank expectedRemoval) {
         try {
             String existing = DataGeneration.dataPrefs(context).getString(KEY_BALANCES, null);
             if (map.isEmpty() && existing != null) {
                 boolean legacy = existing.indexOf('{') == 0;
                 String json = legacy ? existing : decrypt(existing);
                 boolean alreadyEmpty = json.matches("[ \\t\\r\\n]*\\{[ \\t\\r\\n]*\\}[ \\t\\r\\n]*");
-                if (!alreadyEmpty && !isOnlyRetractedBalance(json, retractedCampaignBalance)) {
+                if (!alreadyEmpty && !isOnlyRetractedBalance(json, expectedRemoval)) {
                     Log.w(TAG, "refusing to persist empty balances over existing data");
                     return false;
                 }
@@ -1108,7 +1094,7 @@ final class BalanceData {
         org.json.JSONTokener tokener = new org.json.JSONTokener(json);
         if (!(tokener.nextValue() instanceof JSONObject) || tokener.nextClean() != 0) return false;
         Map<String, Bank> previous = parse(json);
-        Bank old = previous.get("Blu");
+        Bank old = previous.get(storageKey(retracted.name, retracted.account));
         return previous.size() == 1 && old != null && sameBank(old, retracted);
     }
 
@@ -1976,22 +1962,22 @@ final class BalanceData {
         if (!editor.commit()) throw new Exception("Blu restore repair request could not be saved");
     }
 
-    /** This promotion was previously read as both a balance and, after a balance, a movement. */
+    // Frozen evidence for the one known historical false parse. New SMS never use this pattern.
+    private static final String BLU_CAMPAIGN_LINK = "https://campaign.blubank.com/2x";
     private static final Pattern LEGACY_CAMPAIGN_BALANCE = Pattern.compile(
         "(?:موجودی حساب|مانده حساب|موجودی|مانده|available balance|balance|bal)"
             + "[^\\d]{0,12}?([0-9][0-9,]*)", Pattern.CASE_INSENSITIVE);
 
     private static boolean isRejectedBluCampaign(String bank, String body) {
-        if (!"Blu".equals(bank) || body == null) return false;
+        if (!"Blu".equals(bank) || body == null || !body.contains(BLU_CAMPAIGN_LINK)) return false;
         String normalized = normalizeLetters(body);
         String headline = "روی موجودیت 2 بار حساب کن";
-        if (!normalized.contains(headline) || !normalized.contains("https://campaign.blubank.com/2x"))
-            return false;
+        if (!normalized.contains(headline)) return false;
         boolean hasHeadline = false;
         boolean hasLink = false;
         for (String line : normalized.split("\\r\\n|\\r|\\n")) {
             hasHeadline |= line.trim().equals(headline);
-            hasLink |= line.trim().equals("https://campaign.blubank.com/2x");
+            hasLink |= line.trim().equals(BLU_CAMPAIGN_LINK);
         }
         if (!hasHeadline || !hasLink || SmsPatterns.otp.matcher(normalized).find()) return false;
         String oldBalance = lastGroup(LEGACY_CAMPAIGN_BALANCE, normalized);
@@ -2034,6 +2020,8 @@ final class BalanceData {
         boolean[] competingBalance = {false};
         Object[][] newestRetained = {null};
         long[] retainedArrival = {0};
+        long[] retainedAmount = {0};
+        boolean[] retainedTie = {false};
         SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
             if (competingBalance[0] || !"Blu".equals(source.bank)
                     || !"Blu".equals(BankRules.resolve(source.sender))) return;
@@ -2058,13 +2046,20 @@ final class BalanceData {
                     observedCampaigns.add(key);
                 }
                 if (inboxSources.contains(key) || event < 0 || source.arrivalTime > now
-                        || balance != old.balance || event != old.date
-                        || bluRepairStatedBalance(source.rawBody) != balance
-                        || (newestRetained[0] != null && (old.date < (Long) newestRetained[0][2]
-                            || (old.date == (Long) newestRetained[0][2]
-                                && source.arrivalTime <= retainedArrival[0])))) continue;
+                        || balance != old.balance || event != old.date) continue;
+                if (newestRetained[0] != null) {
+                    long retainedDate = (Long) newestRetained[0][2];
+                    if (event < retainedDate
+                            || (event == retainedDate && source.arrivalTime < retainedArrival[0])) continue;
+                    if (event == retainedDate && source.arrivalTime == retainedArrival[0]) {
+                        retainedTie[0] |= balance != retainedAmount[0];
+                        continue;
+                    }
+                }
                 newestRetained[0] = new Object[]{source.sender, source.rawBody, old.date};
                 retainedArrival[0] = source.arrivalTime;
+                retainedAmount[0] = balance;
+                retainedTie[0] = false;
             }
         });
         // Prefer an observation of the old parse. Older installations may only have the inbox
@@ -2072,16 +2067,11 @@ final class BalanceData {
         Set<BluBalanceSource> proof = observedCampaigns.isEmpty() ? inboxCampaigns : observedCampaigns;
         if (competingBalance[0] || proof.size() != 1) return null;
         current.remove("Blu");
-        List<Object[]> rows = rowsByKey.get("Blu");
-        if (rows != null) {
-            rows.removeIf(row -> bluRepairStatedBalance((String) row[1]) < 0);
-            if (rows.isEmpty()) rowsByKey.remove("Blu");
-        }
-        if (newestRetained[0] != null) {
+        if (newestRetained[0] != null && !retainedTie[0]) {
             long retainedDate = (Long) newestRetained[0][2];
             boolean inboxWinsTie = inbox.stream().anyMatch(source -> "Blu".equals(source.balanceBank)
                 && source.balanceAccount == null && source.balanceDate == retainedDate
-                && source.arrival >= retainedArrival[0] && bluRepairStatedBalance(source.body) >= 0);
+                && source.arrival >= retainedArrival[0]);
             List<Object[]> replacements = rowsByKey.computeIfAbsent("Blu", key -> new ArrayList<>());
             replacements.add(inboxWinsTie ? replacements.size() : 0, newestRetained[0]);
         }
@@ -2130,16 +2120,6 @@ final class BalanceData {
         return bluRepairBodyKey(sender, body) + "\0" + date;
     }
 
-    private static long bluRepairStatedBalance(String body) {
-        long balance = extract("Blu", body);
-        if (balance < 0) return -1;
-        for (String line : normalizeLetters(body).split("\\r\\n|\\r|\\n")) {
-            if (SmsPatterns.bluRepairBalanceLine.matcher(line).matches() && extract(line) == balance)
-                return balance;
-        }
-        return -1;
-    }
-
     /** Re-prove affected movements from their messages, including messages deleted from the inbox. */
     private static BluHistoryRepair repairBluCampaignHistory(Context context, List<Transaction> stored,
             List<SourceEvidence> inbox, List<Object[]> rows, Set<String> deferredIdentities, long now)
@@ -2161,6 +2141,7 @@ final class BalanceData {
         java.util.NavigableMap<Long, SourceEvidence> statements = new java.util.TreeMap<>();
         Set<Transaction> retracted = new HashSet<>();
         Set<Transaction> competing = new HashSet<>();
+        Map<Transaction, Set<String>> observedSuccessorEvents = new HashMap<>();
         Map<String, Set<Long>> recordedCampaignSeeds = new HashMap<>();
         for (SourceEvidence source : inbox) {
             addBluHistoryStatement(source, now, physicalSources, statements);
@@ -2172,16 +2153,24 @@ final class BalanceData {
             addBluHistoryStatement(evidence, now, physicalSources, statements);
             protectGenuineBluTwoRialMovement(evidence, now, candidates, competing);
             boolean campaign = isRejectedBluCampaign(source.bank, source.rawBody);
+            long eventDate = MessageDate.eventTime(source.rawBody, source.arrivalTime,
+                BankRules.calendar("Blu"));
+            String content = contentHash(source.sender, source.rawBody);
             for (SourceStore.TransactionObservation observation : transactions) {
                 Transaction observed = observation.transaction;
                 if (!"Blu".equals(observed.bank) || observed.account != null || observed.content == null
-                        || observed.balance == null || observed.balance != BLU_CAMPAIGN_FALSE_BALANCE)
+                        || observed.balance == null)
                     continue;
                 List<Transaction> possible = candidates.get(campaignHistoryEvent(observed.content, observed.date));
-                boolean exactCampaign = campaign
-                    && observed.content.equals(contentHash(source.sender, source.rawBody))
-                    && observed.date == MessageDate.eventTime(source.rawBody, source.arrivalTime,
-                        BankRules.calendar("Blu"));
+                boolean exactEvent = observed.content.equals(content) && observed.date == eventDate;
+                if (!campaign && exactEvent && possible != null) {
+                    String event = bluRepairEventKey(source.sender, source.rawBody, eventDate);
+                    for (Transaction old : possible)
+                        if (sameParse(old, observed))
+                            observedSuccessorEvents.computeIfAbsent(old, key -> new HashSet<>()).add(event);
+                }
+                if (observed.balance != BLU_CAMPAIGN_FALSE_BALANCE) continue;
+                boolean exactCampaign = campaign && exactEvent;
                 // Old history could give a clockless redelivery the original campaign's date.
                 // That observation proves neither this delivery's event nor a genuine competitor.
                 if (possible != null && (!campaign || exactCampaign)) {
@@ -2212,7 +2201,7 @@ final class BalanceData {
         statements.forEach((date, evidence) -> {
             if (evidence == null || !isRejectedBluCampaign("Blu", evidence.body)) {
                 aliasBalances.computeIfAbsent(date, key -> new HashSet<>())
-                    .add(evidence == null ? -1 : bluRepairStatedBalance(evidence.body));
+                    .add(evidence == null ? -1 : extract("Blu", evidence.body));
             }
         });
         for (Object[] row : rows) {
@@ -2240,7 +2229,7 @@ final class BalanceData {
             SourceEvidence preceding = previous;
             previous = source;
             if (isRejectedBluCampaign("Blu", source.body)) continue;
-            long stated = bluRepairStatedBalance(source.body);
+            long stated = extract("Blu", source.body);
             if (stated < 0) {
                 unverifiedSinceGenuine = true;
                 continue;
@@ -2266,7 +2255,7 @@ final class BalanceData {
 
             long genuineBalance;
             if (preceding == genuinePredecessor && deferred && !requireRecordedSeed) {
-                genuineBalance = bluRepairStatedBalance(genuinePredecessor.body);
+                genuineBalance = extract("Blu", genuinePredecessor.body);
                 if (!consistentBluPredecessor(genuineBalance, predecessorDate, date, storedBalances))
                     continue;
             } else {
@@ -2290,7 +2279,7 @@ final class BalanceData {
                         addBluHistoryReplay(inbox, rows, source, date);
                     }
                     if (inboxEvents.contains(event) || deferred || seen)
-                        repair.rememberSeed(bluRepairStatedBalance(source.body), date);
+                        repair.rememberSeed(stated, date);
                     if (deferred) repair.completedDeferred.add(pending);
                 }
                 continue;
@@ -2308,9 +2297,11 @@ final class BalanceData {
                 continue;
             }
             if (!recordedCampaignSeeds.containsKey(bluRepairEventKey(
-                    preceding.sender, preceding.body, preceding.arrival))) {
-                // A raw campaign alone does not prove that the old History scan used its 2 rials.
-                // Keep the existing movement rather than replacing it with an inbox-only delta.
+                    preceding.sender, preceding.body, preceding.arrival))
+                    || possible.stream().filter(old -> sameParse(old, contaminated)).anyMatch(old ->
+                        !java.util.Collections.singleton(event).equals(observedSuccessorEvents.get(old)))) {
+                // Raw content alone proves neither that old History used the campaign nor that
+                // this physical statement produced the saved movement.
                 applyBluRedeliveryOverride(repair, source, date, null, inboxRowsByContent, aliasBalances);
                 continue;
             }
@@ -2329,7 +2320,7 @@ final class BalanceData {
             if (corrected == null)
                 applyBluRedeliveryOverride(repair, source, date, null, inboxRowsByContent, aliasBalances);
             repair.reparsed.put(event, corrected);
-            repair.rememberSeed(bluRepairStatedBalance(source.body), date);
+            repair.rememberSeed(stated, date);
             if (deferred) repair.completedDeferred.add(pending);
         }
         if (lastGenuine != null && previous != null && lastGenuine.arrival < previous.arrival) {
@@ -2357,7 +2348,7 @@ final class BalanceData {
             long before, boolean requireRecordedSeed, java.util.NavigableMap<Long, Set<Long>> storedBalances,
             Map<String, Set<Long>> recordedCampaignSeeds) {
         if (!isRejectedBluCampaign("Blu", preceding.body)) return -1;
-        long balance = bluRepairStatedBalance(genuine.body);
+        long balance = extract("Blu", genuine.body);
         if (!consistentBluPredecessor(balance, date, before, storedBalances)) return -1;
         Set<Long> campaignSeeds = recordedCampaignSeeds.get(
             bluRepairEventKey(preceding.sender, preceding.body, preceding.arrival));
@@ -2385,7 +2376,7 @@ final class BalanceData {
             java.util.NavigableMap<Long, Set<Long>> aliasBalances) {
         boolean clockless = originalDate < Long.MAX_VALUE && MessageDate.eventTime(
             source.body, originalDate + 1, BankRules.calendar("Blu")) != originalDate;
-        long balance = bluRepairStatedBalance(source.body);
+        long balance = extract("Blu", source.body);
         boolean present = false;
         for (Object[] row : inboxRowsByContent.getOrDefault(contentHash(source.sender, source.body),
                 java.util.Collections.emptyList())) {
@@ -2395,7 +2386,7 @@ final class BalanceData {
                 || (clockless && date > originalDate && dateDistance(date, originalDate) <= DUPLICATE_DELIVERY_MS);
             if (!sameEvent || !source.sender.equals(delivery.sender)
                     || BankRules.extractAccount("Blu", delivery.body) != null
-                    || bluRepairStatedBalance(delivery.body) != balance
+                    || extract("Blu", delivery.body) != balance
                     || extractTransaction(delivery.body) != null) continue;
             String event = bluRepairEventKey(delivery.sender, delivery.body, date);
             if (date > originalDate && aliasBalances.subMap(originalDate, false, date, false)
@@ -3203,7 +3194,7 @@ final class BalanceData {
                         : deferred ? null : parseMovement(bank, sender, body, date,
                             canDelta, last != null ? last : 0);
                     if (deferred) {
-                        long stated = bluRepairStatedBalance(body);
+                        long stated = extract(bank, body);
                         if (stated >= 0 && parseMovement(bank, sender, body, date, true,
                                 stated == 0 ? 1 : 0) != null)
                             queuedBlu |= deferredBlu.add(sourceRecoveryIdentity(evidence));
@@ -4446,14 +4437,9 @@ final class BalanceData {
      *  same form for the OTP guard, so a code spelled either way is still refused. */
     static long extract(String raw) {
         if (raw == null) return -1;
-        String s = normalizeLetters(digits(raw.replace("\u066C", ",").replace("\u060C", ",")));
+        String s = normalizeLetters(raw);
         if (SmsPatterns.otp.matcher(s).find()) return -1;
-        Matcher m = SmsPatterns.balance.matcher(s);
-        String n = null;
-        while (m.find()) n = m.group(1);
-        if (n == null) return -1;
-        try { return Long.parseLong(n.replace(",", "")); }
-        catch (Exception e) { return -1; }
+        return SmsBalanceField.lastBalance(s);
     }
 
     /** Parses a signed transaction amount (in rials) from a bank message, or null if the message does
@@ -4476,7 +4462,7 @@ final class BalanceData {
         if (raw == null) return null;
         String s = normalizeLetters(raw);
         if (SmsPatterns.otp.matcher(s).find()) return null;
-        String n = s;
+        String n = SmsBalanceField.withoutBalancesAndLinks(s);
 
         long amount = -1;
         int sign = 0;
@@ -4571,13 +4557,8 @@ final class BalanceData {
             }
         }
 
-        // 4) A bare number adjacent to "ریال", excluding the resulting balance itself.
+        // 4) A bare number adjacent to "ریال"; balance fields were removed above.
         if (amount <= 0) {
-            Matcher mb = SmsPatterns.balance.matcher(n);
-            while (mb.find()) {
-                String v = mb.group(1);
-                n = n.replace(v, "").replace(v.replace(",", ""), "");
-            }
             Matcher mc = SmsPatterns.rialAmount.matcher(n);
             long best = -1;
             while (mc.find()) best = Math.max(best, toLong(mc.group(1)));

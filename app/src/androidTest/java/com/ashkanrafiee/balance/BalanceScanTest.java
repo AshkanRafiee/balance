@@ -347,6 +347,18 @@ public class BalanceScanTest {
         assertEquals(BluMessages.SENDER, restored.sender);
     }
 
+    @Test public void bluCampaignRepairDoesNotChooseBetweenConflictingArchivedBalancesAtSameTime()
+            throws Exception {
+        long date = T + 1000;
+        writeLegacyBluBalance(date);
+        retainBluBalance(BLU_LEGACY_CAMPAIGN, date, 2L);
+        retainBluBalance("بلو\nموجودی: 87,654 ریال", T, 87_654L);
+        retainBluBalance("بلو\nموجودی: 54,321 ریال", T, 54_321L);
+
+        assertTrue(BalanceData.scanSmsOutcome(ctx, new LinkedHashMap<>(), null).succeeded());
+        assertFalse(BalanceData.read(ctx).containsKey("Blu"));
+    }
+
     @Test public void bluCampaignRulesReparseClearsOnlyProvenSnapshot() throws Exception {
         long date = T + 1000;
         writeLegacyBluBalance(date);

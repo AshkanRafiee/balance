@@ -2204,6 +2204,28 @@ public class HistoryScanTest {
         "بلو\nواریز: 100,000 ریال\nموجودی: 1,000,000 ریال";
     private static final String BLU_CLOCKLESS_SUCCESSOR = "بلو\nپرداخت انجام شد\nموجودی: 900,000 ریال";
 
+    @Test public void invalidBalanceFieldsDoNotReplaceABalanceOrSeedTheNextMovement() throws Exception {
+        String sender = "Mellat";
+        seed(sender, "واریز: 100 ریال\nمانده: 1,000 ریال", T);
+        seed(sender, "اطلاعیه افزایش موجودی\nمانده:\n09:14", T + 1000);
+        seed(sender, "اطلاعیه افزایش موجودی\nمانده: 1,23 ریال", T + 2000);
+
+        assertTrue(BalanceData.scanSmsOutcome(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
+        Bank snapshot = BalanceData.read(ctx).get("Mellat");
+        assertNotNull(snapshot);
+        assertEquals(1_000L, snapshot.amount);
+        assertEquals(T, snapshot.date);
+        assertEquals(1L, SourceStore.balanceObservationCount(ctx));
+        assertEquals(1, BalanceData.scanHistory(ctx));
+
+        seed(sender, "برداشت انجام شد\nمانده: 900 ریال", T + 3000);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(2, saved.size());
+        assertEquals(Long.valueOf(900L), transactionOfAmount(saved, -100L).balance);
+        assertTrue(Residual.between(saved).isEmpty());
+    }
+
     @Test public void bluCampaignAfterGenuineBalanceDoesNotProduceAHistoryMovement() throws Exception {
         seed(BluMessages.SENDER, BLU_CAMPAIGN_PREDECESSOR, T);
         seed(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN, T + 1000);
@@ -2582,6 +2604,26 @@ public class HistoryScanTest {
         List<Transaction> saved = BalanceData.readTransactions(ctx);
         assertEquals(2, saved.size());
         assertEquals(payment.date, transactionOfAmount(saved, 899_998L).date);
+    }
+
+    @Test public void bluCampaignRepairDoesNotReplaceMovementWithoutAnExactOldObservation()
+            throws Exception {
+        Transaction previous = retainBluPredecessor();
+        Transaction campaign = retainLegacyBluCampaign(T + 1000, previous.balance);
+        Transaction payment = BalanceData.parseMovement("Blu", BluMessages.SENDER,
+            BLU_CLOCKLESS_SUCCESSOR, T + 2000, true, 2);
+        assertNotNull(payment);
+        // A raw source with a matching normalized digest alone does not establish that it
+        // produced the existing movement. Its projection might predate source capture.
+        seed(BluMessages.SENDER, BLU_CLOCKLESS_SUCCESSOR + " ", payment.date);
+        assertTrue(BalanceData.writeTransactions(ctx, java.util.Arrays.asList(
+            previous, campaign, payment)));
+        markHistoryRulesOutdated(payment.date);
+
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(2, saved.size());
+        assertEquals(payment.sig, transactionOfAmount(saved, 899_998L).sig);
     }
 
     @Test public void bluCampaignRepairDoesNotUseAnArchivedClockAsABalance() throws Exception {

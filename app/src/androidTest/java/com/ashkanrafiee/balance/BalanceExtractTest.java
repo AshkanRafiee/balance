@@ -64,6 +64,7 @@ public class BalanceExtractTest {
 
     @Test public void extract_shortEnglishKeywordBal() {
         assertEquals(500L, BalanceData.extract("bal 500"));
+        assertEquals(1_234L, BalanceData.extract("Balance: 1,234 rials"));
     }
 
     // ---- Persian/Arabic digits ---------------------------------------------------------
@@ -132,12 +133,36 @@ public class BalanceExtractTest {
         assertEquals(0L, BalanceData.extract("\u0645\u0648\u062C\u0648\u062F\u06CC: 0"));
     }
 
-    @Test public void extract_decimalPoints_usesIntegerPart() {
-        assertEquals(1L, BalanceData.extract("\u0645\u0648\u062C\u0648\u062F\u06CC: 1.5"));
+    @Test public void extractRejectsNumbersThatAreNotCompleteWholeBalances() {
+        for (String token : new String[]{
+            "۰۹:۱۴", "09:14:30", "1405/07/06", "1405.07.06", "0706-11:48",
+            "1,23", "12,,345", "۱٬۲۳۴٬۵۶", "۱٬۲۳۴٬", "1,234, +567", "1.5", "۱٫۵", "-500", "500−",
+            "۲ بار", "۲ برابر", "2x", "2%", "12345678901234567890"
+        }) {
+            assertEquals(token, -1L, BalanceData.extract("موجودی حساب شما: " + token));
+        }
     }
 
-    @Test public void extract_negativeSign_lost() {
-        assertEquals(500L, BalanceData.extract("\u0645\u0648\u062C\u0648\u062F\u06CC \u062D\u0633\u0627\u0628 \u0634\u0645\u0627: -500"));
+    @Test public void extractNeverLooksForAnAmountOnAnotherLineOrInProse() {
+        for (String newline : new String[]{"\n", "\r\n", "\r"}) {
+            assertEquals(-1L, BalanceData.extract("مانده:" + newline + "09:14"));
+            assertEquals(-1L, BalanceData.extract("مانده:" + newline + "900,000"));
+        }
+        assertEquals(-1L, BalanceData.extract("موجودی لازم برای دریافت جایزه: ۲ ریال"));
+        assertEquals(-1L, BalanceData.extract("Mellat", "افزایش موجودی ۲ برابر می‌شود"));
+        assertEquals(-1L, BalanceData.extract("Mellat", "روی موجودی ۲ ریال"));
+        assertEquals(-1L, BalanceData.extract("https://example.test/offer?balance=2"));
+        assertEquals(900L, BalanceData.extract("مانده: 900 ریال\nhttps://example.test/offer?balance=2"));
+        assertEquals(2L, BalanceData.extract("Mellat", "موجودی: ۲ ریال"));
+    }
+
+    @Test public void extractLastValidFieldIgnoresLaterMalformedOrOverflowingFields() {
+        for (String invalid : new String[]{"۰۹:۱۴", "1,23", "12345678901234567890"}) {
+            assertEquals(invalid, 900L, BalanceData.extract("مانده: 900 ریال\nموجودی: " + invalid));
+        }
+        assertEquals(900_000L, BalanceData.extract("برداشت45,500 مانده 900,000"));
+        assertEquals(3_000_000L, BalanceData.extract(
+            "مبلغ 200,000 ریال به حساب شما واریز شد، موجودی: 3,000,000 ریال شماره پیگیری:123456"));
     }
 
     @Test public void extract_numberTooFarFromKeyword_returnsMinusOne() {
@@ -192,6 +217,15 @@ public class BalanceExtractTest {
         // between two messages that merely looked like statements.
         assertNull(BalanceData.parseMovement("Mellat", "10002533",
             "مبلغ 500,000-\nاز حساب شما برداشت شد", 1700000000000L, false, 0L));
+    }
+
+    @Test public void malformedBalanceFragmentsCannotBecomeMovementAmounts() {
+        String reportedBalance = "مانده: 900 ریال\n";
+        assertNull(BalanceData.extractTransaction(reportedBalance + "موجودی: 1,234, +567"));
+        assertNull(BalanceData.extractTransaction(reportedBalance + "موجودی: 1,234,+567"));
+        assertNull(BalanceData.extractTransaction("موجودی: 900 ریال +567"));
+        assertNull(BalanceData.extractTransaction("پرداخت انجام شد\n" + reportedBalance
+            + "موجودی: 1, 234 ریال"));
     }
 
     @Test public void parseMovement_zeroBalance_isKeptAsStated() {
