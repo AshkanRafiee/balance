@@ -19,6 +19,36 @@ public class BluReportedFormatsTest {
     private static final String SENDER = BluMessages.SENDER;
     private static final long ARRIVAL = persian(1405, 7, 8, 12, 0);
 
+    @Test public void doubleBalanceCampaign_doesNotStateABalance() {
+        String body = "بلو\n"
+            + "روی موجودیت ۲ بار حساب کن\n"
+            + "هر دقیقه موجودی یک نفر در بلو، دو برابر می‌شود.\n"
+            + "با افزایش موجودی، می‌توانید مبلغ جایزه خود را بالاتر ببرید.\n"
+            + "https://campaign.blubank.com/2x";
+        assertEquals(-1L, BalanceData.extract(body));
+        assertEquals(-1L, BalanceData.extract(BANK, body));
+        assertNull(BalanceData.parseMovement(BANK, SENDER, body, ARRIVAL, false, 0));
+        assertEquals(12_345_683L, BalanceData.extract(BANK, BluMessages.WITHDRAWAL + "\n" + body));
+    }
+
+    @Test public void balanceLabelInsideAWord_isNotMatched() {
+        assertEquals(-1L, BalanceData.extract("ناموجودی: ۲"));
+        assertEquals(-1L, BalanceData.extract("rebalance: 2"));
+        assertEquals(-1L, BalanceData.extract("balances: 2"));
+    }
+
+    @Test public void withdrawal_withCombinedOrCompactBalance_keepsMovementSeparate() {
+        for (String balanceLine : new String[]{"موجودی حساب: ۷۴۲ ریال", "موجودی۷۴۲ ریال"}) {
+            String body = "بلو\n"
+                + "برداشت پول\n"
+                + "کاربر نمونه عزیز، 135,000 ریال از حساب شما پرید.\n"
+                + balanceLine + "\n"
+                + "۹:۱۴\n"
+                + "۱۴۰۵.۰۷.۰۶";
+            assertMovement(body, -135_000L, 742L, persian(1405, 7, 6, 9, 14));
+        }
+    }
+
     @Test public void withdrawal_shortBalance_keepsMovementSeparate() {
         String body = "بلو\n"
             + "برداشت پول\n"

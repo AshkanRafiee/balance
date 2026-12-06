@@ -165,11 +165,11 @@ final class BalanceData {
     /** Initialized on the first SMS parse, independently of preferences and stored balances. */
     private static final class SmsPatterns {
         private static final Pattern balance = Pattern.compile(
-            "(?:\u0645\u0648\u062c\u0648\u062f\u06cc \u062d\u0633\u0627\u0628" +
+            "(?<!\\p{L})(?:\u0645\u0648\u062c\u0648\u062f\u06cc \u062d\u0633\u0627\u0628" +
             "|\u0645\u0627\u0646\u062f\u0647 \u062d\u0633\u0627\u0628" +
             "|\u0645\u0648\u062c\u0648\u062f\u06cc" +
             "|\u0645\u0627\u0646\u062f\u0647" +
-            "|available balance|balance|bal)" +
+            "|available balance|balance|bal)(?!\\p{L})" +
             "[^\\d]{0,12}?([0-9][0-9,]*)",
             Pattern.CASE_INSENSITIVE);
         private static final Pattern otp = Pattern.compile(
