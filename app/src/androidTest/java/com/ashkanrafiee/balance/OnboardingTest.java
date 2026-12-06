@@ -9,7 +9,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Rect;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -254,54 +253,49 @@ public class OnboardingTest {
         swipe(0.2f, 0.8f);
     }
 
-    /** Injects a horizontal drag through the visible guide content in the focused window. */
+    /** Drives the guide's touch handling without targeting a global emulator window. */
     private void swipe(float fromFrac, float toFrac) throws Exception {
         android.app.Instrumentation inst = InstrumentationRegistry.getInstrumentation();
-        AtomicReference<Rect> swipeBounds = new AtomicReference<>();
-        assertTrue("Onboarding window did not gain focus with visible swipe content",
+        AtomicReference<ScrollView> content = new AtomicReference<>();
+        assertTrue("Onboarding did not lay out its visible swipe content",
             waitUntil(() -> {
                 inst.runOnMainSync(() -> {
                     for (Activity a : ActivityLifecycleMonitorRegistry.getInstance()
                             .getActivitiesInStage(Stage.RESUMED)) {
-                        if (!(a instanceof OnboardingActivity) || a.isFinishing()
-                                || !a.hasWindowFocus()) continue;
+                        if (!(a instanceof OnboardingActivity) || a.isFinishing()) continue;
                         ScrollView scroll = findVisibleScrollView(a.getWindow().getDecorView());
-                        if (scroll == null || !scroll.isLaidOut()) continue;
-                        int[] location = new int[2];
-                        scroll.getLocationOnScreen(location);
-                        Rect visible = new Rect();
-                        scroll.getWindowVisibleDisplayFrame(visible);
-                        if (visible.intersect(location[0], location[1],
-                                location[0] + scroll.getWidth(), location[1] + scroll.getHeight())
-                                && !visible.isEmpty()) {
-                            swipeBounds.set(visible);
+                        if (scroll != null && scroll.isLaidOut() && scroll.getWidth() > 0
+                                && scroll.getHeight() > 0) {
+                            content.set(scroll);
                             return;
                         }
                     }
                 });
-                return swipeBounds.get() != null;
+                return content.get() != null;
             }, 15_000));
 
-        Rect bounds = swipeBounds.get();
-        int from = bounds.left + (int) (bounds.width() * fromFrac);
-        int to = bounds.left + (int) (bounds.width() * toFrac);
-        int y = bounds.centerY();
-        long t = android.os.SystemClock.uptimeMillis();
-        MotionEvent down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, from, y, 0);
-        inst.sendPointerSync(down);
-        down.recycle();
-        final int steps = 12;
-        for (int i = 1; i <= steps; i++) {
-            t += 16;
-            MotionEvent m = MotionEvent.obtain(t, t, MotionEvent.ACTION_MOVE,
-                from + (to - from) * i / steps, y, 0);
-            inst.sendPointerSync(m);
-            m.recycle();
+        inst.runOnMainSync(() -> {
+            ScrollView scroll = content.get();
+            float from = scroll.getWidth() * fromFrac;
+            float to = scroll.getWidth() * toFrac;
+            float y = scroll.getHeight() / 2f;
+            long start = android.os.SystemClock.uptimeMillis();
+            dispatchTouch(scroll, start, start, MotionEvent.ACTION_DOWN, from, y);
+            for (int step = 1; step <= 12; step++) {
+                dispatchTouch(scroll, start, start + step * 16L, MotionEvent.ACTION_MOVE,
+                    from + (to - from) * step / 12, y);
+            }
+            dispatchTouch(scroll, start, start + 13 * 16L, MotionEvent.ACTION_UP, to, y);
+        });
+    }
+
+    private static void dispatchTouch(View view, long start, long time, int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(start, time, action, x, y, 0);
+        try {
+            view.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
         }
-        t += 16;
-        MotionEvent up = MotionEvent.obtain(t, t, MotionEvent.ACTION_UP, to, y, 0);
-        inst.sendPointerSync(up);
-        up.recycle();
     }
 
     private ScrollView findVisibleScrollView(View view) {
