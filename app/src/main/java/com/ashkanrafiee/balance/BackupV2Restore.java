@@ -1360,9 +1360,10 @@ final class BackupV2Restore {
         // backup may reintroduce padding even after this installation's migration completed.
         if (!DataGeneration.dataPrefs(context).getBoolean(DottedAccountMigration.KEY_COMPLETE, false))
             result.metadataChanged = DottedAccountMigration.normalizeStage(context);
-        if (selection.contains(BackupManager.Section.SOURCES)) mergeSources(context, stage, result);
-        if (selection.contains(BackupManager.Section.BALANCES))
-            mergeBalances(context, stage, result);
+        boolean bluSourceImported = selection.contains(BackupManager.Section.SOURCES)
+            && mergeSources(context, stage, result);
+        boolean repairBluBalance = selection.contains(BackupManager.Section.BALANCES)
+            && mergeBalances(context, stage, result);
         if (selection.contains(BackupManager.Section.CASH)) {
             stage.forEach(CASH, payload -> {
                 CashStore.RestoreResult cash = CashStore.restoreData(context, payload);
@@ -1386,12 +1387,21 @@ final class BackupV2Restore {
                 stage::addAlias, stage::addRepairedAlias);
         }
 
+        boolean repairBluHistory = false;
         if (selection.contains(BackupManager.Section.TRANSACTIONS)) {
+            boolean[] hasBluBalanceHistory = {false};
             TransactionStore.MergeResult merged = TransactionStore.mergeResult(context,
-                visitor -> stage.forEach(TRANSACTION,
-                    payload -> visitor.accept(readTransaction(payload))),
+                visitor -> stage.forEach(TRANSACTION, payload -> {
+                    Transaction transaction = readTransaction(payload);
+                    visitor.accept(transaction);
+                    hasBluBalanceHistory[0] |= "Blu".equals(transaction.bank)
+                        && transaction.account == null && transaction.balance != null;
+                }),
                 stage::addAlias, stage::addRepairedAlias);
             result.transactionsAdded = Math.toIntExact(merged.added);
+            // The merge reports an aggregate count. Track relevant rows in the same pass so a
+            // duplicate-only import can skip the recheck without reading the whole history again.
+            repairBluHistory = merged.added > 0 && hasBluBalanceHistory[0];
         }
 
         if (selection.contains(BackupManager.Section.NOTES)) {
@@ -1422,11 +1432,14 @@ final class BackupV2Restore {
             mergeCommitmentDeletions(context, stage, result, includeDeleted);
         }
         result.metadataChanged |= DottedAccountMigration.normalizeStage(context);
+        BalanceData.requestBluRepairAfterRestore(context, bluSourceImported || repairBluBalance,
+            bluSourceImported || repairBluHistory);
         return result;
     }
 
-    private static void mergeSources(Context context, InputStage stage,
+    private static boolean mergeSources(Context context, InputStage stage,
             BackupManager.RestoreResult result) throws Exception {
+        boolean[] bluSourceImported = {false};
         stage.forEach(SOURCE, payload -> {
             org.json.JSONObject row = new org.json.JSONObject(payload);
             String sender = row.getString("sender");
@@ -1460,10 +1473,12 @@ final class BackupV2Restore {
                 }
             }
             result.metadataChanged = true;
+            bluSourceImported[0] |= "Blu".equals(source.bank);
         });
+        return bluSourceImported[0];
     }
 
-    private static void mergeBalances(Context context, InputStage stage,
+    private static boolean mergeBalances(Context context, InputStage stage,
             BackupManager.RestoreResult result) throws Exception {
         LinkedHashMap<String, Bank> current = BalanceData.read(context);
         LinkedHashMap<String, Bank> merged = new LinkedHashMap<>(current);
@@ -1492,10 +1507,12 @@ final class BackupV2Restore {
                 result.updated = Math.incrementExact(result.updated);
             }
         }
-        if (result.added == 0 && result.updated == 0) return;
+        if (result.added == 0 && result.updated == 0) return false;
         BalanceData.write(context, merged);
         LinkedHashMap<String, Bank> written = BalanceData.read(context);
         if (!sameBalances(merged, written)) throw new Exception("balance merge was not persisted");
+        Bank blu = merged.get("Blu");
+        return blu != null && blu != current.get("Blu") && "Blu".equals(BankRules.resolve(blu.sender));
     }
 
     private static boolean sameBalances(LinkedHashMap<String, Bank> expected,

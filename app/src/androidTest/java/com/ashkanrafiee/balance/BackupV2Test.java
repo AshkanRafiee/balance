@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -17,11 +18,13 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -36,6 +39,8 @@ public class BackupV2Test {
     private static final String PASSWORD = "correct horse battery staple";
     private static final long DAY = 86_400_000L;
     private static final long T = 1_700_000_000_000L;
+    private static final String BLU_BALANCE_RETRY = "blu_balance_repair_retry";
+    private static final String BLU_HISTORY_RETRY = "blu_history_repair_retry";
 
     private Context context;
 
@@ -389,6 +394,82 @@ public class BackupV2Test {
         final int[] balances = {0};
         SourceStore.forEachBalance(context, 256, observation -> balances[0]++);
         assertEquals(1, balances[0]);
+        assertBluRepairRequests(false, false);
+    }
+
+    @Test public void restore_bluRowsRequestARecheckOnlyForChangedSelectedData() throws Exception {
+        LinkedHashMap<String, Bank> balances = new LinkedHashMap<>();
+        balances.put("Blu", new Bank("Blu", 2L, T, "300087641"));
+        BalanceData.write(context, balances);
+        Transaction transaction = new Transaction("Blu", null, T, -98L, 2L,
+            "old-blu-signature", "old-blu-content");
+        BalanceData.writeTransactions(context, Collections.singletonList(transaction));
+        BalanceData.setNote(context, transaction, "backup note");
+        Uri backup = Uri.fromFile(file("v2-blu-selected.bin"));
+        BackupManager.createFramed(context, backup, PASSWORD);
+        BalanceData.reset(context, true);
+
+        BackupManager.restore(context, backup, PASSWORD, null,
+            EnumSet.of(BackupManager.Section.NOTES));
+        assertEquals("backup note", BalanceData.getNote(context, transaction));
+        assertBluRepairRequests(false, false);
+
+        assertEquals(1, BackupManager.restore(context, backup, PASSWORD, null,
+            EnumSet.of(BackupManager.Section.BALANCES)).added);
+        assertBluRepairRequests(true, false);
+
+        assertEquals(1, BackupManager.restore(context, backup, PASSWORD, null,
+            EnumSet.of(BackupManager.Section.TRANSACTIONS)).transactionsAdded);
+        assertBluRepairRequests(true, true);
+        assertEquals("backup note", BalanceData.getNote(context, transaction));
+
+        // Simulate the scanner consuming both requests before restoring the same rows again.
+        assertTrue(DataGeneration.dataPrefs(context).edit()
+            .remove(BLU_BALANCE_RETRY).remove(BLU_HISTORY_RETRY).commit());
+        BackupManager.restore(context, backup, PASSWORD);
+        assertBluRepairRequests(false, false);
+    }
+
+    @Test public void restore_bluSourcePublishesRepairRequestsWithTheGeneration() throws Exception {
+        assertNotNull(SourceStore.capture(context, "300087641", "retained Blu message", T, 7));
+        Uri backup = Uri.fromFile(file("v2-blu-sources.bin"));
+        BackupManager.createFramed(context, backup, PASSWORD);
+        BalanceData.reset(context, true);
+        List<String> generations = DataGeneration.generationNamesForTests(context);
+        EnumSet<BackupManager.Section> sources = EnumSet.of(BackupManager.Section.SOURCES);
+
+        BackupV2Restore.setPublishHookForTests(point -> {
+            if (point == DataGeneration.PublishPoint.BEFORE_MANIFEST)
+                throw new IOException("injected Blu source publication failure");
+        });
+        try {
+            BackupManager.restore(context, backup, PASSWORD, null, sources);
+            fail("Blu source restore should not publish");
+        } catch (IOException expected) {
+            assertEquals("injected Blu source publication failure", expected.getMessage());
+        } finally {
+            BackupV2Restore.setPublishHookForTests(null);
+        }
+        assertEquals(generations, DataGeneration.generationNamesForTests(context));
+        assertEquals(0L, SourceStore.sourceCount(context));
+        assertBluRepairRequests(false, false);
+
+        BackupManager.restore(context, backup, PASSWORD, null, sources);
+        assertEquals(1L, SourceStore.sourceCount(context));
+        assertTrue(BalanceData.read(context).isEmpty());
+        assertTrue(BalanceData.readTransactions(context).isEmpty());
+        assertBluRepairRequests(true, true);
+    }
+
+    private void assertBluRepairRequests(boolean balance, boolean history) {
+        SharedPreferences prefs = DataGeneration.dataPrefs(context);
+        long balanceRetry = prefs.getLong(BLU_BALANCE_RETRY, 0);
+        long historyRetry = prefs.getLong(BLU_HISTORY_RETRY, 0);
+        long now = System.currentTimeMillis();
+        assertTrue("balance recheck must match the import",
+            balance ? balanceRetry > 0 && balanceRetry <= now : !prefs.contains(BLU_BALANCE_RETRY));
+        assertTrue("history recheck must match the import",
+            history ? historyRetry > 0 && historyRetry <= now : !prefs.contains(BLU_HISTORY_RETRY));
     }
 
     @Test public void restore_selectionMergesOnlySelectedSections() throws Exception {
