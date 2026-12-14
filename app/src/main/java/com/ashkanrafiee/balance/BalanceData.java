@@ -4349,17 +4349,24 @@ final class BalanceData {
      *  different accounts of one bank stay distinct ({@code sender|account|amount|balance}). */
     static String messageSig(String sender, String body, String account) {
         if (body == null) return null;
+        String normalized = normalizeLetters(body);
+        long balance = extractNormalizedBalance(normalized);
+        if (balance >= 0) {
+            Long txn = extractSettledMovement(normalized);
+            if (txn != null) return settledMessageSig(sender, account, txn, balance);
+        }
         String s = normalizeLetters(digits(body.replace("\u066C", ",").replace("\u060C", ",")))
             .trim().replaceAll("\\s+", " ");
         if (s.isEmpty()) return null;
-        String fold;
-        long balance = extract(body);
-        Long txn = extractTransaction(body);
-        if (txn != null && balance >= 0) {
-            fold = sender + (account == null ? "" : "|" + account) + "|" + txn + "|" + balance;
-        } else {
-            fold = sender + "|" + s;
-        }
+        return fingerprint(sender + "|" + s);
+    }
+
+    private static String settledMessageSig(String sender, String account, long amount, long balance) {
+        return fingerprint(sender + (account == null ? "" : "|" + account)
+            + "|" + amount + "|" + balance);
+    }
+
+    private static String fingerprint(String fold) {
         try {
             byte[] h = MessageDigest.getInstance("SHA-256")
                 .digest(fold.getBytes(StandardCharsets.UTF_8));
@@ -4387,7 +4394,11 @@ final class BalanceData {
 
     private static String movementSig(String bank, String sender, String body, String account,
             long date, String content) {
-        String base = messageSig(sender, body, account);
+        return qualifyMovementSig(bank, body, account, date, content, messageSig(sender, body, account));
+    }
+
+    private static String qualifyMovementSig(String bank, String body, String account, long date,
+            String content, String base) {
         if (base == null) return null;
         boolean dated = date < Long.MAX_VALUE && MessageDate.eventTime(body, date + 1,
             BankRules.calendar(bank)) == date;
@@ -4727,6 +4738,8 @@ final class BalanceData {
         if (stated < 0) return null;
         String account = BankRules.extractAccount(bank, body);
         Long txn = extractSettledMovement(normalized);
+        String explicitSignature = txn == null ? null
+            : settledMessageSig(sender, account, txn, stated);
         if (txn == null) {
             if ("Zamin".equals(bank) && account == null) return null;
             String n = normalizeLetters(digits(body.replace("\u066C", ",").replace("\u060C", ",")));
@@ -4740,8 +4753,11 @@ final class BalanceData {
         // The balance the message reported travels with the movement, so the history can prove a
         // missing message later without ever touching the inbox again (see Residual).
         String content = contentHash(sender, body);
+        String signature = explicitSignature == null
+            ? movementSig(bank, sender, body, account, date, content)
+            : qualifyMovementSig(bank, body, account, date, content, explicitSignature);
         return new Transaction(bank, account, date, txn,
-            stated, movementSig(bank, sender, body, account, date, content), content);
+            stated, signature, content);
     }
 
     /** The last number captured by the given pattern in the string, or null if it matched nothing. */
@@ -4775,22 +4791,44 @@ final class BalanceData {
      *  enter this index, so a discarded duplicate never extends the canonical delivery's window. */
     private static final class MovementWindowIndex {
         private final Set<String> signatures = new HashSet<>();
-        private final Map<String, java.util.NavigableSet<Long>> deliveries = new HashMap<>();
+        private final Map<String, DeliveryDates> deliveries = new HashMap<>();
 
         void add(Reconcile.Entry entry) {
             if (entry.sig == null) return;
             signatures.add(entry.sig);
-            if (entry.sig.startsWith("e2:") && entry.sig.contains(":a:"))
-                deliveries.computeIfAbsent(signatureFamily(entry.sig), ignored -> new java.util.TreeSet<>())
-                    .add(entry.date);
+            if (entry.sig.startsWith("e2:") && entry.sig.contains(":a:")) {
+                deliveries.computeIfAbsent(signatureFamily(entry.sig),
+                    ignored -> new DeliveryDates(entry.date)).add(entry.date);
+            }
         }
 
         boolean contains(String signature, long date) {
             if (signatures.contains(signature)) return true;
-            java.util.NavigableSet<Long> dates = deliveries.get(signatureFamily(signature));
-            if (dates == null) return false;
-            Long before = dates.floor(date);
-            Long after = dates.ceiling(date);
+            DeliveryDates dates = deliveries.get(signatureFamily(signature));
+            return dates != null && dates.includesNearby(date);
+        }
+    }
+
+    /** Most fingerprint families have a single accepted arrival and need no ordered set. */
+    private static final class DeliveryDates {
+        private final long first;
+        private java.util.NavigableSet<Long> recurring;
+
+        DeliveryDates(long first) { this.first = first; }
+
+        void add(long date) {
+            if (date == first) return;
+            if (recurring == null) {
+                recurring = new java.util.TreeSet<>();
+                recurring.add(first);
+            }
+            recurring.add(date);
+        }
+
+        boolean includesNearby(long date) {
+            if (recurring == null) return dateDistance(first, date) <= DUPLICATE_DELIVERY_MS;
+            Long before = recurring.floor(date);
+            Long after = recurring.ceiling(date);
             // Nearest neighbors are sufficient, and dateDistance avoids overflow at long bounds.
             return (before != null && dateDistance(before, date) <= DUPLICATE_DELIVERY_MS)
                 || (after != null && dateDistance(after, date) <= DUPLICATE_DELIVERY_MS);
@@ -4822,8 +4860,10 @@ final class BalanceData {
             Long txn = extractSettledMovement(normalized);
             if (txn == null) continue;
             long date = (Long) row[2];
-            String sig = movementSig(bank, sender, body,
-                bank == null ? null : BankRules.extractAccount(bank, body), date);
+            String account = bank == null ? null : BankRules.extractAccount(bank, body);
+            String content = account == null && "Zamin".equals(bank) ? contentHash(sender, body) : null;
+            String sig = qualifyMovementSig(bank, body, account, date, content,
+                settledMessageSig(sender, account, txn, bal));
             if (sig == null || index.contains(sig, date)) continue;
             if (sigSender != null) sigSender.put(sig, sender);
             Reconcile.Entry entry = new Reconcile.Entry(date, txn, bal, sig);

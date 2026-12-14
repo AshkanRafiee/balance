@@ -25,6 +25,16 @@ public class RecentMovementWindowTest {
     private static final long T = 1_000_000_000L;
     private static final String BODY = "واریز:200,000 ریال\nمانده:3,000,000 ریال";
 
+    @Test public void settledAmountKeepsItsPreviouslyStoredFingerprint() throws Exception {
+        String legacy = "9f21ff83c093cb2a63924d17cfd62457";
+        String qualified = "e2:" + legacy + ":a::" + T;
+        assertEquals(legacy, BalanceData.messageSig("500095", BODY));
+        assertEquals(qualified,
+            BalanceData.parseMovement("Saman", "500095", BODY, T, false, 0).sig);
+        assertEquals(qualified,
+            merge(null, Collections.singletonList(row(BODY, T)), "Saman", null).get(0).sig);
+    }
+
     @Test public void boundedDuplicates_keepFirstCanonicalAndDoNotExtendItsWindow() throws Exception {
         List<Reconcile.Entry> merged = merge(null, Arrays.asList(
             row(BODY, T), row(BODY, T + BalanceData.DUPLICATE_DELIVERY_MS),
@@ -46,6 +56,19 @@ public class RecentMovementWindowTest {
         assertSame(retained, merged.get(0));
         assertEquals("only newly accepted entries acquire a sender", 1, senders.size());
         assertEquals("500095", senders.get(merged.get(1).sig));
+    }
+
+    @Test public void recurringFamily_checksBothNeighborsAfterPromotingItsDates() throws Exception {
+        long limit = BalanceData.DUPLICATE_DELIVERY_MS;
+        long later = T + 4 * limit;
+        List<Reconcile.Entry> merged = merge(null, Arrays.asList(
+            row(BODY, T), row(BODY, later), row(BODY, later - limit),
+            row(BODY, T + limit), row(BODY, T + 2 * limit)), "Saman", null);
+
+        assertEquals(3, merged.size());
+        assertEquals(T, merged.get(0).date);
+        assertEquals(later, merged.get(1).date);
+        assertEquals(T + 2 * limit, merged.get(2).date);
     }
 
     @Test public void exactSignature_staysExactEvenIfTheRetainedTimestampDiffers() throws Exception {

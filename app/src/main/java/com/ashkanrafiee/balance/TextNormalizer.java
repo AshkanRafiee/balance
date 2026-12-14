@@ -63,14 +63,16 @@ final class TextNormalizer {
 
     /** Converts only Persian and Arabic-Indic digits, preserving every other code point exactly. */
     static String asciiDigits(String raw) {
-        StringBuilder out = new StringBuilder(raw.length());
-        for (char c : raw.toCharArray()) {
-            if (c >= '\u06F0' && c <= '\u06F9')
-                out.append((char) ('0' + c - '\u06F0'));
-            else if (c >= '\u0660' && c <= '\u0669')
-                out.append((char) ('0' + c - '\u0660'));
-            else out.append(c);
+        StringBuilder out = null;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            char ascii;
+            if (c >= '\u06F0' && c <= '\u06F9') ascii = (char) ('0' + c - '\u06F0');
+            else if (c >= '\u0660' && c <= '\u0669') ascii = (char) ('0' + c - '\u0660');
+            else continue;
+            if (out == null) out = new StringBuilder(raw);
+            out.setCharAt(i, ascii);
         }
-        return out.toString();
+        return out == null ? raw : out.toString();
     }
 }
