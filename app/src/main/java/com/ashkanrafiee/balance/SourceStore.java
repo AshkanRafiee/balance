@@ -200,6 +200,11 @@ final class SourceStore {
         void accept(Source source, Transaction transaction) throws Exception;
     }
 
+    interface SourceTargetVisitor {
+        /** Records any targets from this source and returns whether it found one. */
+        boolean accept(Source source) throws Exception;
+    }
+
     interface TransactionVisitor {
         void accept(TransactionObservation observation) throws Exception;
     }
@@ -344,18 +349,20 @@ final class SourceStore {
         });
     }
 
-    /** Visits all sources, then selects transactions under the same read snapshot. Every
-     * observation is validated, including balances and transactions rejected by the filter.
+    /** Visits all sources, then selects transactions under the same read snapshot if any source
+     * reported a target. With no targets, the initial pass validates the archive in one walk.
+     * Every observation is validated, including balances and transactions rejected by the filter.
      * A newer transaction revision suppresses older matches even when all its transactions are
      * rejected by the filter. */
     static void forEachLatestTransactionAfterSources(Context context, int pageSize,
-            SourceVisitor sources, Predicate<Transaction> wanted, SourceTransactionVisitor visitor)
+            SourceTargetVisitor sources, Predicate<Transaction> wanted,
+            SourceTransactionVisitor visitor)
             throws Exception {
         requirePageSize(pageSize);
         if (sources == null || wanted == null || visitor == null)
             throw new NullPointerException("sources/wanted/visitor");
         read(context, session -> {
-            visitSources(session, pageSize, sources);
+            if (!visitSourcesForTargets(session, pageSize, sources)) return null;
             List<Transaction> latest = new ArrayList<>();
             visitSourcesWithObservationCursors(session, pageSize, (source, transactions, balances) -> {
                 int latestParserRevision = -1;
@@ -370,15 +377,32 @@ final class SourceStore {
                     }
                     if (wanted.test(observation.transaction)) latest.add(observation.transaction);
                 }
-                while (hasObservationForParent(balances, source)) {
-                    session.decodeBalance(balances, source);
-                    balances.moveToNext();
-                }
+                validateObservations(balances, source, session::decodeBalance);
                 for (Transaction transaction : latest) visitor.accept(source, transaction);
                 latest.clear();
             });
             return null;
         });
+    }
+
+    private static boolean visitSourcesForTargets(Session session, int pageSize,
+            SourceTargetVisitor sources) throws Exception {
+        try (Cursor transactions = orderedObservations(session, TRANSACTION_TABLE);
+             Cursor balances = orderedObservations(session, BALANCE_TABLE)) {
+            transactions.moveToFirst();
+            balances.moveToFirst();
+            boolean[] foundTarget = {false};
+            visitSources(session, pageSize, source -> {
+                foundTarget[0] |= sources.accept(source);
+                // Once a target exists, the selection pass will validate all observations.
+                if (foundTarget[0]) return;
+                validateObservations(transactions, source, session::decodeTransaction);
+                validateObservations(balances, source, session::decodeBalance);
+            });
+            if (!foundTarget[0] && (!transactions.isAfterLast() || !balances.isAfterLast()))
+                throw new Exception("observation source is missing");
+            return foundTarget[0];
+        }
     }
 
     /** Cheap row count without decoding anything; used to size determinate backup progress. */
@@ -792,6 +816,14 @@ final class SourceStore {
 
     private interface ObservationDecoder<T> {
         T decode(Cursor cursor, Source parent) throws Exception;
+    }
+
+    private static void validateObservations(Cursor cursor, Source parent,
+            ObservationDecoder<?> decoder) throws Exception {
+        while (hasObservationForParent(cursor, parent)) {
+            decoder.decode(cursor, parent);
+            cursor.moveToNext();
+        }
     }
 
     private static <T> List<T> observationsForParent(Cursor cursor, Source parent,

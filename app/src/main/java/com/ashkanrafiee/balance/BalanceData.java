@@ -4139,12 +4139,10 @@ final class BalanceData {
                 source -> {
                     BankRules.Authorization authorization = BankRules.extractAuthorization(
                         source.bank, source.rawBody);
-                    if (authorization != null) {
-                        authorizations.add(
-                            new AuthorizationEvidence(authorization, source.arrivalTime));
-                        wantedSettlements.add(
-                            settlementKey(authorization.bank, -authorization.amount));
-                    }
+                    if (authorization == null) return false;
+                    authorizations.add(new AuthorizationEvidence(authorization, source.arrivalTime));
+                    wantedSettlements.add(settlementKey(authorization.bank, -authorization.amount));
+                    return true;
                 },
                 transaction -> !wantedSettlements.isEmpty() && transaction.balance != null
                     && wantedSettlements.contains(

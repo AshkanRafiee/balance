@@ -248,11 +248,39 @@ public class SourceStoreTest {
         List<String> selected = new ArrayList<>();
         SourceStore.forEachLatestTransactionAfterSources(context, 1,
             source -> {
-                if ("target".equals(source.rawBody)) wantedAmounts.add(-5L);
+                return "target".equals(source.rawBody) && wantedAmounts.add(-5L);
             },
             transaction -> wantedAmounts.contains(transaction.amount),
             (source, transaction) -> selected.add(source.arrivalTime + ":" + transaction.sig));
         assertEquals(Arrays.asList("20:wanted", "20:tied"), selected);
+    }
+
+    @Test public void latestTransactionVisitValidatesTargetlessArchiveInOneWalk()
+            throws Exception {
+        SourceStore.Source first = SourceStore.capture(context, "Refah", "first", 10L, 1);
+        SourceStore.Source second = SourceStore.capture(context, "Refah", "second", 20L, 1);
+        SourceStore.observeTransaction(context, first, 1,
+            new Transaction("Refah", null, 10L, -5L, 95L, "sig", "content"));
+        SourceStore.observeBalance(context, second, 1, 20L, 80L);
+        List<String> visited = new ArrayList<>();
+        int[] sourceCursors = {0};
+        SourceStore.cursorFactoryForTest.set((db, driver, table, query) -> {
+            if (SourceStore.TABLE.equals(table)) sourceCursors[0]++;
+            return new SQLiteCursor(driver, table, query);
+        });
+        try {
+            SourceStore.forEachLatestTransactionAfterSources(context, 1,
+                source -> {
+                    visited.add(source.rawBody);
+                    return false;
+                }, transaction -> {
+                    throw new AssertionError("targetless archive tried to match a settlement");
+                }, (source, transaction) -> fail("targetless archive returned a settlement"));
+        } finally {
+            SourceStore.cursorFactoryForTest.remove();
+        }
+        assertEquals(Arrays.asList("first", "second"), visited);
+        assertEquals("one source cursor across all pages", 1, sourceCursors[0]);
     }
 
     @Test public void groupedVisitRejectsCorruptObservationsEvenWhenCallerIgnoresThem()
@@ -284,7 +312,10 @@ public class SourceStoreTest {
             visited.clear();
             try {
                 SourceStore.forEachLatestTransactionAfterSources(context, 1,
-                    source -> visited.add(source.rawBody), transaction -> false,
+                    source -> {
+                        visited.add(source.rawBody);
+                        return false;
+                    }, transaction -> false,
                     (source, transaction) -> fail("a rejected transaction reached the visitor"));
                 fail("accepted damaged " + table + " without any wanted transactions");
             } catch (Exception expected) {
