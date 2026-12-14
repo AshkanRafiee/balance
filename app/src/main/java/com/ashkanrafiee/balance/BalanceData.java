@@ -3176,7 +3176,10 @@ final class BalanceData {
                             notedResiduals.add(residual);
                     }
                 }
-                if (!full) {
+                // An ordinary one-message refresh can search the validated ledger once per
+                // lookup rather than allocating three history-sized indexes.
+                boolean singleIncrementalRow = !full && rows.size() == 1;
+                if (!full && !singleIncrementalRow) {
                     for (Transaction t : stored) {
                         if (t.sig != null) indexMovement(seenMovements, t);
                         else seenLegacy.put(legacyEntryKey(t), t);
@@ -3202,7 +3205,7 @@ final class BalanceData {
                     lastBalanceDates.putAll(recoveredDates);
                 }
                 Map<String, List<Transaction>> replayByContent = new HashMap<>();
-                if (!full) for (Transaction old : stored) {
+                if (!full && !singleIncrementalRow) for (Transaction old : stored) {
                     if (old.content != null)
                         replayByContent.computeIfAbsent(old.content, ignored -> new ArrayList<>()).add(old);
                 }
@@ -3290,9 +3293,12 @@ final class BalanceData {
                         // A previously committed delta movement can parse to zero against its own
                         // saved balance on retry. Recover that exact source's retained movement so
                         // reasons/channels and source observations can still complete.
-                        List<Transaction> replay = replayByContent.get(contentHash(sender, body));
+                        String replayContent = contentHash(sender, body);
+                        List<Transaction> replay = singleIncrementalRow && replayContent != null
+                            ? stored : replayByContent.get(replayContent);
                         if (replay != null) for (Transaction old : replay) {
-                            if (bank.equals(old.bank) && dateDistance(old.date, date) <= DUPLICATE_DELIVERY_MS) {
+                            if (bank.equals(old.bank) && replayContent.equals(old.content)
+                                    && dateDistance(old.date, date) <= DUPLICATE_DELIVERY_MS) {
                                 t = old;
                                 break;
                             }
@@ -3312,7 +3318,8 @@ final class BalanceData {
                         // balance processing. A retry after the transaction commit must repair the
                         // remaining stores rather than skipping them with the duplicate row.
                         String legacyKey = legacyEntryKey(t);
-                        Transaction duplicate = findMovement(seenMovements, t);
+                        Transaction duplicate = singleIncrementalRow
+                            ? findStoredDuplicate(stored, t, legacyKey) : findMovement(seenMovements, t);
                         if (duplicate != null && duplicate.date != t.date
                                 && bluRepair.distinctDeliveries.contains(repairEvent)) {
                             duplicate = null;
@@ -3324,7 +3331,7 @@ final class BalanceData {
                                 }
                             }
                         }
-                        if (duplicate == null) {
+                        if (duplicate == null && !singleIncrementalRow) {
                             Transaction legacy = seenLegacy.get(legacyKey);
                             if (legacy != null && (!isUnassignedZamin(t)
                                     || matchesStatedMovement(legacy, t)))
@@ -4450,6 +4457,25 @@ final class BalanceData {
         List<Transaction> candidates = byFamily.get(movementFamily(t));
         if (candidates != null)
             for (Transaction candidate : candidates) if (sameMovement(candidate, t)) return candidate;
+        return null;
+    }
+
+    private static Transaction findStoredDuplicate(List<Transaction> stored, Transaction incoming,
+            String legacyKey) {
+        String family = movementFamily(incoming);
+        Transaction legacy = null;
+        for (Transaction candidate : stored) {
+            if (candidate.sig == null) {
+                // The legacy index kept the last matching row, even if that row is later refused.
+                if (legacyKey.equals(legacyEntryKey(candidate))) legacy = candidate;
+            } else if (family != null && incoming.bank.equals(candidate.bank)
+                    && java.util.Objects.equals(incoming.account, candidate.account)
+                    && family.equals(movementFamily(candidate)) && sameMovement(candidate, incoming)) {
+                return candidate;
+            }
+        }
+        if (legacy != null && (!isUnassignedZamin(incoming) || matchesStatedMovement(legacy, incoming)))
+            return legacy;
         return null;
     }
 
