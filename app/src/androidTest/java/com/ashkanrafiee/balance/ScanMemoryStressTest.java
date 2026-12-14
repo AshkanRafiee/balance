@@ -18,6 +18,7 @@ import android.content.pm.ProviderInfo;
 import android.database.AbstractCursor;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Telephony;
 import android.util.Log;
@@ -32,13 +33,21 @@ import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /** Exercises both scans with a generated, read-only inbox independent of the device SMS store. */
 @RunWith(AndroidJUnit4.class)
 @SdkSuppress(minSdkVersion = 29)
 public class ScanMemoryStressTest {
+    private static final String TAG = "ScanMemoryStress";
+    private static final int MIN_MEMORY_ROWS = 5_000;
+    private static final int DEFAULT_MEMORY_ROWS = 60_000;
+    private static final long SAMPLE_INTERVAL_MS = 200;
     private static final long BASE_TIME = 1_700_000_000_000L;
     private static final long ROW_INTERVAL = 6 * 60_000L;
     private static final String BANK_SENDER = "BankMellat";
@@ -94,9 +103,34 @@ public class ScanMemoryStressTest {
 
     @LargeTest
     @Test public void sixtyThousandLongBankMessagesSurviveBothScans() throws Exception {
+        Bundle arguments = InstrumentationRegistry.getArguments();
         assumeTrue("Enable with -e scanMemoryStress true", "true".equals(
-            InstrumentationRegistry.getArguments().getString("scanMemoryStress")));
-        assertScans(Workload.LONG, 60_000, 60_000);
+            arguments.getString("scanMemoryStress")));
+        int rows = memoryRows(arguments.getString("scanMemoryRows"));
+        boolean sampleStacks = "true".equals(arguments.getString("scanMemoryStacks"));
+        Log.i(TAG, "LONG fixture: rows=" + rows + ", sampling interval=" + SAMPLE_INTERVAL_MS
+            + " ms, stack sampling=" + sampleStacks);
+        long started = SystemClock.elapsedRealtime();
+        try {
+            assertScans(Workload.LONG, rows, rows, rows, sampleStacks);
+        } finally {
+            Log.i(TAG, "LONG fixture total: " + (SystemClock.elapsedRealtime() - started) + " ms");
+        }
+    }
+
+    private static int memoryRows(String configuredRows) {
+        if (configuredRows == null) return DEFAULT_MEMORY_ROWS;
+        String error = "scanMemoryRows must be an integer from " + MIN_MEMORY_ROWS
+            + " to " + DEFAULT_MEMORY_ROWS;
+        int rows;
+        try {
+            rows = Integer.parseInt(configuredRows);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(error);
+        }
+        if (rows < MIN_MEMORY_ROWS || rows > DEFAULT_MEMORY_ROWS)
+            throw new IllegalArgumentException(error);
+        return rows;
     }
 
     @Test public void unavailableScratchStorageKeepsSavedDataAndCheckpoints() throws Exception {
@@ -135,50 +169,171 @@ public class ScanMemoryStressTest {
 
     private static void assertScans(Workload workload, int latestMovement, int transactionCount)
             throws Exception {
+        assertScans(workload, workload.rows, latestMovement, transactionCount, false);
+    }
+
+    private static void assertScans(Workload workload, int rows, int latestMovement,
+            int transactionCount, boolean sampleStacks) throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         DataGeneration.clearForTests(context);
         BalanceData.reset(context, true);
         try {
-            GeneratedInbox generator = new GeneratedInbox(workload);
+            GeneratedInbox generator = new GeneratedInbox(workload, rows);
             Context inbox = withInbox(context, generator);
             LinkedHashMap<String, Bank> balances = new LinkedHashMap<>();
-            long started = SystemClock.elapsedRealtime();
-            BalanceData.ScanOutcome balance = BalanceData.scanSmsOutcome(inbox, balances, null);
-            Log.i("ScanMemoryStress", workload + " balance scan: " + balance.status
-                + " in " + (SystemClock.elapsedRealtime() - started) + " ms");
+            BalanceData.ScanOutcome balance = runScan(workload, ScanPhase.BALANCE, sampleStacks,
+                () -> BalanceData.scanSmsOutcome(inbox, balances, null));
             assertEquals("balance scan", BalanceData.ScanOutcome.Status.SUCCESS, balance.status);
             assertBalances(balances, latestMovement);
             assertBalances(BalanceData.read(context), latestMovement);
 
-            started = SystemClock.elapsedRealtime();
-            BalanceData.ScanOutcome history = BalanceData.scanHistoryOutcome(inbox, null);
-            Log.i("ScanMemoryStress", workload + " history scan: " + history.status
-                + " in " + (SystemClock.elapsedRealtime() - started) + " ms");
+            BalanceData.ScanOutcome history = runScan(workload, ScanPhase.HISTORY, sampleStacks,
+                () -> BalanceData.scanHistoryOutcome(inbox, null));
             assertEquals("history scan", BalanceData.ScanOutcome.Status.SUCCESS, history.status);
             assertEquals("new transactions", transactionCount, history.changed);
             assertEquals("persisted transactions", transactionCount, TransactionStore.count(context));
 
             SharedPreferences prefs = context.getSharedPreferences(
                 BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
-            assertEquals("balance checkpoint", workload.rows,
+            assertEquals("balance checkpoint", rows,
                 prefs.getLong(BalanceData.KEY_SCANNED_ID, 0));
-            assertEquals("history checkpoint", workload.rows,
+            assertEquals("history checkpoint", rows,
                 prefs.getLong(BalanceData.KEY_HISTORY_ID, 0));
             if (workload == Workload.MIXED) {
                 assertEquals("movements and bank notices retained once across both scans",
                     502, SourceStore.sourceCount(context));
             } else {
                 long extraRow = ++generator.rowCount;
-                assertEquals(BalanceData.ScanOutcome.Status.SUCCESS,
-                    BalanceData.scanSmsOutcome(inbox, balances, null).status);
+                assertEquals("follow-up balance scan", BalanceData.ScanOutcome.Status.SUCCESS,
+                    runScan(workload, ScanPhase.FOLLOW_UP_BALANCE, sampleStacks,
+                        () -> BalanceData.scanSmsOutcome(inbox, balances, null)).status);
                 assertBalance(balances, MAIN_ACCOUNT, extraRow);
-                assertEquals(BalanceData.ScanOutcome.Status.SUCCESS,
-                    BalanceData.scanHistoryOutcome(inbox, null).status);
+                assertEquals("follow-up history scan", BalanceData.ScanOutcome.Status.SUCCESS,
+                    runScan(workload, ScanPhase.FOLLOW_UP_HISTORY, sampleStacks,
+                        () -> BalanceData.scanHistoryOutcome(inbox, null)).status);
                 assertEquals(transactionCount + 1L, TransactionStore.count(context));
             }
         } finally {
             BalanceData.reset(context, true);
             DataGeneration.clearForTests(context);
+        }
+    }
+
+    private enum ScanPhase {
+        BALANCE("balance scan", true), HISTORY("history scan", true),
+        FOLLOW_UP_BALANCE("follow-up balance scan", false),
+        FOLLOW_UP_HISTORY("follow-up history scan", false);
+
+        final String label;
+        final boolean initial;
+
+        ScanPhase(String label, boolean initial) {
+            this.label = label;
+            this.initial = initial;
+        }
+    }
+
+    private static BalanceData.ScanOutcome runScan(Workload workload, ScanPhase phase,
+            boolean sampleStacks, Supplier<BalanceData.ScanOutcome> scan) throws InterruptedException {
+        String label = workload + " " + phase.label;
+        if (workload == Workload.LONG) {
+            try (ScanProfile profile = new ScanProfile(label, sampleStacks)) {
+                BalanceData.ScanOutcome outcome = scan.get();
+                profile.status = outcome.status;
+                return outcome;
+            }
+        }
+        if (!phase.initial) return scan.get();
+        long started = SystemClock.elapsedRealtime();
+        BalanceData.ScanOutcome outcome = scan.get();
+        Log.i(TAG, label + ": " + outcome.status
+            + " in " + (SystemClock.elapsedRealtime() - started) + " ms");
+        return outcome;
+    }
+
+    /** Measures process Java heap use and, optionally, the synchronous scan thread's stack. */
+    private static final class ScanProfile implements AutoCloseable {
+        private static final String SCANNER = BalanceData.class.getName();
+        private static final String APP_PACKAGE = "com.ashkanrafiee.balance.";
+        private static final int HOT_FRAME_LIMIT = 8;
+
+        private final String label;
+        private final CountDownLatch finished = new CountDownLatch(1);
+        private final Thread sampler;
+        private final Map<String, Integer> stackCounts = new HashMap<>();
+        private final boolean sampleStacks;
+        private final long started;
+        private final long startingHeapBytes;
+        private long peakHeapBytes;
+        private int stackSamples;
+        private BalanceData.ScanOutcome.Status status;
+
+        ScanProfile(String label, boolean sampleStacks) {
+            this.label = label;
+            this.sampleStacks = sampleStacks;
+            Log.i(TAG, label + " started");
+            Thread scanThread = Thread.currentThread();
+            sampler = new Thread(() -> sample(scanThread), "scan-memory-sampler");
+            sampler.setDaemon(true);
+            startingHeapBytes = usedJavaHeapBytes();
+            peakHeapBytes = startingHeapBytes;
+            started = SystemClock.elapsedRealtime();
+            sampler.start();
+        }
+
+        private void sample(Thread scanThread) {
+            try {
+                while (!finished.await(SAMPLE_INTERVAL_MS, TimeUnit.MILLISECONDS)) {
+                    peakHeapBytes = Math.max(peakHeapBytes, usedJavaHeapBytes());
+                    if (sampleStacks) recordStack(scanThread.getStackTrace());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        private void recordStack(StackTraceElement[] stack) {
+            StackTraceElement appFrame = null;
+            for (StackTraceElement frame : stack) {
+                String className = frame.getClassName();
+                if (appFrame == null && className.startsWith(APP_PACKAGE)) appFrame = frame;
+                if (className.equals(SCANNER) && ("scanSmsOutcome".equals(frame.getMethodName())
+                        || "scanHistoryOutcome".equals(frame.getMethodName()))) {
+                    // Pair a library/native leaf with its closest app caller. Store names only.
+                    String key = frameName(stack[0]);
+                    if (appFrame != stack[0]) key += " <- " + frameName(appFrame);
+                    stackCounts.merge(key, 1, Integer::sum);
+                    stackSamples++;
+                    return;
+                }
+            }
+        }
+
+        private static String frameName(StackTraceElement frame) {
+            return frame.getClassName() + "." + frame.getMethodName();
+        }
+
+        private static long usedJavaHeapBytes() {
+            Runtime runtime = Runtime.getRuntime();
+            return runtime.totalMemory() - runtime.freeMemory();
+        }
+
+        @Override public void close() throws InterruptedException {
+            long elapsed = SystemClock.elapsedRealtime() - started;
+            long endingHeapBytes = usedJavaHeapBytes();
+            finished.countDown();
+            sampler.join();
+            Log.i(TAG, label + ": " + (status == null ? "threw" : status) + " in " + elapsed
+                + " ms; Java heap start=" + startingHeapBytes + " bytes, sampled peak="
+                + Math.max(peakHeapBytes, endingHeapBytes) + " bytes");
+            if (!sampleStacks) return;
+            Log.i(TAG, label + ": " + stackSamples + " scan stack samples");
+            stackCounts.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                    .thenComparing(Map.Entry.comparingByKey()))
+                .limit(HOT_FRAME_LIMIT)
+                .forEach(entry -> Log.i(TAG, label + " hot frame: " + entry.getValue()
+                    + "/" + stackSamples + " " + entry.getKey()));
         }
     }
 
@@ -212,7 +367,7 @@ public class ScanMemoryStressTest {
     }
 
     private enum Workload {
-        MIXED(5_002), DENSE(5_000), LONG(60_000);
+        MIXED(5_002), DENSE(5_000), LONG(DEFAULT_MEMORY_ROWS);
 
         final int rows;
 
@@ -255,8 +410,12 @@ public class ScanMemoryStressTest {
         private int rowCount;
 
         GeneratedInbox(Workload workload) {
+            this(workload, workload.rows);
+        }
+
+        GeneratedInbox(Workload workload, int rowCount) {
             this.workload = workload;
-            rowCount = workload.rows;
+            this.rowCount = rowCount;
         }
 
         @Override public boolean onCreate() {
