@@ -1624,7 +1624,7 @@ final class BalanceData {
 
     /** A checked inbox is not a claim that any saved account balance is current. */
     static final class ScanOutcome {
-        enum Status { SUCCESS, NO_ACCESS, PROVIDER_ERROR, SAVE_ERROR, SOURCE_ERROR, BUSY }
+        enum Status { SUCCESS, NO_ACCESS, PROVIDER_ERROR, SAVE_ERROR, SOURCE_ERROR, SCRATCH_ERROR, BUSY }
         final Status status;
         final int changed;
         final boolean historyPass;
@@ -1648,8 +1648,11 @@ final class BalanceData {
 
     static synchronized ScanOutcome scanSmsOutcome(Context context,
             LinkedHashMap<String, Bank> saved, WorkProgress progress) {
-        try {
-            return scanSmsChecked(context, saved, progress);
+        try (ScanMessageBodies bodies = new ScanMessageBodies(context)) {
+            return scanSmsChecked(context, saved, progress, bodies);
+        } catch (ScanMessageBodies.Failure e) {
+            Log.w(TAG, "balance scan temporary storage failed", e);
+            return new ScanOutcome(ScanOutcome.Status.SCRATCH_ERROR, 0);
         } catch (Exception e) {
             Log.w(TAG, "balance scan could not complete", e);
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
@@ -1657,7 +1660,7 @@ final class BalanceData {
     }
 
     private static ScanOutcome scanSmsChecked(Context context, LinkedHashMap<String, Bank> saved,
-            WorkProgress progress) throws Exception {
+            WorkProgress progress, ScanMessageBodies bodies) throws Exception {
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
             return new ScanOutcome(ScanOutcome.Status.NO_ACCESS, 0);
         boolean resetWasPending = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
@@ -1741,7 +1744,7 @@ final class BalanceData {
                     // Keep the provider's stable timestamp for evidence identity. The clamped
                     // value above remains the scan watermark/event-time input, so a future-dated
                     // SMS cannot create a new physical source row on every later scan.
-                    SourceEvidence evidence = new SourceEvidence(sender, body, rawArrival);
+                    SourceEvidence evidence = new SourceEvidence(sender, bodies.stage(body), rawArrival);
                     sourceRows.add(evidence);
                     long value = extract(bank, body);
                     if (value < 0) continue;
@@ -1752,9 +1755,11 @@ final class BalanceData {
                     evidence.balance = value;
                     String key = storageKey(bank, evidence.balanceAccount);
                     rowsByKey.computeIfAbsent(key, k -> new ArrayList<>())
-                        .add(new Object[]{sender, body, eventDate});
+                        .add(new Object[]{sender, evidence.bodyRef, eventDate});
                 }
             }
+        } catch (ScanMessageBodies.Failure e) {
+            throw e;
         } catch (Exception e) {
             scanSucceeded = false;
             Log.w(TAG, "scan failed", e);
@@ -1767,6 +1772,8 @@ final class BalanceData {
             try {
                 retractedCampaignBalance = retractBluCampaignBalance(
                     context, current, rowsByKey, sourceRows, now);
+            } catch (ScanMessageBodies.Failure e) {
+                throw e;
             } catch (Exception e) {
                 campaignLookupFailed = true;
                 Log.w(TAG, "Blu balance campaign evidence unavailable");
@@ -1822,14 +1829,14 @@ final class BalanceData {
             Reconcile.Entry chosen = null;
             String chosenSender = null;
             boolean chainTrusted = chain != null && !chain.isEmpty()
-                && isChainMovement(chain, bank, (String) newestArr[0], (String) newestArr[1],
+                && isChainMovement(chain, bank, (String) newestArr[0], ScanMessageBodies.read(newestArr[1]),
                     (Long) newestArr[2]);
             if (chainTrusted) {
                 Reconcile.Entry last = chain.get(chain.size() - 1);
                 chosen = last;
                 chosenSender = sigSender.get(last.sig);
             } else {
-                long bal = extract(bank, (String) newestArr[1]);
+                long bal = extract(bank, ScanMessageBodies.read(newestArr[1]));
                 if (bal >= 0) {
                     chosen = new Reconcile.Entry((Long) newestArr[2], 0, bal, null);
                     chosenSender = (String) newestArr[0];
@@ -1884,14 +1891,18 @@ final class BalanceData {
                         accountOfKey(key)));
                 }
             }
-            windows.put(key, pruneWindow(merged));
+            windows.put(key, pruneSortedWindow(merged));
         }
         if (retractedCampaignBalance != null && !current.containsKey("Blu")) matched++;
+        bodies.check();
         boolean sourceOk = captureSources(context, sourceRows, BankRules.VERSION,
             KEY_SOURCE_PENDING_BALANCE, KEY_SOURCE_FAILURE_BALANCE);
         boolean campaignRepairPending = campaignLookupFailed && current.get("Blu") == previousBlu;
         boolean holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_BALANCE, sourceOk)
             || (zaminMigration < 0 && rowsByKey.containsKey("Zamin"));
+        boolean emptyFullScan = full && rowsByKey.isEmpty() && !current.isEmpty();
+        sourceRows.clear();
+        rowsByKey.clear();
         if (progress != null) progress.stage(R.string.scan_stage_saving);
         if (!write(context, current, retractedCampaignBalance)
                 || (updateWindow && !saveRecentMovements(context, windows)))
@@ -1910,7 +1921,6 @@ final class BalanceData {
         // must not confirm the rules version or advance the watermark: the stored balances may be
         // stale (the messages they came from are gone, or the SMS store is not available yet) and
         // the rebuild must be retried on the next open instead of being marked as done.
-        boolean emptyFullScan = full && rowsByKey.isEmpty() && !current.isEmpty();
         if (!emptyFullScan) {
             SharedPreferences.Editor editor = prefs.edit().putInt(KEY_RULES_VERSION, rulesVersion);
             boolean cursorAdvanced = !holdWatermark
@@ -1933,19 +1943,22 @@ final class BalanceData {
     /** One recognized SMS and the parse result, if this scanner recognized one. */
     private static final class SourceEvidence {
         final String sender;
-        final String body;
+        final Object bodyRef;
         final long arrival;
+        String historySlot;
         Transaction transaction;
         String balanceBank;
         String balanceAccount;
         long balanceDate;
         Long balance;
 
-        SourceEvidence(String sender, String body, long arrival) {
+        SourceEvidence(String sender, Object bodyRef, long arrival) {
             this.sender = sender;
-            this.body = body;
+            this.bodyRef = bodyRef;
             this.arrival = arrival;
         }
+
+        String body() { return ScanMessageBodies.read(bodyRef); }
     }
 
     private static String physicalMessageKey(String sender, String body, long arrival) {
@@ -2000,7 +2013,15 @@ final class BalanceData {
     }
 
     /** Exact raw identity: normalized content can merge distinct messages with different evidence. */
-    private record BluBalanceSource(String sender, String body, long arrival) {}
+    private static String sourceRecoveryIdentity(String sender, String body, long arrival) {
+        try {
+            String identity = new JSONArray().put(sender).put(body).put(arrival).toString();
+            return Base64.encodeToString(MessageDigest.getInstance("SHA-256")
+                .digest(identity.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
+        } catch (Exception e) {
+            throw new IllegalStateException("source recovery identity could not be computed", e);
+        }
+    }
 
     private static Bank retractBluCampaignBalance(Context context, Map<String, Bank> current,
             Map<String, List<Object[]>> rowsByKey, List<SourceEvidence> inbox, long now) throws Exception {
@@ -2010,11 +2031,12 @@ final class BalanceData {
             return null;
 
         CalendarSystem calendar = BankRules.calendar("Blu");
-        Set<BluBalanceSource> inboxCampaigns = new HashSet<>();
-        Set<BluBalanceSource> inboxSources = new HashSet<>();
+        Set<String> inboxCampaigns = new HashSet<>();
+        Set<String> inboxSources = new HashSet<>();
         for (SourceEvidence source : inbox) {
             if (!"Blu".equals(BankRules.resolve(source.sender))) continue;
-            BluBalanceSource key = new BluBalanceSource(source.sender, source.body, source.arrival);
+            String body = source.body();
+            String key = bluRepairEventKey(source.sender, body, source.arrival);
             inboxSources.add(key);
             if (!saved.sender.equals(source.sender)) continue;
             if (source.balance != null && source.balanceAccount == null
@@ -2022,15 +2044,15 @@ final class BalanceData {
             // The rejected body produced 2 rials under the old rules. Require its original
             // arrival to reproduce the saved event time without re-clamping it to today's clock.
             if (source.arrival > 0 && source.arrival <= now
-                    && isRejectedBluCampaign("Blu", source.body)
-                    && BankRules.extractAccount("Blu", source.body) == null
-                    && MessageDate.eventTime(source.body, source.arrival, calendar) == saved.date)
+                    && isRejectedBluCampaign("Blu", body)
+                    && BankRules.extractAccount("Blu", body) == null
+                    && MessageDate.eventTime(body, source.arrival, calendar) == saved.date)
                 inboxCampaigns.add(key);
         }
 
         // The inbox may no longer contain the promotion or the preceding real balance. Verify
         // archived observations against their source, and include a valid replacement in the scan.
-        Set<BluBalanceSource> observedCampaigns = new HashSet<>();
+        Set<String> observedCampaigns = new HashSet<>();
         boolean[] competingBalance = {false};
         Object[][] newestRetained = {null};
         long[] retainedArrival = {0};
@@ -2049,7 +2071,7 @@ final class BalanceData {
                 competingBalance[0] = true;
                 return;
             }
-            BluBalanceSource key = new BluBalanceSource(source.sender, source.rawBody, source.arrivalTime);
+            String key = bluRepairEventKey(source.sender, source.rawBody, source.arrivalTime);
             for (SourceStore.BalanceObservation old : balances) {
                 if (!"Blu".equals(old.bank) || old.account != null) continue;
                 if (sameSender && old.date == saved.date && old.balance == saved.amount) {
@@ -2078,7 +2100,7 @@ final class BalanceData {
         });
         // Prefer an observation of the old parse. Older installations may only have the inbox
         // source: accept that fallback only when a single exact message reproduces the saved tuple.
-        Set<BluBalanceSource> proof = observedCampaigns.isEmpty() ? inboxCampaigns : observedCampaigns;
+        Set<String> proof = observedCampaigns.isEmpty() ? inboxCampaigns : observedCampaigns;
         if (competingBalance[0] || proof.size() != 1) return null;
         current.remove("Blu");
         if (newestRetained[0] != null && !retainedTie[0]) {
@@ -2126,18 +2148,20 @@ final class BalanceData {
         return content + "|" + date;
     }
 
-    private static String bluRepairBodyKey(String sender, String body) {
-        return sender + "\0" + body;
-    }
-
     private static String bluRepairEventKey(String sender, String body, long date) {
-        return bluRepairBodyKey(sender, body) + "\0" + date;
+        try {
+            String tuple = new JSONArray().put(sender).put(body).put(date).toString();
+            return Base64.encodeToString(MessageDigest.getInstance("SHA-256")
+                .digest(ScanMessageBodies.codeUnits(tuple)), Base64.NO_WRAP);
+        } catch (Exception e) {
+            throw new IllegalStateException("Blu repair identity could not be computed", e);
+        }
     }
 
     /** Re-prove affected movements from their messages, including messages deleted from the inbox. */
     private static BluHistoryRepair repairBluCampaignHistory(Context context, List<Transaction> stored,
-            List<SourceEvidence> inbox, List<Object[]> rows, Set<String> deferredIdentities, long now)
-            throws Exception {
+            List<SourceEvidence> inbox, List<Object[]> rows, Set<String> deferredIdentities, long now,
+            ScanMessageBodies bodies) throws Exception {
         BluHistoryRepair repair = new BluHistoryRepair();
         Map<String, List<Transaction>> candidates = new HashMap<>();
         java.util.NavigableMap<Long, Set<Long>> storedBalances = new java.util.TreeMap<>();
@@ -2158,14 +2182,18 @@ final class BalanceData {
         Map<Transaction, Set<String>> observedSuccessorEvents = new HashMap<>();
         Map<String, Set<Long>> recordedCampaignSeeds = new HashMap<>();
         for (SourceEvidence source : inbox) {
-            addBluHistoryStatement(source, now, physicalSources, statements);
-            protectGenuineBluTwoRialMovement(source, now, candidates, competing);
+            if (!"Blu".equals(BankRules.resolve(source.sender))) continue;
+            String body = source.body();
+            addBluHistoryStatement(source.sender, body, source.arrival, now, physicalSources,
+                statements, () -> source);
+            protectGenuineBluTwoRialMovement(source.sender, body, source.arrival, now, candidates, competing);
         }
         SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
             if (!"Blu".equals(source.bank) || !"Blu".equals(BankRules.resolve(source.sender))) return;
-            SourceEvidence evidence = new SourceEvidence(source.sender, source.rawBody, source.arrivalTime);
-            addBluHistoryStatement(evidence, now, physicalSources, statements);
-            protectGenuineBluTwoRialMovement(evidence, now, candidates, competing);
+            addBluHistoryStatement(source.sender, source.rawBody, source.arrivalTime, now, physicalSources,
+                statements, () -> new SourceEvidence(source.sender, bodies.stage(source.rawBody), source.arrivalTime));
+            protectGenuineBluTwoRialMovement(source.sender, source.rawBody, source.arrivalTime,
+                now, candidates, competing);
             boolean campaign = isRejectedBluCampaign(source.bank, source.rawBody);
             long eventDate = MessageDate.eventTime(source.rawBody, source.arrivalTime,
                 BankRules.calendar("Blu"));
@@ -2213,17 +2241,19 @@ final class BalanceData {
         java.util.NavigableMap<Long, Set<Long>> aliasBalances = new java.util.TreeMap<>();
         storedBalances.forEach((date, amounts) -> aliasBalances.put(date, new HashSet<>(amounts)));
         statements.forEach((date, evidence) -> {
-            if (evidence == null || !isRejectedBluCampaign("Blu", evidence.body)) {
+            String body = evidence == null ? null : evidence.body();
+            if (evidence == null || !isRejectedBluCampaign("Blu", body)) {
                 aliasBalances.computeIfAbsent(date, key -> new HashSet<>())
-                    .add(evidence == null ? -1 : extract("Blu", evidence.body));
+                    .add(evidence == null ? -1 : extract("Blu", body));
             }
         });
         for (Object[] row : rows) {
             if ("Blu".equals(row[0])) {
                 SourceEvidence source = (SourceEvidence) row[4];
+                String body = source.body();
                 long date = (Long) row[3];
-                inboxEvents.add(bluRepairEventKey(source.sender, source.body, date));
-                inboxRowsByContent.computeIfAbsent(contentHash(source.sender, source.body),
+                inboxEvents.add(bluRepairEventKey(source.sender, body, date));
+                inboxRowsByContent.computeIfAbsent(contentHash(source.sender, body),
                     key -> new ArrayList<>()).add(row);
             }
         }
@@ -2242,8 +2272,9 @@ final class BalanceData {
             }
             SourceEvidence preceding = previous;
             previous = source;
-            if (isRejectedBluCampaign("Blu", source.body)) continue;
-            long stated = extract("Blu", source.body);
+            String body = source.body();
+            if (isRejectedBluCampaign("Blu", body)) continue;
+            long stated = extract("Blu", body);
             if (stated < 0) {
                 unverifiedSinceGenuine = true;
                 continue;
@@ -2258,18 +2289,19 @@ final class BalanceData {
             if (!repair.seeds.isEmpty()
                     && java.util.Collections.singleton(stated).equals(storedBalances.get(date)))
                 repair.rememberSeed(stated, date);
-            String event = bluRepairEventKey(source.sender, source.body, date);
+            String event = bluRepairEventKey(source.sender, body, date);
             if (repair.reparsed.containsKey(event)) continue;
             List<Transaction> possible = candidates.get(campaignHistoryEvent(
-                contentHash(source.sender, source.body), date));
-            String pending = !deferredIdentities.isEmpty() ? sourceRecoveryIdentity(source) : null;
+                contentHash(source.sender, body), date));
+            String pending = !deferredIdentities.isEmpty()
+                ? sourceRecoveryIdentity(source.sender, body, source.arrival) : null;
             boolean deferred = pending != null && deferredIdentities.contains(pending);
             if (genuinePredecessor == null || preceding == null || preceding.arrival >= source.arrival
-                    || extractTransaction(source.body) != null) continue;
+                    || extractTransaction(body) != null) continue;
 
             long genuineBalance;
             if (preceding == genuinePredecessor && deferred && !requireRecordedSeed) {
-                genuineBalance = extract("Blu", genuinePredecessor.body);
+                genuineBalance = extract("Blu", genuinePredecessor.body());
                 if (!consistentBluPredecessor(genuineBalance, predecessorDate, date, storedBalances))
                     continue;
             } else {
@@ -2281,9 +2313,9 @@ final class BalanceData {
 
             // The immediate predecessor must be the campaign, and the stored parse must match
             // either the old delta against its false 2 rials or the previously repaired version.
-            Transaction contaminated = parseMovement("Blu", source.sender, source.body, date, true,
+            Transaction contaminated = parseMovement("Blu", source.sender, body, date, true,
                 BLU_CAMPAIGN_FALSE_BALANCE);
-            Transaction corrected = parseMovement("Blu", source.sender, source.body, date, true, genuineBalance);
+            Transaction corrected = parseMovement("Blu", source.sender, body, date, true, genuineBalance);
             if (possible == null) {
                 if (inboxEvents.contains(event) || deferred || corrected == null) {
                     boolean seen = applyBluRedeliveryOverride(repair, source, date, corrected,
@@ -2311,7 +2343,7 @@ final class BalanceData {
                 continue;
             }
             if (!recordedCampaignSeeds.containsKey(bluRepairEventKey(
-                    preceding.sender, preceding.body, preceding.arrival))
+                    preceding.sender, preceding.body(), preceding.arrival))
                     || possible.stream().filter(old -> sameParse(old, contaminated)).anyMatch(old ->
                         !java.util.Collections.singleton(event).equals(observedSuccessorEvents.get(old)))) {
                 // Raw content alone proves neither that old History used the campaign nor that
@@ -2346,14 +2378,12 @@ final class BalanceData {
         return repair;
     }
 
-    private static void protectGenuineBluTwoRialMovement(SourceEvidence source, long now,
+    private static void protectGenuineBluTwoRialMovement(String sender, String body, long arrival, long now,
             Map<String, List<Transaction>> candidates, Set<Transaction> competing) {
-        if (!"Blu".equals(BankRules.resolve(source.sender))
-                || source.arrival <= 0 || source.arrival > now
-                || extract("Blu", source.body) != BLU_CAMPAIGN_FALSE_BALANCE
-                || BankRules.extractAccount("Blu", source.body) != null) return;
-        long date = MessageDate.eventTime(source.body, source.arrival, BankRules.calendar("Blu"));
-        String key = campaignHistoryEvent(contentHash(source.sender, source.body), date);
+        if (arrival <= 0 || arrival > now || extract("Blu", body) != BLU_CAMPAIGN_FALSE_BALANCE
+                || BankRules.extractAccount("Blu", body) != null) return;
+        long date = MessageDate.eventTime(body, arrival, BankRules.calendar("Blu"));
+        String key = campaignHistoryEvent(contentHash(sender, body), date);
         for (Transaction old : candidates.getOrDefault(key, java.util.Collections.emptyList()))
             if (old.balance == BLU_CAMPAIGN_FALSE_BALANCE) competing.add(old);
     }
@@ -2361,11 +2391,12 @@ final class BalanceData {
     private static long verifiedBluRepairSeed(SourceEvidence genuine, long date, SourceEvidence preceding,
             long before, boolean requireRecordedSeed, java.util.NavigableMap<Long, Set<Long>> storedBalances,
             Map<String, Set<Long>> recordedCampaignSeeds) {
-        if (!isRejectedBluCampaign("Blu", preceding.body)) return -1;
-        long balance = extract("Blu", genuine.body);
+        String campaign = preceding.body();
+        if (!isRejectedBluCampaign("Blu", campaign)) return -1;
+        long balance = extract("Blu", genuine.body());
         if (!consistentBluPredecessor(balance, date, before, storedBalances)) return -1;
         Set<Long> campaignSeeds = recordedCampaignSeeds.get(
-            bluRepairEventKey(preceding.sender, preceding.body, preceding.arrival));
+            bluRepairEventKey(preceding.sender, campaign, preceding.arrival));
         if ((requireRecordedSeed && campaignSeeds == null) || (campaignSeeds != null
                 && !campaignSeeds.equals(java.util.Collections.singleton(balance)))) return -1;
         return balance;
@@ -2382,27 +2413,29 @@ final class BalanceData {
     private static void addBluHistoryReplay(List<SourceEvidence> inbox, List<Object[]> rows,
             SourceEvidence source, long date) {
         inbox.add(source);
-        rows.add(new Object[]{"Blu", source.sender, source.body, date, source});
+        rows.add(new Object[]{"Blu", source.sender, source.bodyRef, date, source});
     }
 
     private static boolean applyBluRedeliveryOverride(BluHistoryRepair repair, SourceEvidence source,
             long originalDate, Transaction corrected, Map<String, List<Object[]>> inboxRowsByContent,
             java.util.NavigableMap<Long, Set<Long>> aliasBalances) {
+        String body = source.body();
         boolean clockless = originalDate < Long.MAX_VALUE && MessageDate.eventTime(
-            source.body, originalDate + 1, BankRules.calendar("Blu")) != originalDate;
-        long balance = extract("Blu", source.body);
+            body, originalDate + 1, BankRules.calendar("Blu")) != originalDate;
+        long balance = extract("Blu", body);
         boolean present = false;
-        for (Object[] row : inboxRowsByContent.getOrDefault(contentHash(source.sender, source.body),
+        for (Object[] row : inboxRowsByContent.getOrDefault(contentHash(source.sender, body),
                 java.util.Collections.emptyList())) {
             SourceEvidence delivery = (SourceEvidence) row[4];
             long date = (Long) row[3];
             boolean sameEvent = date == originalDate
                 || (clockless && date > originalDate && dateDistance(date, originalDate) <= DUPLICATE_DELIVERY_MS);
-            if (!sameEvent || !source.sender.equals(delivery.sender)
-                    || BankRules.extractAccount("Blu", delivery.body) != null
-                    || extract("Blu", delivery.body) != balance
-                    || extractTransaction(delivery.body) != null) continue;
-            String event = bluRepairEventKey(delivery.sender, delivery.body, date);
+            if (!sameEvent || !source.sender.equals(delivery.sender)) continue;
+            String deliveredBody = delivery.body();
+            if (BankRules.extractAccount("Blu", deliveredBody) != null
+                    || extract("Blu", deliveredBody) != balance
+                    || extractTransaction(deliveredBody) != null) continue;
+            String event = bluRepairEventKey(delivery.sender, deliveredBody, date);
             if (date > originalDate && aliasBalances.subMap(originalDate, false, date, false)
                     .values().stream().anyMatch(amounts ->
                         !amounts.equals(java.util.Collections.singleton(balance)))) {
@@ -2417,24 +2450,23 @@ final class BalanceData {
         return present;
     }
 
-    private static void addBluHistoryStatement(SourceEvidence source, long now, Set<String> physicalSources,
-            Map<Long, SourceEvidence> statements) {
-        if (!"Blu".equals(BankRules.resolve(source.sender))
-                || BankRules.extractAccount("Blu", source.body) != null) return;
-        boolean campaign = isRejectedBluCampaign("Blu", source.body);
-        if (source.arrival <= 0 || source.arrival > now
-                || (!campaign && extract("Blu", source.body) < 0)
-                || !physicalSources.add(bluRepairEventKey(source.sender, source.body, source.arrival))) return;
-        long date = MessageDate.eventTime(source.body, source.arrival, BankRules.calendar("Blu"));
+    private static void addBluHistoryStatement(String sender, String body, long arrival, long now,
+            Set<String> physicalSources, Map<Long, SourceEvidence> statements,
+            java.util.function.Supplier<SourceEvidence> evidence) {
+        if (arrival <= 0 || arrival > now || BankRules.extractAccount("Blu", body) != null
+                || (!isRejectedBluCampaign("Blu", body) && extract("Blu", body) < 0)
+                || !physicalSources.add(bluRepairEventKey(sender, body, arrival))) return;
+        long date = MessageDate.eventTime(body, arrival, BankRules.calendar("Blu"));
+        // Archive text only needs a staged handle when the statement is retained for replay.
         if (!statements.containsKey(date)) {
-            statements.put(date, source);
+            statements.put(date, evidence.get());
         } else {
             SourceEvidence previous = statements.get(date);
             if (previous != null) {
-                if (!previous.sender.equals(source.sender) || !java.util.Objects.equals(previous.body, source.body))
+                if (!previous.sender.equals(sender) || !java.util.Objects.equals(previous.body(), body))
                     statements.put(date, null);
-                else if (source.arrival < previous.arrival)
-                    statements.put(date, source); // Same dated event, delivered again.
+                else if (arrival < previous.arrival)
+                    statements.put(date, evidence.get()); // Same dated event, delivered again.
             }
         }
     }
@@ -2475,7 +2507,7 @@ final class BalanceData {
         if (inbox == null && matches[0] != 1) return 0;
         SourceStore.Source source = candidate[0];
         String sender = inbox != null ? inbox.sender : source.sender;
-        String body = inbox != null ? inbox.body : source.rawBody;
+        String body = inbox != null ? inbox.body() : source.rawBody;
         long arrival = inbox != null ? inbox.arrival : source.arrivalTime;
         if ((source != null && !bank.equals(source.bank)) || !bank.equals(BankRules.resolve(sender))
                 || arrival <= 0 || arrival > now) return 0;
@@ -2578,11 +2610,12 @@ final class BalanceData {
 
     private static Map<SourceEvidence, String> balanceSourceReplacements(Context context,
             Map<String, Bank> current, List<SourceEvidence> inbox) {
+        if (current.isEmpty() || inbox.isEmpty()) return java.util.Collections.emptyMap();
         Map<SourceEvidence, String> replacements = new HashMap<>();
         Map<String, Set<Long>> possibleSources = new HashMap<>();
         Map<String, SourceEvidence> byPhysical = new HashMap<>();
         for (SourceEvidence source : inbox)
-            byPhysical.put(physicalMessageKey(source.sender, source.body, source.arrival), source);
+            byPhysical.put(physicalMessageKey(source.sender, source.body(), source.arrival), source);
         try {
             SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
                 SourceEvidence present = byPhysical.get(physicalMessageKey(source.sender,
@@ -2611,7 +2644,7 @@ final class BalanceData {
             List<SourceEvidence> inbox) {
         Set<String> present = new HashSet<>();
         for (SourceEvidence source : inbox)
-            present.add(physicalMessageKey(source.sender, source.body, source.arrival));
+            present.add(physicalMessageKey(source.sender, source.body(), source.arrival));
         Map<String, List<Transaction>> prior = new HashMap<>();
         try {
             SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
@@ -2767,16 +2800,7 @@ final class BalanceData {
     }
 
     private static String sourceRecoveryIdentity(SourceEvidence source) {
-        try {
-            // SourceStore preserves exact raw variants. A normalized content digest cannot prove
-            // that the particular failed physical source (rather than a similar SMS) was saved.
-            String identity = new JSONArray().put(source.sender).put(source.body)
-                .put(source.arrival).toString();
-            return Base64.encodeToString(MessageDigest.getInstance("SHA-256")
-                .digest(identity.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
-        } catch (Exception e) {
-            throw new IllegalStateException("source recovery identity could not be computed", e);
-        }
+        return sourceRecoveryIdentity(source.sender, source.body(), source.arrival);
     }
 
     private static Set<String> readDeferredBluHistory(Context context) {
@@ -2812,30 +2836,50 @@ final class BalanceData {
         } catch (Exception e) {
             throw new IllegalStateException("pending source evidence could not be read", e);
         }
-        Set<String> captured = new HashSet<>();
-        try {
-            if (sources != null && !sources.isEmpty()) SourceStore.runInTransaction(context, editor -> {
-                for (SourceEvidence evidence : sources) {
-                    SourceStore.Source source = editor.capture(evidence.sender, evidence.body,
-                        evidence.arrival, BankRules.VERSION);
-                    if (source == null) continue;
-                    if (evidence.balance != null) {
-                        editor.observeBalance(source, parserRevision, evidence.balanceBank,
-                            evidence.balanceAccount, evidence.balanceDate, evidence.balance);
+        if (sources != null && !sources.isEmpty()) {
+            java.util.BitSet skipped = null;
+            try {
+                skipped = SourceStore.runInTransaction(context, editor -> {
+                    java.util.BitSet uncaptured = new java.util.BitSet();
+                    int index = 0;
+                    for (SourceEvidence evidence : sources) {
+                        int row = index++;
+                        SourceStore.Source source = editor.capture(evidence.sender, evidence.body(),
+                            evidence.arrival, BankRules.VERSION);
+                        if (source == null) {
+                            uncaptured.set(row);
+                            continue;
+                        }
+                        if (evidence.balance != null) {
+                            editor.observeBalance(source, parserRevision, evidence.balanceBank,
+                                evidence.balanceAccount, evidence.balanceDate, evidence.balance);
+                        }
+                        if (evidence.transaction != null)
+                            editor.observeTransaction(source, parserRevision, evidence.transaction);
                     }
-                    if (evidence.transaction != null)
-                        editor.observeTransaction(source, parserRevision, evidence.transaction);
-                    captured.add(sourceRecoveryIdentity(evidence));
+                    return uncaptured;
+                });
+            } catch (ScanMessageBodies.Failure e) {
+                throw e;
+            } catch (Exception e) {
+                Log.w(TAG, "source batch capture failed; continuing core scan", e);
+            }
+            if (skipped == null) {
+                // The store failed the batch; include every row, even those visited before failure.
+                for (SourceEvidence evidence : sources) pending.add(sourceRecoveryIdentity(evidence));
+            } else {
+                for (int row = skipped.nextSetBit(0); row >= 0; row = skipped.nextSetBit(row + 1))
+                    pending.add(sourceRecoveryIdentity(sources.get(row)));
+                // No recovery digests are needed for a healthy batch with no pending evidence.
+                if (!pending.isEmpty()) {
+                    int row = 0;
+                    for (SourceEvidence evidence : sources) {
+                        if (!skipped.get(row++)) pending.remove(sourceRecoveryIdentity(evidence));
+                        if (pending.isEmpty()) break;
+                    }
                 }
-                return null;
-            });
-        } catch (Exception e) {
-            captured.clear();
-            Log.w(TAG, "source batch capture failed; continuing core scan", e);
+            }
         }
-        if (sources != null) for (SourceEvidence evidence : sources)
-            pending.add(sourceRecoveryIdentity(evidence));
-        pending.removeAll(captured);
         try {
             SharedPreferences data = DataGeneration.dataPrefs(context);
             if (!pending.isEmpty() || data.contains(pendingKey)) {
@@ -2882,15 +2926,19 @@ final class BalanceData {
     }
 
     static synchronized ScanOutcome scanHistoryOutcome(Context context, WorkProgress progress) {
-        try {
-            return scanHistoryChecked(context, progress);
+        try (ScanMessageBodies bodies = new ScanMessageBodies(context)) {
+            return scanHistoryChecked(context, progress, bodies);
+        } catch (ScanMessageBodies.Failure e) {
+            Log.w(TAG, "history scan temporary storage failed", e);
+            return new ScanOutcome(ScanOutcome.Status.SCRATCH_ERROR, 0);
         } catch (Exception e) {
             Log.w(TAG, "history scan could not complete", e);
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         }
     }
 
-    private static ScanOutcome scanHistoryChecked(Context context, WorkProgress progress) {
+    private static ScanOutcome scanHistoryChecked(Context context, WorkProgress progress,
+            ScanMessageBodies bodies) {
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
             return new ScanOutcome(ScanOutcome.Status.NO_ACCESS, 0);
         if (HISTORY_SCANNING) return new ScanOutcome(ScanOutcome.Status.BUSY, 0);
@@ -3007,12 +3055,12 @@ final class BalanceData {
                     String bank = BankRules.resolve(sender);
                     if (bank == null) continue;
                     String body = cursor.getString(1);
-                    SourceEvidence evidence = new SourceEvidence(sender, body, rawArrival);
+                    SourceEvidence evidence = new SourceEvidence(sender, bodies.stage(body), rawArrival);
                     sourceRows.add(evidence);
                     // Retain unsupported products for diagnostics, but do not let them split a
                     // supported account's adjacent reconciliation rows or influence its delta seed.
                     if (!BankRules.acceptsBalance(bank, body)) continue;
-                    rows.add(new Object[]{bank, sender, body,
+                    rows.add(new Object[]{bank, sender, evidence.bodyRef,
                         MessageDate.eventTime(body, arrival, BankRules.calendar(bank)), evidence});
                 }
                 BluHistoryRepair bluRepair = new BluHistoryRepair();
@@ -3020,12 +3068,15 @@ final class BalanceData {
                     stored = readTransactions(context);
                     try {
                         bluRepair = repairBluCampaignHistory(context, stored, sourceRows, rows,
-                            deferredBlu, now);
+                            deferredBlu, now, bodies);
                         completedBlu.addAll(bluRepair.completedDeferred);
+                    } catch (ScanMessageBodies.Failure e) {
+                        throw e;
                     } catch (Exception e) {
                         campaignEvidenceReadable = false;
                         Log.w(TAG, "Blu history campaign evidence unavailable");
                     }
+                    bodies.check();
                     historyRepaired = bluRepair.removed || !bluRepair.correctedDates.isEmpty();
                 }
                 if (rows.isEmpty()) {
@@ -3084,8 +3135,9 @@ final class BalanceData {
                     return historyCompletion(context, sourcesSaved && campaignEvidenceReadable, 0);
                 }
                 if (stored == null) stored = readTransactions(context);
-                Map<String, List<Transaction>> priorParses = full
+                Map<String, List<Transaction>> priorParses = full && !stored.isEmpty()
                     ? priorTransactionParses(context, sourceRows) : java.util.Collections.emptyMap();
+                bodies.check();
                 Map<Transaction, List<Transaction>> priorOfFresh = new HashMap<>();
                 textChanged |= completePendingTransactionMetadataMigrations(context, stored);
                 textChanged |= completePendingResidualNoteMigrations(context, stored);
@@ -3164,7 +3216,7 @@ final class BalanceData {
                         }
                         chainPosByBank.put(key, pos);
                     }
-                    windows.put(key, pruneWindow(merged));
+                    windows.put(key, pruneSortedWindow(merged));
                 }
                 // Reorder the date-sorted rows so that adjacent same-bank movements known to a unique
                 // chain appear in their true order. Everything else keeps its current relative order.
@@ -3179,7 +3231,7 @@ final class BalanceData {
                 for (Object[] row : rows) {
                     String bank = (String) row[0];
                     String sender = (String) row[1];
-                    String body = (String) row[2];
+                    String body = ScanMessageBodies.read(row[2]);
                     long date = (Long) row[3];
                     String key = rowCompositeKey(row);
                     long balanceDate = date;
@@ -3286,8 +3338,11 @@ final class BalanceData {
                         String channel = BankRules.extractChannel(bank, body);
                         if (channel != null) detectedChannels.put(noteKey(t), channel);
                         if (keep) {
-                            priorOfFresh.put(t, priorParses.get(physicalMessageKey(sender, body,
-                                evidence.arrival)));
+                            if (!priorParses.isEmpty()) {
+                                List<Transaction> prior = priorParses.get(physicalMessageKey(sender,
+                                    body, evidence.arrival));
+                                if (prior != null) priorOfFresh.put(t, prior);
+                            }
                             indexMovement(seenMovements, t);
                             if (t.sig != null) addedSigs.add(t.sig);
                             fresh.add(t);
@@ -3563,6 +3618,9 @@ final class BalanceData {
                 // because the movement rows themselves were saved.
                 prefs.edit().putBoolean(KEY_MERCHANT_EVIDENCE_PENDING, true).apply();
                 completed = true;
+            } catch (ScanMessageBodies.Failure e) {
+                failed = true;
+                throw e;
             } catch (Exception e) {
                 failed = true;
                 Log.w(TAG, "history scan failed", e);
@@ -4102,18 +4160,21 @@ final class BalanceData {
             return false;
         }
         if (authorizations.isEmpty()) return true; // The complete archive was still validated.
+        Set<String> wantedSettlements = new HashSet<>();
         Map<String, List<Transaction>> clockedCandidates = new HashMap<>();
         for (AuthorizationEvidence evidence : authorizations) {
             BankRules.Authorization authorization = evidence.authorization;
+            String key = settlementKey(authorization.bank, -authorization.amount);
+            wantedSettlements.add(key);
             if (authorization.hour >= 0)
-                clockedCandidates.computeIfAbsent(settlementKey(authorization.bank,
-                    -authorization.amount), ignored -> new ArrayList<>());
+                clockedCandidates.computeIfAbsent(key, ignored -> new ArrayList<>());
         }
         Map<String, Set<Transaction>> storedByIdentity = new HashMap<>();
         for (Transaction transaction : stored) {
+            String key = settlementKey(transaction.bank, transaction.amount);
+            if (!wantedSettlements.contains(key)) continue;
             if (!clockedCandidates.isEmpty() && transaction.balance != null) {
-                List<Transaction> bucket = clockedCandidates.get(settlementKey(transaction.bank,
-                    transaction.amount));
+                List<Transaction> bucket = clockedCandidates.get(key);
                 if (bucket != null) bucket.add(transaction);
             }
             if (transaction.sig != null)
@@ -4422,7 +4483,14 @@ final class BalanceData {
     /** The composite storage key a [bank, sender, body, date] history row belongs to. */
     private static String rowCompositeKey(Object[] row) {
         String bank = (String) row[0];
-        return storageKey(bank, BankRules.extractAccount(bank, (String) row[2]));
+        SourceEvidence evidence = row.length > 4 ? (SourceEvidence) row[4] : null;
+        if (evidence == null) {
+            return storageKey(bank, BankRules.extractAccount(bank, ScanMessageBodies.read(row[2])));
+        }
+        if (evidence.historySlot == null) {
+            evidence.historySlot = storageKey(bank, BankRules.extractAccount(bank, evidence.body()));
+        }
+        return evidence.historySlot;
     }
 
     /** The legacy no-fingerprint dedup key of a transaction (bank/date/amount, plus account when
@@ -4728,7 +4796,7 @@ final class BalanceData {
         }
         for (Object[] row : rows) {
             String sender = (String) row[0];
-            String body = (String) row[1];
+            String body = ScanMessageBodies.read(row[1]);
             Long txn = extractTransaction(body);
             long bal = extract(bank, body);
             if (txn == null || bal < 0) continue;
@@ -4761,50 +4829,32 @@ final class BalanceData {
      *  in chronological order, or {@code null} when no cluster of two or more movements is uniquely
      *  orderable (in which case arrival order remains authoritative). */
     private static List<Reconcile.Entry> reconcile(List<Reconcile.Entry> merged) {
-        List<List<Reconcile.Entry>> clusters = clusterEntries(merged);
+        merged.sort((a, b) -> Long.compare(a.date, b.date));
         List<Reconcile.Entry> chain = null;
-        for (List<Reconcile.Entry> cluster : clusters) {
-            List<Reconcile.Entry> c = Reconcile.order(cluster);
-            if (c == null) continue;
-            if (chain == null) chain = new ArrayList<>();
-            chain.addAll(c);
+        int start = 0;
+        for (int end = 1; end <= merged.size(); end++) {
+            // Preserve the true boundaries: Reconcile rejects an oversized contiguous cluster.
+            if (end < merged.size()
+                    && merged.get(end).date - merged.get(end - 1).date <= RECENT_WINDOW_MS) continue;
+            List<Reconcile.Entry> ordered = Reconcile.order(merged.subList(start, end));
+            if (ordered != null) {
+                if (chain == null) chain = new ArrayList<>();
+                chain.addAll(ordered);
+            }
+            start = end;
         }
         return chain;
     }
 
-    /** Splits a bank's movements into clusters separated by gaps larger than {@link #RECENT_WINDOW_MS},
-     *  so reversals are only ever resolved against their true neighbors and never against movements
-     *  from unrelated moments. */
-    private static List<List<Reconcile.Entry>> clusterEntries(List<Reconcile.Entry> list) {
-        if (list.isEmpty()) return java.util.Collections.emptyList();
-        list.sort((a, b) -> Long.compare(a.date, b.date));
-        List<List<Reconcile.Entry>> clusters = new ArrayList<>();
-        List<Reconcile.Entry> cur = new ArrayList<>();
-        long prev = Long.MIN_VALUE;
-        for (Reconcile.Entry en : list) {
-            if (!cur.isEmpty() && en.date - prev > RECENT_WINDOW_MS) {
-                clusters.add(cur);
-                cur = new ArrayList<>();
-            }
-            cur.add(en);
-            prev = en.date;
-        }
-        if (!cur.isEmpty()) clusters.add(cur);
-        return clusters;
-    }
-
-    /** Keeps the window to the movements within {@link #RECENT_WINDOW_MS} of the newest one, capped
-     *  at {@link #MAX_RECENT_ENTRIES}, so it stays a small cache meant only for split-scan chaining. */
-    private static List<Reconcile.Entry> pruneWindow(List<Reconcile.Entry> list) {
+    /** Copies only the recent tail of the movement list already ordered by {@link #reconcile}. */
+    private static List<Reconcile.Entry> pruneSortedWindow(List<Reconcile.Entry> list) {
         if (list.isEmpty()) return new ArrayList<>();
-        long newest = 0;
-        for (Reconcile.Entry en : list) if (en.date > newest) newest = en.date;
-        long cutoff = newest - RECENT_WINDOW_MS;
-        List<Reconcile.Entry> kept = new ArrayList<>();
-        for (Reconcile.Entry en : list) if (en.date >= cutoff) kept.add(en);
-        kept.sort((a, b) -> Long.compare(a.date, b.date));
-        while (kept.size() > MAX_RECENT_ENTRIES) kept.remove(0);
-        return kept;
+        int end = list.size();
+        long cutoff = Math.max(0, list.get(end - 1).date) - RECENT_WINDOW_MS;
+        int start = end;
+        int limit = Math.max(0, end - MAX_RECENT_ENTRIES);
+        while (start > limit && list.get(start - 1).date >= cutoff) start--;
+        return new ArrayList<>(list.subList(start, end));
     }
 
     /** The most recent row of a bank: the one with the latest time we can believe for it, which is
@@ -4865,7 +4915,7 @@ final class BalanceData {
     /** The chain position of a scan row (bank, sender, body, date), or null when the row is not a
      *  movement recognized by the chain. */
     private static Integer chainPosOfRow(Map<String, Integer> pos, Object[] row) {
-        String body = (String) row[2];
+        String body = ScanMessageBodies.read(row[2]);
         if (body == null || extractTransaction(body) == null) return null;
         String bank = (String) row[0];
         long date = (Long) row[3];

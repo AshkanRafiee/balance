@@ -35,6 +35,13 @@ final class EncryptedRowCodec implements AutoCloseable {
         this.domain = domain;
     }
 
+    /** Key for scratch data that must become unreadable when the process exits. */
+    static EncryptedRowCodec ephemeral(String domain) {
+        byte[] key = new byte[KEY_BYTES];
+        new SecureRandom().nextBytes(key);
+        return new EncryptedRowCodec(key, domain);
+    }
+
     /** Creates and Keystore-wraps a fresh independent AES-256 row key. */
     static String createWrappedKey() throws Exception {
         byte[] key = new byte[KEY_BYTES];

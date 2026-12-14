@@ -1,0 +1,312 @@
+package com.ashkanrafiee.balance;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assume.assumeTrue;
+
+import android.Manifest;
+import android.content.ContentProvider;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
+import android.database.AbstractCursor;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.Telephony;
+import android.os.SystemClock;
+import android.util.Log;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.filters.LargeTest;
+import androidx.test.filters.SdkSuppress;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.File;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** Exercises both scans with a generated, read-only inbox independent of the device SMS store. */
+@RunWith(AndroidJUnit4.class)
+@SdkSuppress(minSdkVersion = 29)
+public class ScanMemoryStressTest {
+    private static final long BASE_TIME = 1_700_000_000_000L;
+    private static final long ROW_INTERVAL = 6 * 60_000L;
+    private static final String BANK_SENDER = "BankMellat";
+    private static final String OTHER_SENDER = "Synthetic test sender";
+    private static final String TAIL_ACCOUNT = "9000000001";
+    private static final String MAIN_ACCOUNT = "9000000002";
+    private static final String LONG_PADDING = longPadding();
+    private static final String[] COLUMNS = {
+        Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms._ID
+    };
+
+    @Test public void mixedInboxKeepsTheAccountAtTheOldestTail() throws Exception {
+        // IDs 1 and 2 are long movements after 5,000 newer rows in provider order.
+        // Of the newer rows, multiples of 100 are movements and other multiples of 10 are notices.
+        assertScans(Workload.MIXED, 5_000, 52);
+    }
+
+    @Test public void denseInboxKeepsAllMovements() throws Exception {
+        assertScans(Workload.DENSE, 5_000, 5_000);
+    }
+
+    @Test public void scratchStoragePreservesRawTextAcrossOutOfOrderReads() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String purchase = "خريد اينترنتي: ۵٬۶۲۰٬۰۰۰\r\nحساب :\u202A01000000000001\u202C\r\nمانده:0";
+        String notice = "Synthetic notice with supplementary text \uD83D\uDCB3\r\n";
+        String malformed = "Synthetic message with lone surrogate \uD800 and \uDFFF";
+        try (ScanMessageBodies bodies = new ScanMessageBodies(context, 100)) {
+            ScanMessageBodies.Body inline = bodies.stage("tiny");
+            ScanMessageBodies.Body first = bodies.stage(purchase);
+            ScanMessageBodies.Body second = bodies.stage(notice);
+            ScanMessageBodies.Body third = bodies.stage(malformed);
+            assertEquals(notice, ScanMessageBodies.read(second));
+            assertEquals(malformed, ScanMessageBodies.read(third));
+            assertEquals("tiny", ScanMessageBodies.read(inline));
+            assertEquals(purchase, ScanMessageBodies.read(first));
+            assertEquals(notice, ScanMessageBodies.read(second));
+        }
+    }
+
+    @LargeTest
+    @Test public void sixtyThousandLongBankMessagesSurviveBothScans() throws Exception {
+        assumeTrue("Enable with -e scanMemoryStress true", "true".equals(
+            InstrumentationRegistry.getArguments().getString("scanMemoryStress")));
+        assertScans(Workload.LONG, 60_000, 60_000);
+    }
+
+    @Test public void unavailableScratchStorageKeepsSavedDataAndCheckpoints() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        DataGeneration.clearForTests(context);
+        BalanceData.reset(context, true);
+        try {
+            Context inbox = withInbox(context, new GeneratedInbox(Workload.MIXED));
+            LinkedHashMap<String, Bank> balances = new LinkedHashMap<>();
+            assertEquals(BalanceData.ScanOutcome.Status.SUCCESS,
+                BalanceData.reReadBankMessages(inbox, balances, null).status);
+            assertBalances(balances, 5_000);
+
+            // A missing parent simulates inability to open scratch storage without filling the disk.
+            Context unavailable = new ContextWrapper(withInbox(context,
+                    new GeneratedInbox(Workload.LONG))) {
+                @Override public File getCacheDir() {
+                    return new File(context.getCacheDir(), "missing-scan-storage/subdirectory");
+                }
+            };
+            assertEquals(BalanceData.ScanOutcome.Status.SCRATCH_ERROR,
+                BalanceData.reReadBankMessages(unavailable, balances, null).status);
+            assertEquals(BalanceData.ScanOutcome.Status.SCRATCH_ERROR,
+                BalanceData.scanHistoryOutcome(unavailable, null).status);
+            assertBalances(BalanceData.read(context), 5_000);
+            assertEquals(52, TransactionStore.count(context));
+            SharedPreferences prefs = context.getSharedPreferences(
+                BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
+            assertEquals(5_002, prefs.getLong(BalanceData.KEY_SCANNED_ID, 0));
+            assertEquals(5_002, prefs.getLong(BalanceData.KEY_HISTORY_ID, 0));
+        } finally {
+            BalanceData.reset(context, true);
+            DataGeneration.clearForTests(context);
+        }
+    }
+
+    private static void assertScans(Workload workload, int latestMovement, int transactionCount)
+            throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        DataGeneration.clearForTests(context);
+        BalanceData.reset(context, true);
+        try {
+            GeneratedInbox generator = new GeneratedInbox(workload);
+            Context inbox = withInbox(context, generator);
+            LinkedHashMap<String, Bank> balances = new LinkedHashMap<>();
+            long started = SystemClock.elapsedRealtime();
+            BalanceData.ScanOutcome balance = BalanceData.scanSmsOutcome(inbox, balances, null);
+            Log.i("ScanMemoryStress", workload + " balance scan: " + balance.status
+                + " in " + (SystemClock.elapsedRealtime() - started) + " ms");
+            assertEquals("balance scan", BalanceData.ScanOutcome.Status.SUCCESS, balance.status);
+            assertBalances(balances, latestMovement);
+            assertBalances(BalanceData.read(context), latestMovement);
+
+            started = SystemClock.elapsedRealtime();
+            BalanceData.ScanOutcome history = BalanceData.scanHistoryOutcome(inbox, null);
+            Log.i("ScanMemoryStress", workload + " history scan: " + history.status
+                + " in " + (SystemClock.elapsedRealtime() - started) + " ms");
+            assertEquals("history scan", BalanceData.ScanOutcome.Status.SUCCESS, history.status);
+            assertEquals("new transactions", transactionCount, history.changed);
+            assertEquals("persisted transactions", transactionCount, TransactionStore.count(context));
+
+            SharedPreferences prefs = context.getSharedPreferences(
+                BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
+            assertEquals("balance checkpoint", workload.rows,
+                prefs.getLong(BalanceData.KEY_SCANNED_ID, 0));
+            assertEquals("history checkpoint", workload.rows,
+                prefs.getLong(BalanceData.KEY_HISTORY_ID, 0));
+            if (workload == Workload.MIXED) {
+                assertEquals("movements and bank notices retained once across both scans",
+                    502, SourceStore.sourceCount(context));
+            } else {
+                long extraRow = ++generator.rowCount;
+                assertEquals(BalanceData.ScanOutcome.Status.SUCCESS,
+                    BalanceData.scanSmsOutcome(inbox, balances, null).status);
+                assertBalance(balances, MAIN_ACCOUNT, extraRow);
+                assertEquals(BalanceData.ScanOutcome.Status.SUCCESS,
+                    BalanceData.scanHistoryOutcome(inbox, null).status);
+                assertEquals(transactionCount + 1L, TransactionStore.count(context));
+            }
+        } finally {
+            BalanceData.reset(context, true);
+            DataGeneration.clearForTests(context);
+        }
+    }
+
+    private static void assertBalances(Map<String, Bank> balances, int latestMovement) {
+        assertEquals(2, balances.size());
+        assertBalance(balances, TAIL_ACCOUNT, 1);
+        assertBalance(balances, MAIN_ACCOUNT, latestMovement);
+    }
+
+    private static void assertBalance(Map<String, Bank> balances, String account, long rowId) {
+        Bank bank = balances.get("Mellat|" + account);
+        assertNotNull("missing account " + account, bank);
+        assertEquals(account, bank.account);
+        assertEquals(balanceAt(rowId), bank.amount);
+        assertEquals(dateAt(rowId), bank.date);
+    }
+
+    private static long dateAt(long rowId) {
+        return BASE_TIME + rowId * ROW_INTERVAL;
+    }
+
+    private static long balanceAt(long rowId) {
+        return 10_000_000L - rowId * 100;
+    }
+
+    private static String longPadding() {
+        char[] padding = new char[1_800];
+        Arrays.fill(padding, 'آ');
+        padding[padding.length - 1] = '\n';
+        return new String(padding);
+    }
+
+    private enum Workload {
+        MIXED(5_002), DENSE(5_000), LONG(60_000);
+
+        final int rows;
+
+        Workload(int rows) {
+            this.rows = rows;
+        }
+
+        String sender(long rowId) {
+            return this == MIXED && rowId > 2 && rowId % 10 != 0 ? OTHER_SENDER : BANK_SENDER;
+        }
+
+        String body(long rowId) {
+            if (this == MIXED && rowId > 2 && rowId % 100 != 0)
+                return "Synthetic notice " + rowId;
+            String account = rowId == 1 ? TAIL_ACCOUNT : MAIN_ACCOUNT;
+            String padding = this == LONG || (this == MIXED && rowId <= 2) ? LONG_PADDING : "";
+            return "حساب" + account + "\nبرداشت100\n" + padding + "مانده " + balanceAt(rowId);
+        }
+    }
+
+    private static Context withInbox(Context context, GeneratedInbox provider) {
+        ProviderInfo info = new ProviderInfo();
+        info.authority = "sms";
+        provider.attachInfo(context, info);
+        ContentResolver resolver = ContentResolver.wrap(provider);
+        return new ContextWrapper(context) {
+            @Override public ContentResolver getContentResolver() {
+                return resolver;
+            }
+
+            @Override public int checkSelfPermission(String permission) {
+                return Manifest.permission.READ_SMS.equals(permission)
+                    ? PackageManager.PERMISSION_GRANTED : super.checkSelfPermission(permission);
+            }
+        };
+    }
+
+    private static final class GeneratedInbox extends ContentProvider {
+        private final Workload workload;
+        private int rowCount;
+
+        GeneratedInbox(Workload workload) {
+            this.workload = workload;
+            rowCount = workload.rows;
+        }
+
+        @Override public boolean onCreate() {
+            return true;
+        }
+
+        @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args,
+                String order) {
+            assertEquals(Telephony.Sms.Inbox.CONTENT_URI, uri);
+            assertArrayEquals(COLUMNS, projection);
+            assertEquals(Telephony.Sms.DATE + " DESC, " + Telephony.Sms._ID + " DESC", order);
+            int newest = rowCount;
+            int count = newest - excludedRows(args, newest);
+            return new AbstractCursor() {
+                @Override public int getCount() { return count; }
+                @Override public String[] getColumnNames() { return COLUMNS; }
+
+                // There is no backing row list or CursorWindow. Even the long bodies are only
+                // constructed when the scanner reads the body column of the current row.
+                @Override public String getString(int column) {
+                    switch (column) {
+                        case 0: return workload.sender(rowId());
+                        case 1: return workload.body(rowId());
+                        default: return Long.toString(getLong(column));
+                    }
+                }
+
+                @Override public long getLong(int column) {
+                    switch (column) {
+                        case 2: return dateAt(rowId());
+                        case 3: return rowId();
+                        default: throw new IllegalArgumentException("Not a numeric column: " + column);
+                    }
+                }
+
+                private int rowId() {
+                    checkPosition();
+                    return newest - getPosition();
+                }
+
+                @Override public short getShort(int column) { return (short) getLong(column); }
+                @Override public int getInt(int column) { return (int) getLong(column); }
+                @Override public float getFloat(int column) { return getLong(column); }
+                @Override public double getDouble(int column) { return getLong(column); }
+                @Override public boolean isNull(int column) { return false; }
+                @Override public int getType(int column) {
+                    return column < 2 ? Cursor.FIELD_TYPE_STRING : Cursor.FIELD_TYPE_INTEGER;
+                }
+            };
+        }
+
+        private int excludedRows(String[] args, int newest) {
+            if (args == null) return 0;
+            // Match the inbox's (date, _id) checkpoint without walking the generated rows.
+            long date = Long.parseLong(args[0]);
+            long idAtDate = Math.floorDiv(date - BASE_TIME, ROW_INTERVAL);
+            if (dateAt(idAtDate) == date && idAtDate > Long.parseLong(args[2])) idAtDate--;
+            return (int) Math.max(0, Math.min(newest, idAtDate));
+        }
+
+        @Override public String getType(Uri uri) { return null; }
+        @Override public Uri insert(Uri uri, ContentValues values) { throw new UnsupportedOperationException(); }
+        @Override public int delete(Uri uri, String selection, String[] args) { throw new UnsupportedOperationException(); }
+        @Override public int update(Uri uri, ContentValues values, String selection, String[] args) {
+            throw new UnsupportedOperationException();
+        }
+    }
+}

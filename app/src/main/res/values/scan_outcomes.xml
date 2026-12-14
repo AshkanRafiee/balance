@@ -7,6 +7,7 @@
     <string name="scan_failure_read_or_process">Could not read or process messages</string>
     <string name="scan_failure_local_data">Could not read or save app data</string>
     <string name="scan_failure_source_messages">Could not verify or save all source messages</string>
+    <string name="scan_failure_scratch">Could not use temporary storage</string>
     <string name="scan_failure_busy">Another scan is running</string>
     <string name="scan_showing_saved_balances">Showing saved balances</string>
     <string name="scan_reread_action">Re-read bank messages</string>

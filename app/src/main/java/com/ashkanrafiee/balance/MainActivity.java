@@ -3510,6 +3510,7 @@ public class MainActivity extends Activity {
                 case PROVIDER_ERROR -> R.string.scan_failure_read_or_process;
                 case SAVE_ERROR -> R.string.scan_failure_local_data;
                 case SOURCE_ERROR -> R.string.scan_failure_source_messages;
+                case SCRATCH_ERROR -> R.string.scan_failure_scratch;
                 case BUSY -> R.string.scan_failure_busy;
                 case SUCCESS -> throw new IllegalArgumentException("Successful scan");
             };
