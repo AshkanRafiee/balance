@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="scan_inbox_checked">Inbox checked · balances are from saved messages</string>
-    <string name="scan_inbox_failed">Inbox check incomplete · showing saved balances</string>
+    <string name="scan_failed_balances">Balance check incomplete</string>
+    <string name="scan_failed_history">Balances checked; history check incomplete</string>
+    <string name="scan_failure_access">SMS access unavailable</string>
+    <string name="scan_failure_read_or_process">Could not read or process messages</string>
+    <string name="scan_failure_local_data">Could not read or save app data</string>
+    <string name="scan_failure_source_messages">Could not verify or save all source messages</string>
+    <string name="scan_failure_busy">Another scan is running</string>
+    <string name="scan_showing_saved_balances">Showing saved balances</string>
     <string name="scan_reread_action">Re-read bank messages</string>
     <string name="scan_reread_message">Re-read the bank messages still in your inbox using the current rules. Commitments, excluded accounts, notes and tags are kept. Saved history and source messages are kept even when the original SMS was deleted. Missing bank messages cannot be recovered from your inbox.</string>
     <string name="scan_reread_done">Bank messages re-read; personal data kept</string>

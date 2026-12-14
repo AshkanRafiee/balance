@@ -131,7 +131,9 @@ Balance cannot control what those destinations do with it.
 2. If an available message still looks wrong, try **Data → Re-read bank
    messages**. This rechecks the inbox with the current rules and keeps
    commitments, exclusions, notes, tags, saved history and message records.
-   It does not recover missing SMS.
+   It does not recover missing SMS. If the check cannot finish, the dashboard
+   shows whether the balance or history check was incomplete. You can share
+   that status without sharing any balances or messages.
 3. Use **Report** from the dashboard footer to see what Balance parsed or
    skipped. Nothing is sent automatically. Review selected samples before
    copying or emailing them, even though the report removes one-time password

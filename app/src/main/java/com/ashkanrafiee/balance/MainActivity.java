@@ -3456,7 +3456,8 @@ public class MainActivity extends Activity {
                     }
                     // Completion covers both projections promised by reset, not just balances.
                     if (hard && outcome.succeeded())
-                        outcome = BalanceData.scanHistoryOutcome(app, refreshProgress);
+                        outcome = BalanceData.scanHistoryOutcome(app, refreshProgress)
+                            .fromHistoryPass(outcome.changed);
                     final BalanceData.ScanOutcome finished = outcome;
                     post(() -> {
                         if (isFinishing() || isDestroyed()) return;
@@ -3469,7 +3470,7 @@ public class MainActivity extends Activity {
                         if (hard) invalidateCommitmentSummary(true);
                         applySaved(saved, app, finished.succeeded()
                             ? (saved.isEmpty() ? statusNoSms + " · " + updatedNow : updatedNow)
-                            : getString(R.string.scan_inbox_failed));
+                            : scanFailureStatus(finished, !saved.isEmpty()));
                         if (hard) toast(finished.succeeded()
                             ? R.string.toast_reset_done : R.string.toast_reset_failed);
                         else if (reRead && finished.succeeded()) toast(R.string.scan_reread_done);
@@ -3490,14 +3491,35 @@ public class MainActivity extends Activity {
                         dismissProgress();
                         if (hard) invalidateCommitmentSummary(true);
                         // A transient read failure must not discard already usable balances.
-                        applySaved(saved2.isEmpty() && !hard && !banks.isEmpty()
-                            ? new LinkedHashMap<>(banks) : saved2, app,
-                            getString(R.string.scan_inbox_failed));
+                        LinkedHashMap<String, Bank> visible = saved2.isEmpty() && !hard
+                            && !banks.isEmpty() ? new LinkedHashMap<>(banks) : saved2;
+                        applySaved(visible, app, withSavedBalanceStatus(
+                            getString(R.string.scan_failed_balances), !visible.isEmpty()));
                         if (hard) toast(R.string.toast_reset_failed);
                         finishQueuedRefresh(silent);
                     });
                 }
             }).start();
+        }
+
+        private String scanFailureStatus(BalanceData.ScanOutcome outcome, boolean hasBalances) {
+            String pass = getString(outcome.historyPass
+                ? R.string.scan_failed_history : R.string.scan_failed_balances);
+            int reason = switch (outcome.status) {
+                case NO_ACCESS -> R.string.scan_failure_access;
+                case PROVIDER_ERROR -> R.string.scan_failure_read_or_process;
+                case SAVE_ERROR -> R.string.scan_failure_local_data;
+                case SOURCE_ERROR -> R.string.scan_failure_source_messages;
+                case BUSY -> R.string.scan_failure_busy;
+                case SUCCESS -> throw new IllegalArgumentException("Successful scan");
+            };
+            String message = pass + " · " + getString(reason);
+            return withSavedBalanceStatus(message, hasBalances && !outcome.historyPass);
+        }
+
+        private String withSavedBalanceStatus(String message, boolean hasBalances) {
+            return hasBalances ? message + " · " + getString(R.string.scan_showing_saved_balances)
+                : message;
         }
 
         private void finishQueuedRefresh(boolean silent) {

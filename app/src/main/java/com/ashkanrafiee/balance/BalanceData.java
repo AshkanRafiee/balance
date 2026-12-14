@@ -1627,13 +1627,23 @@ final class BalanceData {
         enum Status { SUCCESS, NO_ACCESS, PROVIDER_ERROR, SAVE_ERROR, SOURCE_ERROR, BUSY }
         final Status status;
         final int changed;
+        final boolean historyPass;
 
         ScanOutcome(Status status, int changed) {
+            this(status, changed, false);
+        }
+
+        private ScanOutcome(Status status, int changed, boolean historyPass) {
             this.status = status;
             this.changed = changed;
+            this.historyPass = historyPass;
         }
 
         boolean succeeded() { return status == Status.SUCCESS; }
+
+        ScanOutcome fromHistoryPass(int balanceChanges) {
+            return new ScanOutcome(status, balanceChanges + changed, true);
+        }
     }
 
     static synchronized ScanOutcome scanSmsOutcome(Context context,
@@ -3668,8 +3678,7 @@ final class BalanceData {
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         ScanOutcome balances = scanSmsOutcome(context, saved, progress);
         if (!balances.succeeded()) return balances;
-        ScanOutcome history = scanHistoryOutcome(context, progress);
-        return new ScanOutcome(history.status, balances.changed + history.changed);
+        return scanHistoryOutcome(context, progress).fromHistoryPass(balances.changed);
     }
 
     /** Builds one-to-one residual-to-transaction aliases for a completed scan. */

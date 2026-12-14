@@ -291,10 +291,41 @@ public class ScanOutcomeRepairTest {
     }
 
     @Test public void successfulBalancePassDoesNotHideFailedHistoryPass() {
-        BalanceData.ScanOutcome outcome = BalanceData.reReadBankMessages(
-            withProvider(4), new LinkedHashMap<>(), null);
+        LinkedHashMap<String, Bank> balances = new LinkedHashMap<>();
+        BalanceData.ScanOutcome outcome = BalanceData.reReadBankMessages(withProvider(4),
+            balances, null);
         assertEquals(BalanceData.ScanOutcome.Status.PROVIDER_ERROR, outcome.status);
+        assertTrue(outcome.historyPass);
         assertFalse(outcome.succeeded());
+        assertEquals(3_000_000L, balances.get("Saman").amount);
+        assertEquals(3_000_000L, BalanceData.read(context).get("Saman").amount);
+    }
+
+    @Test public void olderBalanceSurvivesDiagnosticLimitAndRetryAfterLateCursorFailure()
+            throws Exception {
+        FixtureProvider inbox = new FixtureProvider(3);
+        inbox.newerNoiseRows = 5_100;
+        inbox.failAtRow = 5_050;
+        Context provider = withProvider(inbox);
+        LinkedHashMap<String, Bank> balances = new LinkedHashMap<>();
+        balances.put("Refah", new Bank("Refah", 100L, 1L, "Refah", null));
+        assertTrue(BalanceData.write(context, balances));
+
+        BalanceData.ScanOutcome failed = BalanceData.reReadBankMessages(provider, balances, null);
+        assertEquals(BalanceData.ScanOutcome.Status.PROVIDER_ERROR, failed.status);
+        assertFalse(failed.historyPass);
+        assertEquals(Collections.singleton("Refah"), BalanceData.read(context).keySet());
+        SharedPreferences prefs = context.getSharedPreferences(BalanceData.PREFS_PREF, 0);
+        assertEquals(0L, prefs.getLong(BalanceData.KEY_SCANNED_THROUGH, 0L));
+        assertEquals(0L, prefs.getLong(BalanceData.KEY_HISTORY_THROUGH, 0L));
+
+        inbox.failAtRow = -1;
+        assertTrue(BalanceData.reReadBankMessages(provider, balances, null).succeeded());
+        assertEquals(100L, balances.get("Refah").amount);
+        assertEquals(3_000_000L, balances.get("Saman").amount);
+        assertEquals(1, BalanceData.readTransactions(context).size());
+        assertTrue(BalanceData.reReadBankMessages(provider, balances, null).succeeded());
+        assertEquals(1, BalanceData.readTransactions(context).size());
     }
 
     @Test public void failedSourceCaptureNeverReportsSuccessEvenAfterRetryBudget() throws Exception {
@@ -425,6 +456,7 @@ public class ScanOutcomeRepairTest {
     private static final class FixtureProvider extends ContentProvider {
         final int mode;
         int queries, fullQueries, emptyIncrementalQueries;
+        int newerNoiseRows, failAtRow = -1;
         boolean messagePresent = true;
         long messageDate = 1_000_000_000L, messageId = 1L;
         String messageBody = "مبلغ 200,000 ریال به حساب شما واریز شد، موجودی: 3,000,000 ریال";
@@ -437,15 +469,30 @@ public class ScanOutcomeRepairTest {
             if (mode == 1 || (mode == 4 && ++queries == 2)) return null;
             if (mode == 2) throw new IllegalStateException("provider unavailable");
             MatrixCursor cursor = new MatrixCursor(new String[]{Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
-                Telephony.Sms.DATE, Telephony.Sms._ID});
+                Telephony.Sms.DATE, Telephony.Sms._ID}) {
+                @Override public boolean onMove(int oldPosition, int newPosition) {
+                    if (newPosition == failAtRow) throw new IllegalStateException("late cursor failure");
+                    return super.onMove(oldPosition, newPosition);
+                }
+            };
+            for (int i = newerNoiseRows; i > 0; i--) {
+                long date = messageDate + i;
+                long id = messageId + i;
+                if (isSelected(date, id, args)) {
+                    cursor.addRow(new Object[]{"5550199", "Synthetic non-bank message", date, id});
+                }
+            }
             // Match the real provider's (date, _id) incremental predicate, not an always-full fixture.
-            boolean selected = selection == null || messageDate > Long.parseLong(args[0])
-                || (messageDate == Long.parseLong(args[1]) && messageId > Long.parseLong(args[2]));
-            if (mode == 3 && messagePresent && selected) cursor.addRow(new Object[]{"500095",
+            boolean selected = isSelected(messageDate, messageId, args);
+            if ((mode == 3 || mode == 4) && messagePresent && selected) cursor.addRow(new Object[]{"500095",
                 messageBody, messageDate, messageId});
             if (selection == null) fullQueries++;
             else if (cursor.getCount() == 0) emptyIncrementalQueries++;
             return cursor;
+        }
+        private boolean isSelected(long date, long id, String[] args) {
+            return args == null || date > Long.parseLong(args[0])
+                || (date == Long.parseLong(args[1]) && id > Long.parseLong(args[2]));
         }
         @Override public String getType(Uri uri) { return null; }
         @Override public Uri insert(Uri uri, ContentValues values) { throw new UnsupportedOperationException(); }

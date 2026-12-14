@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="scan_inbox_checked">صندوق پیام‌ها بررسی شد · موجودی‌ها از پیام‌های ذخیره‌شده‌اند</string>
-    <string name="scan_inbox_failed">بررسی صندوق پیام‌ها کامل نشد · موجودی‌های ذخیره‌شده نمایش داده می‌شوند</string>
+    <string name="scan_failed_balances">بررسی موجودی‌ها کامل نشد</string>
+    <string name="scan_failed_history">موجودی‌ها بررسی شدند؛ بررسی تاریخچه کامل نشد</string>
+    <string name="scan_failure_access">دسترسی به پیامک‌ها ممکن نبود</string>
+    <string name="scan_failure_read_or_process">خواندن یا پردازش پیامک‌ها ممکن نشد</string>
+    <string name="scan_failure_local_data">خواندن یا ذخیرهٔ داده‌های برنامه ممکن نشد</string>
+    <string name="scan_failure_source_messages">بررسی یا ذخیرهٔ همهٔ پیامک‌های مرتبط ممکن نشد</string>
+    <string name="scan_failure_busy">بررسی دیگری در حال انجام است</string>
+    <string name="scan_showing_saved_balances">موجودی‌های ذخیره‌شده نمایش داده می‌شوند</string>
     <string name="scan_reread_action">بازخوانی پیام‌های بانکی</string>
     <string name="scan_reread_message">پیام‌های بانکی موجود در صندوق با قواعد فعلی دوباره خوانده می‌شوند. تعهدها، حساب‌های مستثنا، یادداشت‌ها و برچسب‌ها حفظ می‌شوند. تاریخچه و متن پیام‌های ذخیره‌شده حتی اگر پیامک اصلی حذف شده باشد حفظ می‌شوند. پیام‌های بانکی حذف‌شده از صندوق قابل بازیابی نیستند.</string>
     <string name="scan_reread_done">پیام‌های بانکی بازخوانی و داده‌های شخصی حفظ شدند</string>
