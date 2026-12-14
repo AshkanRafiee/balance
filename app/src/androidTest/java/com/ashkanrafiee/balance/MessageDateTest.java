@@ -79,6 +79,12 @@ public class MessageDateTest {
         assertEquals(at(2026, 9, 1, 20, 37), MessageDate.eventTime(body, ARRIVAL, CalendarSystem.JALALI));
     }
 
+    @Test public void fullwidthDateWithoutClock_isReadAfterNormalization() {
+        String body = "مانده 500,000\n۱۴۰۵／۶／۱۵";
+        assertEquals(persian(1405, 6, 15, 0, 0),
+            MessageDate.eventTime(body, ARRIVAL, CalendarSystem.JALALI));
+    }
+
     // ====================================================================
     // Year-less and two-digit-year layouts
     // ====================================================================

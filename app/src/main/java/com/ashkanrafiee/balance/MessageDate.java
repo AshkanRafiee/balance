@@ -81,22 +81,24 @@ final class MessageDate {
     static long eventTime(String body, long arrival, CalendarSystem cal) {
         if (body == null) return arrival;
         String s = TextNormalizer.normalize(body);
-        int[] clock = clock(s);
-
-        Matcher full = FULL_YEAR_DATE.matcher(s);
-        if (full.find()) {
-            int year = Integer.parseInt(full.group(1));
-            // A four-digit year says which calendar it belongs to, so it is read as that one even
-            // when the bank declares the other: an Iranian bank is known to state Gregorian dates.
-            CalendarSystem stated = CalendarSystem.JALALI.ownsYear(year) ? CalendarSystem.JALALI
-                : CalendarSystem.GREGORIAN.ownsYear(year) ? CalendarSystem.GREGORIAN : null;
-            if (stated == null) return arrival;
-            return orArrival(build(stated, year, false, month(full.group(2)),
-                day(full.group(3)), clock, arrival), arrival);
+        boolean hasShortDateSeparator = s.indexOf('/') >= 0 || s.indexOf('.') >= 0;
+        boolean hasClockSeparator = s.indexOf(':') >= 0;
+        if (hasShortDateSeparator || s.indexOf('-') >= 0) {
+            Matcher full = FULL_YEAR_DATE.matcher(s);
+            if (full.find()) {
+                int year = Integer.parseInt(full.group(1));
+                // A four-digit year says which calendar it belongs to, independently of the bank.
+                CalendarSystem stated = CalendarSystem.JALALI.ownsYear(year) ? CalendarSystem.JALALI
+                    : CalendarSystem.GREGORIAN.ownsYear(year) ? CalendarSystem.GREGORIAN : null;
+                if (stated == null) return arrival;
+                return orArrival(build(stated, year, false, month(full.group(2)), day(full.group(3)),
+                    hasClockSeparator ? clock(s) : null, arrival), arrival);
+            }
         }
 
         // The year-less layouts are only trusted alongside a clock time, which is what every real
         // message of theirs carries and what no stray number does.
+        if (!hasClockSeparator) return arrival;
         Matcher compact = COMPACT_DATE.matcher(s);
         if (compact.find()) {
             int h = Integer.parseInt(compact.group(3));
@@ -106,19 +108,20 @@ final class MessageDate {
                 day(compact.group(2)), new int[]{h, m}, arrival), arrival);
         }
 
+        if (!hasShortDateSeparator) return arrival;
+        int[] clock = clock(s);
+        if (clock == null) return arrival;
         Matcher twoDigitYear = TWO_DIGIT_YEAR_DATE.matcher(s);
-        if (twoDigitYear.find() && clock != null) {
+        if (twoDigitYear.find()) {
             int yy = Integer.parseInt(twoDigitYear.group(1));
             return orArrival(build(cal, cal.twoDigitYearBase() + yy, false,
                 month(twoDigitYear.group(2)), day(twoDigitYear.group(3)), clock, arrival), arrival);
         }
 
-        if (clock != null) {
-            Matcher shortDate = SHORT_DATE.matcher(s);
-            if (shortDate.find()) {
-                return orArrival(build(cal, 0, true, month(shortDate.group(1)),
-                    day(shortDate.group(2)), clock, arrival), arrival);
-            }
+        Matcher shortDate = SHORT_DATE.matcher(s);
+        if (shortDate.find()) {
+            return orArrival(build(cal, 0, true, month(shortDate.group(1)),
+                day(shortDate.group(2)), clock, arrival), arrival);
         }
 
         return arrival;
