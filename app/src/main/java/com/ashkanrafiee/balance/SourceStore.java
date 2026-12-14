@@ -20,6 +20,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -195,6 +196,10 @@ final class SourceStore {
                 List<BalanceObservation> balances) throws Exception;
     }
 
+    interface SourceTransactionVisitor {
+        void accept(Source source, Transaction transaction) throws Exception;
+    }
+
     interface TransactionVisitor {
         void accept(TransactionObservation observation) throws Exception;
     }
@@ -331,18 +336,47 @@ final class SourceStore {
         requirePageSize(pageSize);
         if (visitor == null) throw new NullPointerException("visitor");
         read(context, session -> {
-            // Walk the two (source_id, id) indexes alongside the ascending source stream. This
-            // validates the entire archive without opening two new cursors per physical SMS.
-            try (Cursor transactions = orderedObservations(session, TRANSACTION_TABLE);
-                 Cursor balances = orderedObservations(session, BALANCE_TABLE)) {
-                transactions.moveToFirst();
-                balances.moveToFirst();
-                visitSources(session, pageSize, source -> visitor.accept(source,
+            visitSourcesWithObservationCursors(session, pageSize,
+                (source, transactions, balances) -> visitor.accept(source,
                     observationsForParent(transactions, source, session::decodeTransaction),
                     observationsForParent(balances, source, session::decodeBalance)));
-                if (!transactions.isAfterLast() || !balances.isAfterLast())
-                    throw new Exception("observation source is missing");
-            }
+            return null;
+        });
+    }
+
+    /** Visits all sources, then selects transactions under the same read snapshot. Every
+     * observation is validated, including balances and transactions rejected by the filter.
+     * A newer transaction revision suppresses older matches even when all its transactions are
+     * rejected by the filter. */
+    static void forEachLatestTransactionAfterSources(Context context, int pageSize,
+            SourceVisitor sources, Predicate<Transaction> wanted, SourceTransactionVisitor visitor)
+            throws Exception {
+        requirePageSize(pageSize);
+        if (sources == null || wanted == null || visitor == null)
+            throw new NullPointerException("sources/wanted/visitor");
+        read(context, session -> {
+            visitSources(session, pageSize, sources);
+            List<Transaction> latest = new ArrayList<>();
+            visitSourcesWithObservationCursors(session, pageSize, (source, transactions, balances) -> {
+                int latestParserRevision = -1;
+                while (hasObservationForParent(transactions, source)) {
+                    TransactionObservation observation =
+                        session.decodeTransaction(transactions, source);
+                    transactions.moveToNext();
+                    if (observation.parserRevision < latestParserRevision) continue;
+                    if (observation.parserRevision > latestParserRevision) {
+                        latestParserRevision = observation.parserRevision;
+                        latest.clear();
+                    }
+                    if (wanted.test(observation.transaction)) latest.add(observation.transaction);
+                }
+                while (hasObservationForParent(balances, source)) {
+                    session.decodeBalance(balances, source);
+                    balances.moveToNext();
+                }
+                for (Transaction transaction : latest) visitor.accept(source, transaction);
+                latest.clear();
+            });
             return null;
         });
     }
@@ -718,6 +752,32 @@ final class SourceStore {
             "source_id ASC, id ASC");
     }
 
+    private interface SourceObservationCursorsVisitor {
+        void accept(Source source, Cursor transactions, Cursor balances) throws Exception;
+    }
+
+    private static void visitSourcesWithObservationCursors(Session session, int pageSize,
+            SourceObservationCursorsVisitor visitor) throws Exception {
+        // Walk the two (source_id, id) indexes alongside the ascending source stream. This
+        // validates the entire archive without opening two new cursors per physical SMS.
+        try (Cursor transactions = orderedObservations(session, TRANSACTION_TABLE);
+             Cursor balances = orderedObservations(session, BALANCE_TABLE)) {
+            transactions.moveToFirst();
+            balances.moveToFirst();
+            visitSources(session, pageSize,
+                source -> visitor.accept(source, transactions, balances));
+            if (!transactions.isAfterLast() || !balances.isAfterLast())
+                throw new Exception("observation source is missing");
+        }
+    }
+
+    private static boolean hasObservationForParent(Cursor cursor, Source parent) throws Exception {
+        if (cursor.isAfterLast()) return false;
+        long sourceId = cursor.getLong(1);
+        if (sourceId < parent.id) throw new Exception("observation source is missing");
+        return sourceId == parent.id;
+    }
+
     private interface ObservationDecoder<T> {
         T decode(Cursor cursor, Source parent) throws Exception;
     }
@@ -725,10 +785,7 @@ final class SourceStore {
     private static <T> List<T> observationsForParent(Cursor cursor, Source parent,
             ObservationDecoder<T> decoder) throws Exception {
         List<T> out = new ArrayList<>();
-        while (!cursor.isAfterLast()) {
-            long sourceId = cursor.getLong(1);
-            if (sourceId > parent.id) break;
-            if (sourceId < parent.id) throw new Exception("observation source is missing");
+        while (hasObservationForParent(cursor, parent)) {
             out.add(decoder.decode(cursor, parent));
             cursor.moveToNext();
         }

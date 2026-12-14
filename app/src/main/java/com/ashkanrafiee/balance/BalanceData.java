@@ -4132,26 +4132,27 @@ final class BalanceData {
         if (stored == null || stored.isEmpty() || out == null) return true;
         Map<String, Set<String>> candidates = new LinkedHashMap<>();
         List<AuthorizationEvidence> authorizations = new ArrayList<>();
+        Set<String> wantedSettlements = new HashSet<>();
         Map<String, List<SettlementEvidence>> settlementsByBankAndAmount = new HashMap<>();
         try {
-            SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
-                BankRules.Authorization authorization = BankRules.extractAuthorization(
-                    source.bank, source.rawBody);
-                if (authorization != null)
-                    authorizations.add(new AuthorizationEvidence(authorization, source.arrivalTime));
-                int latestParserRevision = -1;
-                for (SourceStore.TransactionObservation observation : transactions)
-                    latestParserRevision = Math.max(latestParserRevision, observation.parserRevision);
-                for (SourceStore.TransactionObservation observation : transactions) {
-                    Transaction transaction = observation.transaction;
-                    if (observation.parserRevision != latestParserRevision) continue;
-                    if (transaction != null && transaction.balance != null) {
-                        String key = settlementKey(source.bank, transaction.amount);
-                        settlementsByBankAndAmount.computeIfAbsent(key, ignored -> new ArrayList<>())
-                            .add(new SettlementEvidence(source.arrivalTime, transaction));
+            SourceStore.forEachLatestTransactionAfterSources(context, 256,
+                source -> {
+                    BankRules.Authorization authorization = BankRules.extractAuthorization(
+                        source.bank, source.rawBody);
+                    if (authorization != null) {
+                        authorizations.add(
+                            new AuthorizationEvidence(authorization, source.arrivalTime));
+                        wantedSettlements.add(
+                            settlementKey(authorization.bank, -authorization.amount));
                     }
-                }
-            });
+                },
+                transaction -> !wantedSettlements.isEmpty() && transaction.balance != null
+                    && wantedSettlements.contains(
+                        settlementKey(transaction.bank, transaction.amount)),
+                (source, transaction) -> settlementsByBankAndAmount
+                    .computeIfAbsent(settlementKey(source.bank, transaction.amount),
+                        ignored -> new ArrayList<>())
+                    .add(new SettlementEvidence(source.arrivalTime, transaction)));
         } catch (Exception e) {
             // A source-store failure must not crash or block the core history scan. It does mean the
             // complete evidence set is unavailable, so defer merchant attachment rather than risk a
@@ -4160,14 +4161,13 @@ final class BalanceData {
             return false;
         }
         if (authorizations.isEmpty()) return true; // The complete archive was still validated.
-        Set<String> wantedSettlements = new HashSet<>();
         Map<String, List<Transaction>> clockedCandidates = new HashMap<>();
         for (AuthorizationEvidence evidence : authorizations) {
             BankRules.Authorization authorization = evidence.authorization;
-            String key = settlementKey(authorization.bank, -authorization.amount);
-            wantedSettlements.add(key);
-            if (authorization.hour >= 0)
+            if (authorization.hour >= 0) {
+                String key = settlementKey(authorization.bank, -authorization.amount);
                 clockedCandidates.computeIfAbsent(key, ignored -> new ArrayList<>());
+            }
         }
         Map<String, Set<Transaction>> storedByIdentity = new HashMap<>();
         for (Transaction transaction : stored) {

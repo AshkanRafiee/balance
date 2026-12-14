@@ -199,6 +199,36 @@ public class SourceStoreTest {
             "b95", "b96"), visited);
     }
 
+    @Test public void latestTransactionVisitUsesTargetsFromEverySourceAndSuppressesOlderMatches()
+            throws Exception {
+        Transaction older = new Transaction("Refah", null, 10L, -5L, 95L, "older", null);
+        Transaction unwanted = new Transaction("Refah", null, 10L, -10L, 90L, "unwanted", null);
+        Transaction wanted = new Transaction("Refah", null, 20L, -5L, 85L, "wanted", null);
+        Transaction tied = new Transaction("Refah", null, 20L, -5L, 80L, "tied", null);
+        SourceStore.runInTransaction(context, editor -> {
+            SourceStore.Source superseded = editor.capture("Refah", "superseded", 10L, 1);
+            SourceStore.Source matched = editor.capture("Refah", "matched", 20L, 1);
+            editor.capture("Refah", "target", 30L, 1);
+            editor.observeTransaction(superseded, 1, older);
+            editor.observeTransaction(superseded, 4, unwanted);
+            editor.observeTransaction(matched, 2, wanted);
+            editor.observeTransaction(matched, 1, older);
+            editor.observeTransaction(matched, 2, tied);
+            editor.observeBalance(matched, 5, "Refah", null, 20L, 90L);
+            return null;
+        });
+
+        List<Long> wantedAmounts = new ArrayList<>();
+        List<String> selected = new ArrayList<>();
+        SourceStore.forEachLatestTransactionAfterSources(context, 1,
+            source -> {
+                if ("target".equals(source.rawBody)) wantedAmounts.add(-5L);
+            },
+            transaction -> wantedAmounts.contains(transaction.amount),
+            (source, transaction) -> selected.add(source.arrivalTime + ":" + transaction.sig));
+        assertEquals(Arrays.asList("20:wanted", "20:tied"), selected);
+    }
+
     @Test public void groupedVisitRejectsCorruptObservationsEvenWhenCallerIgnoresThem()
             throws Exception {
         for (String table : new String[]{SourceStore.TRANSACTION_TABLE, SourceStore.BALANCE_TABLE}) {
@@ -223,6 +253,16 @@ public class SourceStoreTest {
                 fail("accepted damaged " + table);
             } catch (Exception expected) {
                 assertEquals(Arrays.asList("first"), visited);
+            }
+
+            visited.clear();
+            try {
+                SourceStore.forEachLatestTransactionAfterSources(context, 1,
+                    source -> visited.add(source.rawBody), transaction -> false,
+                    (source, transaction) -> fail("a rejected transaction reached the visitor"));
+                fail("accepted damaged " + table + " without any wanted transactions");
+            } catch (Exception expected) {
+                assertEquals(Arrays.asList("first", "last"), visited);
             }
         }
     }
