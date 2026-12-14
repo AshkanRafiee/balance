@@ -150,6 +150,52 @@ public class SepahBankTest {
         assertEquals(Long.valueOf(3_125_000L), transaction.balance);
     }
 
+    @Test public void onlinePurchase_usesPrintedDebitRatherThanPriorBalanceDifference() {
+        String sender = "986715000";
+        String body = "بانک سپه\nخريد اينترنتي: 5,620,000\n"
+            + "حساب :\u202A" + ACCOUNT + "\u202C\nمانده:0\n9/12-13:07\n";
+        long event = persian(1405, 9, 12, 13, 7);
+        assertEquals(BANK, BankRules.resolve(sender));
+        assertEquals(event, MessageDate.eventTime(body, event + 60_000L, BankRules.calendar(BANK)));
+
+        Transaction first = BalanceData.parseMovement(BANK, sender, body, event, false, 0);
+        assertNotNull(first);
+        assertEquals(ACCOUNT, first.account);
+        assertEquals(-5_620_000L, first.amount);
+        assertEquals(Long.valueOf(0L), first.balance);
+
+        Transaction next = BalanceData.parseMovement(BANK, sender, body, event, true, 4_000_000L);
+        assertNotNull(next);
+        assertEquals(first.amount, next.amount);
+        assertNull(BalanceData.extractTransaction(body.replace("مانده:0\n", "")));
+        assertNull(BalanceData.extractTransaction(body + "رمز پویا: 123456\n"));
+        assertNull(BalanceData.extractTransaction(body.replace("بانک سپه", "بانک دیگر")));
+        assertNull(BalanceData.extractTransaction(body.replace("5,620,000", "5,620,00")));
+    }
+
+    @Test public void internalTransfer_keepsEachSideOnItsOwnAccount() {
+        String sender = "986715000";
+        String otherAccount = "020000000002";
+        String debit = "بانک سپه\nبرداشت:250,000\nحساب :\u202A" + otherAccount
+            + "\u202C\nمانده:412\n8/15-14:17\nبه سپرده: " + ACCOUNT + "\n";
+        String credit = "بانک سپه\nواريز:250,000ريال\nحساب:" + ACCOUNT
+            + "\nمانده:2,345,000\n8/15-14:17\nاز سپرده: " + otherAccount + "\n";
+        long event = persian(1405, 8, 15, 14, 17);
+        assertEquals(event, MessageDate.eventTime(debit, event + 60_000L, BankRules.calendar(BANK)));
+        assertEquals(event, MessageDate.eventTime(credit, event + 60_000L, BankRules.calendar(BANK)));
+
+        Transaction from = BalanceData.parseMovement(BANK, sender, debit, event, false, 0);
+        Transaction to = BalanceData.parseMovement(BANK, sender, credit, event, false, 0);
+        assertNotNull(from);
+        assertNotNull(to);
+        assertEquals(otherAccount, from.account);
+        assertEquals(ACCOUNT, to.account);
+        assertEquals(-250_000L, from.amount);
+        assertEquals(250_000L, to.amount);
+        assertEquals(Long.valueOf(412L), from.balance);
+        assertEquals(Long.valueOf(2_345_000L), to.balance);
+    }
+
     @Test public void reportedArabicMixedLayout_readsEveryCoreFieldAndPayaChannel() {
         String body = SepahMessages.REPORTED_ARABIC_MIXED;
         long reportedArrival = persian(1405, 8, 7, 12, 0);

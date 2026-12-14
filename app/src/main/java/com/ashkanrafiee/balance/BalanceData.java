@@ -185,6 +185,10 @@ final class BalanceData {
                 + "([0-9][0-9,]*)[ \\t]*ریال[ \\t]*\\r?$");
         private static final Pattern mofidHamiFeeLine = Pattern.compile(
             "(?m)^[ \\t]*کارمزد(?=[\\p{P}\\p{Z}\\t]|$)[^\\r\\n]*");
+        private static final Pattern sepahOnlinePurchase = Pattern.compile(
+            "\\A[ \\t]*بانک[ \\t]+سپه[ \\t]*\\r?\\n"
+                + "[ \\t]*خرید[ \\t]+اینترنتی[ \\t]*:[ \\t]*"
+                + "([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)[ \\t]*(?:ریال[ \\t]*)?(?=[\\r\\n]|\\z)");
         /** The amount written directly after a deposit/withdrawal label, as Tejarat does with
          *  "برداشت: 490,098,000 ریال". Matching one of these also resolves the direction: a label that
          *  feeds the amount is authoritative, so a payment-method word like "پرداخت" in the same message
@@ -4477,6 +4481,13 @@ final class BalanceData {
                 if (amount > 0) labelDir = movement.group(1).equals("برداشت") ? -1 : 1;
             }
             if (amount <= 0) n = SmsPatterns.mofidHamiFeeLine.matcher(n).replaceAll("");
+        }
+
+        // Sepah prints an unsigned debit on the first line after its bank header.
+        Matcher sepahPurchase = SmsPatterns.sepahOnlinePurchase.matcher(n);
+        if (amount <= 0 && sepahPurchase.find()) {
+            amount = toLong(sepahPurchase.group(1));
+            labelDir = -1;
         }
 
         // A signed amount on its own line is unambiguous. Resolve it before broad "مبلغ" scans:
