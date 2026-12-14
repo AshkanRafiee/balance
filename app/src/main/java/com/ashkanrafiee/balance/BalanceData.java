@@ -3245,6 +3245,7 @@ final class BalanceData {
                 List<Transaction> placed = new ArrayList<>();
                 Set<String> addedSigs = new HashSet<>();
                 Map<Transaction, String> freeByFresh = new HashMap<>();
+                boolean matchOldAccountless = full && stored.stream().anyMatch(old -> old.account == null);
                 boolean deferBluDeltas = !campaignEvidenceReadable
                     || (!full && DataGeneration.dataPrefs(context).contains(KEY_BLU_HISTORY_REPAIR_RETRY));
                 boolean queuedBlu = false;
@@ -3344,7 +3345,7 @@ final class BalanceData {
                         // still-present message with the account while its account-less twin (stored
                         // under the older rules) keeps an account-free fingerprint; the twin is
                         // reconciled against this in the rebuild below.
-                        if (keep && t.account != null && t.sig != null) {
+                        if (matchOldAccountless && keep && t.account != null && t.sig != null) {
                             String accountFree = messageSig(sender, body, null);
                             if (accountFree != null) freeByFresh.put(t, accountFree);
                         }
@@ -3445,7 +3446,15 @@ final class BalanceData {
                 // Incremental scan: append the remaining fresh transactions newest-first, preserving
                 // the append order earlier versions produced. Chain placements above already wrote
                 // their entries at the correct position relative to their stored siblings.
-                if (full) {
+                if (full && stored.isEmpty()) {
+                    // There is no old parse to reconcile on a first scan. Keep the normal order
+                    // and chain placement without building indexes for an empty merge partner.
+                    stored = new ArrayList<>(fresh);
+                    java.util.Collections.reverse(stored);
+                    reorderStoredByChains(stored, chainPosByBank);
+                    transactionsChanged = true;
+                    if (!notedResiduals.isEmpty()) residualCandidates.addAll(fresh);
+                } else if (full) {
                     Map<String, Integer> freshAtKey = new HashMap<>();
                     Map<String, Transaction> freshBySig = new HashMap<>();
                     for (Transaction t : fresh) {
@@ -3612,10 +3621,11 @@ final class BalanceData {
                     stored = rebuilt;
                     transactionsChanged = true;
                     metadataReplacements.putAll(twinOf);
-                    Set<Transaction> pairedForResidual = new HashSet<>(metadataReplacements.values());
-                    pairedForResidual.addAll(twinOf.values());
-                    for (Transaction candidate : fresh) {
-                        if (!pairedForResidual.contains(candidate)) residualCandidates.add(candidate);
+                    if (!notedResiduals.isEmpty()) {
+                        Set<Transaction> pairedForResidual = new HashSet<>(metadataReplacements.values());
+                        for (Transaction candidate : fresh) {
+                            if (!pairedForResidual.contains(candidate)) residualCandidates.add(candidate);
+                        }
                     }
                 } else {
                     appendOnly = placed.isEmpty();
@@ -3624,7 +3634,7 @@ final class BalanceData {
                         stored.add(fresh.get(i));
                     }
                     transactionsChanged = !fresh.isEmpty() || !placed.isEmpty();
-                    residualCandidates.addAll(fresh);
+                    if (!notedResiduals.isEmpty()) residualCandidates.addAll(fresh);
                 }
                 if (!stageTransactionMetadataMigrations(context, metadataReplacements, stored, full))
                     throw new Exception("transaction metadata migration could not be staged");
