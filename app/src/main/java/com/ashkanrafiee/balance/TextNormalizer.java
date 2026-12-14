@@ -21,35 +21,44 @@ final class TextNormalizer {
     static String normalize(String raw) {
         if (raw == null) return null;
         String compatible = Normalizer.normalize(raw, Normalizer.Form.NFKC);
-        StringBuilder out = new StringBuilder(compatible.length());
+        StringBuilder out = null;
+        int unchangedFrom = 0;
         for (int i = 0; i < compatible.length();) {
             int cp = compatible.codePointAt(i);
-            i += Character.charCount(cp);
-
-            if (isInvisible(cp) || cp == 0x0640 || isMark(cp)) continue;
-
-            if (cp >= 0x06F0 && cp <= 0x06F9) {
-                out.append((char) ('0' + cp - 0x06F0));
-            } else if (cp >= 0x0660 && cp <= 0x0669) {
-                out.append((char) ('0' + cp - 0x0660));
-            } else if (cp == 0x064A || cp == 0x0649 || cp == 0x06CC) {
-                out.append('\u06CC'); // Arabic yeh / alef maksura -> Persian yeh
-            } else if (cp == 0x0643) {
-                out.append('\u06A9'); // Arabic kaf -> Persian kaf
-            } else if (cp == 0x0622 || cp == 0x0623 || cp == 0x0625 || cp == 0x0671) {
-                out.append('\u0627'); // alef with hamza / madda -> bare alef
-            } else if (cp == 0x0629) {
-                out.append('\u0647'); // Arabic teh marbuta -> Persian heh
-            } else if (cp == 0x066C || cp == 0x060C) {
-                out.append(',');
-            } else if (cp == 0x066B) {
-                // Keep Arabic decimal amounts consistent with the existing ASCII-decimal behavior.
-                out.append('.');
-            } else {
-                out.appendCodePoint(cp);
+            int next = i + Character.charCount(cp);
+            int folded = fold(cp);
+            if (folded != cp) {
+                if (out == null) out = new StringBuilder(compatible.length());
+                if (unchangedFrom < i) out.append(compatible, unchangedFrom, i);
+                if (folded >= 0) out.appendCodePoint(folded);
+                unchangedFrom = next;
             }
+            i = next;
         }
-        return out.toString();
+        return out == null ? compatible : out.append(compatible, unchangedFrom, compatible.length())
+            .toString();
+    }
+
+    private static int fold(int cp) {
+        if (cp < 0x80) return cp;
+        if (cp >= 0x06F0 && cp <= 0x06F9) return '0' + cp - 0x06F0;
+        if (cp >= 0x0660 && cp <= 0x0669) return '0' + cp - 0x0660;
+        return switch (cp) {
+            case 0x064A, 0x0649 -> 0x06CC; // Arabic yeh and alef maksura.
+            case 0x0643 -> 0x06A9; // Arabic kaf.
+            case 0x0622, 0x0623, 0x0625, 0x0671 -> 0x0627; // Alef with hamza or madda.
+            case 0x0629 -> 0x0647; // Arabic teh marbuta.
+            case 0x066C, 0x060C -> ',';
+            case 0x066B -> '.';
+            case 0x0640, 0x061C, 0x200C, 0x200D, 0x200E, 0x200F, 0xFEFF,
+                 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069 -> -1;
+            default -> {
+                int type = Character.getType(cp);
+                yield type == Character.FORMAT || type == Character.NON_SPACING_MARK
+                    || type == Character.COMBINING_SPACING_MARK || type == Character.ENCLOSING_MARK
+                    ? -1 : cp;
+            }
+        };
     }
 
     /** Converts only Persian and Arabic-Indic digits, preserving every other code point exactly. */
@@ -63,19 +72,5 @@ final class TextNormalizer {
             else out.append(c);
         }
         return out.toString();
-    }
-
-    private static boolean isMark(int cp) {
-        int type = Character.getType(cp);
-        return type == Character.NON_SPACING_MARK
-            || type == Character.COMBINING_SPACING_MARK
-            || type == Character.ENCLOSING_MARK;
-    }
-
-    private static boolean isInvisible(int cp) {
-        return Character.getType(cp) == Character.FORMAT
-            || cp == 0x061C || cp == 0x200C || cp == 0x200D || cp == 0x200E || cp == 0x200F
-            || cp == 0xFEFF || (cp >= 0x202A && cp <= 0x202E)
-            || (cp >= 0x2066 && cp <= 0x2069);
     }
 }

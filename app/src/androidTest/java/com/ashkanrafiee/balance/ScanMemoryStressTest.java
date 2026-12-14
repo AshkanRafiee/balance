@@ -191,7 +191,7 @@ public class ScanMemoryStressTest {
                 () -> BalanceData.scanHistoryOutcome(inbox, null));
             assertEquals("history scan", BalanceData.ScanOutcome.Status.SUCCESS, history.status);
             assertEquals("new transactions", transactionCount, history.changed);
-            assertEquals("persisted transactions", transactionCount, TransactionStore.count(context));
+            assertTransactionCount(context, workload, transactionCount, false);
 
             SharedPreferences prefs = context.getSharedPreferences(
                 BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
@@ -211,11 +211,25 @@ public class ScanMemoryStressTest {
                 assertEquals("follow-up history scan", BalanceData.ScanOutcome.Status.SUCCESS,
                     runScan(workload, ScanPhase.FOLLOW_UP_HISTORY, sampleStacks,
                         () -> BalanceData.scanHistoryOutcome(inbox, null)).status);
-                assertEquals(transactionCount + 1L, TransactionStore.count(context));
+                assertTransactionCount(context, workload, transactionCount + 1L, true);
             }
         } finally {
             BalanceData.reset(context, true);
             DataGeneration.clearForTests(context);
+        }
+    }
+
+    private static void assertTransactionCount(Context context, Workload workload, long expected,
+            boolean appended) throws Exception {
+        if (workload == Workload.LONG) {
+            // Don't add an extra full decryption pass to each timed stress fixture.
+            assertEquals("persisted transactions", expected, TransactionStore.estimateCount(context));
+            long previousOrdinal = appended ? expected - 2 : -1;
+            TransactionStore.Page newest = TransactionStore.page(context, previousOrdinal, 1);
+            assertNotNull(newest);
+            assertEquals(dateAt(expected), newest.rows.get(0).date);
+        } else {
+            assertEquals("persisted transactions", expected, TransactionStore.count(context));
         }
     }
 
