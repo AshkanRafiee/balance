@@ -4519,10 +4519,12 @@ final class BalanceData {
      *  movement matchers) so a bank that spells "موجودي" either way still reads — and over the
      *  same form for the OTP guard, so a code spelled either way is still refused. */
     static long extract(String raw) {
-        if (raw == null) return -1;
-        String s = normalizeLetters(raw);
-        if (SmsPatterns.otp.matcher(s).find()) return -1;
-        return SmsBalanceField.lastBalance(s);
+        return raw == null ? -1 : extractNormalizedBalance(normalizeLetters(raw));
+    }
+
+    private static long extractNormalizedBalance(String normalized) {
+        if (SmsPatterns.otp.matcher(normalized).find()) return -1;
+        return SmsBalanceField.lastBalance(normalized);
     }
 
     /** Parses a signed transaction amount (in rials) from a bank message, or null if the message does
@@ -4543,9 +4545,13 @@ final class BalanceData {
      *  negative value for a withdrawal and a positive one for a deposit. */
     static Long extractTransaction(String raw) {
         if (raw == null) return null;
-        String s = normalizeLetters(raw);
-        if (SmsPatterns.otp.matcher(s).find()) return null;
-        String n = SmsBalanceField.withoutBalancesAndLinks(s);
+        String normalized = normalizeLetters(raw);
+        return extractNormalizedBalance(normalized) < 0 ? null : extractSettledMovement(normalized);
+    }
+
+    /** Reads the explicit amount only after the same normalized text proved a settled balance. */
+    private static Long extractSettledMovement(String normalized) {
+        String n = SmsBalanceField.withoutBalancesAndLinks(normalized);
 
         long amount = -1;
         int sign = 0;
@@ -4687,10 +4693,6 @@ final class BalanceData {
             if (deposit == withdrawal) return null;
             direction = deposit ? 1 : -1;
         }
-        // After the amount and a single direction are identified, the movement is only added to
-        // history if the message also states the resulting balance; without it the message is a
-        // prompt/OTP or unconfirmed state, so it must not be recorded.
-        if (extract(raw) < 0) return null;
         return direction > 0 ? amount : -amount;
     }
 
@@ -4704,11 +4706,12 @@ final class BalanceData {
      *  the message is not a settled money movement. */
     static Transaction parseMovement(String bank, String sender, String body, long date,
                                      boolean hasPrev, long prevBalance) {
-        if (body == null) return null;
-        long stated = extract(bank, body);
+        if (body == null || !BankRules.acceptsBalance(bank, body)) return null;
+        String normalized = normalizeLetters(body);
+        long stated = extractNormalizedBalance(normalized);
         if (stated < 0) return null;
         String account = BankRules.extractAccount(bank, body);
-        Long txn = extractTransaction(body);
+        Long txn = extractSettledMovement(normalized);
         if (txn == null) {
             if ("Zamin".equals(bank) && account == null) return null;
             String n = normalizeLetters(digits(body.replace("\u066C", ",").replace("\u060C", ",")));
@@ -4797,9 +4800,12 @@ final class BalanceData {
         for (Object[] row : rows) {
             String sender = (String) row[0];
             String body = ScanMessageBodies.read(row[1]);
-            Long txn = extractTransaction(body);
-            long bal = extract(bank, body);
-            if (txn == null || bal < 0) continue;
+            if (body == null || !BankRules.acceptsBalance(bank, body)) continue;
+            String normalized = normalizeLetters(body);
+            long bal = extractNormalizedBalance(normalized);
+            if (bal < 0) continue;
+            Long txn = extractSettledMovement(normalized);
+            if (txn == null) continue;
             long date = (Long) row[2];
             String sig = movementSig(bank, sender, body,
                 bank == null ? null : BankRules.extractAccount(bank, body), date);
