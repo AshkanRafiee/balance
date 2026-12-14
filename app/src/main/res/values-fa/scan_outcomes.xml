@@ -5,8 +5,8 @@
     <string name="scan_failed_history">موجودی‌ها بررسی شدند؛ بررسی تاریخچه کامل نشد</string>
     <string name="scan_failure_access">دسترسی به پیامک‌ها ممکن نبود</string>
     <string name="scan_failure_read_or_process">خواندن یا پردازش پیامک‌ها ممکن نشد</string>
-    <string name="scan_failure_local_data">خواندن یا ذخیرهٔ داده‌های برنامه ممکن نشد</string>
-    <string name="scan_failure_source_messages">بررسی یا ذخیرهٔ همهٔ پیامک‌های مرتبط ممکن نشد</string>
+    <string name="scan_failure_local_data">خواندن یا ذخیره‌ی داده‌های برنامه ممکن نشد</string>
+    <string name="scan_failure_source_messages">بررسی یا ذخیره‌ی همه‌ی پیامک‌های مرتبط ممکن نشد</string>
     <string name="scan_failure_scratch">استفاده از فضای ذخیره‌سازی موقت ممکن نشد</string>
     <string name="scan_failure_busy">بررسی دیگری در حال انجام است</string>
     <string name="scan_showing_saved_balances">موجودی‌های ذخیره‌شده نمایش داده می‌شوند</string>
