@@ -32,6 +32,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.File;
+import java.lang.ref.Reference;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -106,31 +107,35 @@ public class ScanMemoryStressTest {
         Bundle arguments = InstrumentationRegistry.getArguments();
         assumeTrue("Enable with -e scanMemoryStress true", "true".equals(
             arguments.getString("scanMemoryStress")));
-        int rows = memoryRows(arguments.getString("scanMemoryRows"));
+        int rows = memoryArgument(arguments.getString("scanMemoryRows"),
+            "scanMemoryRows", DEFAULT_MEMORY_ROWS, MIN_MEMORY_ROWS, DEFAULT_MEMORY_ROWS);
         boolean sampleStacks = "true".equals(arguments.getString("scanMemoryStacks"));
+        int reserveMiB = memoryArgument(arguments.getString("scanMemoryReserveMiB"),
+            "scanMemoryReserveMiB", 0, 0, 96);
+        // Reproduce tighter Java heap headroom without changing the emulator-wide VM settings.
+        byte[] reserve = reserveMiB == 0 ? null : new byte[reserveMiB * 1024 * 1024];
         Log.i(TAG, "LONG fixture: rows=" + rows + ", sampling interval=" + SAMPLE_INTERVAL_MS
-            + " ms, stack sampling=" + sampleStacks);
+            + " ms, stack sampling=" + sampleStacks + ", reserved heap MiB=" + reserveMiB);
         long started = SystemClock.elapsedRealtime();
         try {
             assertScans(Workload.LONG, rows, rows, rows, sampleStacks);
         } finally {
+            Reference.reachabilityFence(reserve);
             Log.i(TAG, "LONG fixture total: " + (SystemClock.elapsedRealtime() - started) + " ms");
         }
     }
 
-    private static int memoryRows(String configuredRows) {
-        if (configuredRows == null) return DEFAULT_MEMORY_ROWS;
-        String error = "scanMemoryRows must be an integer from " + MIN_MEMORY_ROWS
-            + " to " + DEFAULT_MEMORY_ROWS;
-        int rows;
+    private static int memoryArgument(String value, String name, int fallback, int min, int max) {
+        if (value == null) return fallback;
+        String error = name + " must be an integer from " + min + " to " + max;
+        int parsed;
         try {
-            rows = Integer.parseInt(configuredRows);
+            parsed = Integer.parseInt(value);
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(error);
         }
-        if (rows < MIN_MEMORY_ROWS || rows > DEFAULT_MEMORY_ROWS)
-            throw new IllegalArgumentException(error);
-        return rows;
+        if (parsed < min || parsed > max) throw new IllegalArgumentException(error);
+        return parsed;
     }
 
     @Test public void unavailableScratchStorageKeepsSavedDataAndCheckpoints() throws Exception {
