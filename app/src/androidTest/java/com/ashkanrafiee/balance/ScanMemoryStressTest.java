@@ -3,6 +3,7 @@ package com.ashkanrafiee.balance;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assume.assumeTrue;
 
 import android.Manifest;
@@ -17,8 +18,8 @@ import android.content.pm.ProviderInfo;
 import android.database.AbstractCursor;
 import android.database.Cursor;
 import android.net.Uri;
-import android.provider.Telephony;
 import android.os.SystemClock;
+import android.provider.Telephony;
 import android.util.Log;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -74,6 +75,20 @@ public class ScanMemoryStressTest {
             assertEquals("tiny", ScanMessageBodies.read(inline));
             assertEquals(purchase, ScanMessageBodies.read(first));
             assertEquals(notice, ScanMessageBodies.read(second));
+        }
+    }
+
+    @Test public void unreadableScratchRowStopsFurtherReads() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        try (ScanMessageBodies bodies = new ScanMessageBodies(context, 0)) {
+            ScanMessageBodies.Body first = bodies.stage("Synthetic first row");
+            ScanMessageBodies.Body second = bodies.stage("Synthetic second row");
+            assertEquals("Synthetic first row", ScanMessageBodies.read(first));
+            ScanMessageBodies.Body truncated = new ScanMessageBodies.Body(bodies, null,
+                second.offset(), second.length() - 1, false);
+            assertThrows(ScanMessageBodies.Failure.class, () -> ScanMessageBodies.read(truncated));
+            assertThrows(ScanMessageBodies.Failure.class, () -> ScanMessageBodies.read(second));
+            assertThrows(ScanMessageBodies.Failure.class, bodies::check);
         }
     }
 
