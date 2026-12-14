@@ -132,6 +132,32 @@ public class SourceStoreTest {
         assertEquals(0L, SourceStore.transactionObservationCount(context));
     }
 
+    @Test public void observationsReuseOnlyTheSourceVerifiedByThisCapture() throws Exception {
+        SourceStore.Source previous = SourceStore.capture(context, "Refah", "saved body", 29L, 4);
+        int[] sourceQueries = {0};
+        SourceStore.cursorFactoryForTest.set((db, driver, table, query) -> {
+            if (SourceStore.TABLE.equals(table)) sourceQueries[0]++;
+            return new SQLiteCursor(driver, table, query);
+        });
+        try {
+            SourceStore.runInTransaction(context, editor -> {
+                SourceStore.Source captured = editor.capture("Refah", "new body", 30L, 4);
+                editor.observeTransaction(captured, 4,
+                    new Transaction("Refah", null, 30L, 1L, 101L, "sig", "content"));
+                editor.observeBalance(captured, 4, "Refah", null, 30L, 101L);
+                assertEquals("one query for capture and both observations", 1, sourceQueries[0]);
+
+                editor.observeBalance(previous, 4, "Refah", null, 29L, 100L);
+                assertEquals("outside source still has to be verified", 2, sourceQueries[0]);
+                return null;
+            });
+        } finally {
+            SourceStore.cursorFactoryForTest.remove();
+        }
+        assertEquals(1L, SourceStore.transactionObservationCount(context));
+        assertEquals(2L, SourceStore.balanceObservationCount(context));
+    }
+
     @Test public void pagesAndVisitorsHandleMoreThanOnePageWithoutALifetimeCap() throws Exception {
         final int total = SourceStore.MAX_PAGE_SIZE + 37;
         SourceStore.runInTransaction(context, editor -> {

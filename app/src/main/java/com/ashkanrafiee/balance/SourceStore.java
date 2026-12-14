@@ -546,6 +546,7 @@ final class SourceStore {
     /** A transaction-scoped source writer used by scanner batches. */
     static final class Editor {
         private final Session session;
+        private Source lastCaptured;
 
         private Editor(Session session) {
             this.session = session;
@@ -562,7 +563,10 @@ final class SourceStore {
             String physical = session.lookup.physical(sender, body, arrival);
             try (Cursor cursor = session.db.query(TABLE, SOURCE_COLUMNS, "physical_digest=?",
                     new String[]{physical}, null, null, null, "1")) {
-                if (cursor.moveToFirst()) return session.decodeSource(cursor);
+                if (cursor.moveToFirst()) {
+                    lastCaptured = session.decodeSource(cursor);
+                    return lastCaptured;
+                }
             }
 
             String content = session.lookup.content(sender, body);
@@ -574,7 +578,15 @@ final class SourceStore {
                 sourceIdentity(physical)));
             long id = session.db.insertOrThrow(TABLE, null, values);
             session.changed = true;
-            return new Source(id, physical, content, bank, sender, arrival, body, ruleVersion);
+            lastCaptured = new Source(id, physical, content, bank, sender, arrival, body, ruleVersion);
+            return lastCaptured;
+        }
+
+        private Source requireSource(Source source) throws Exception {
+            // A scan captures a source and immediately records one or both observations. Reuse
+            // only that immutable object, already inserted or verified in this write transaction.
+            if (source != null && source == lastCaptured) return source;
+            return session.requireSource(source);
         }
 
         /**
@@ -591,7 +603,7 @@ final class SourceStore {
                 throws Exception {
             if (transaction == null) return false;
             requireParserRevision(parserRevision);
-            Source stored = session.requireSource(source);
+            Source stored = requireSource(source);
             requireTransaction(transaction);
             if (!stored.bank.equals(transaction.bank))
                 throw new IllegalArgumentException("transaction bank mismatch");
@@ -619,7 +631,7 @@ final class SourceStore {
         boolean observeBalance(Source source, int parserRevision, String bank, String account,
                 long date, long balance) throws Exception {
             requireParserRevision(parserRevision);
-            Source stored = session.requireSource(source);
+            Source stored = requireSource(source);
             if (bank == null || bank.isEmpty()) bank = stored.bank;
             if (!stored.bank.equals(bank)) throw new IllegalArgumentException("balance bank mismatch");
             String digest = balanceDigest(session.lookup, stored.physicalIdentity, parserRevision,
