@@ -2611,32 +2611,49 @@ final class BalanceData {
     private static Map<SourceEvidence, String> balanceSourceReplacements(Context context,
             Map<String, Bank> current, List<SourceEvidence> inbox) {
         if (current.isEmpty() || inbox.isEmpty()) return java.util.Collections.emptyMap();
-        Map<SourceEvidence, String> replacements = new HashMap<>();
-        Map<String, Set<Long>> possibleSources = new HashMap<>();
-        Map<String, SourceEvidence> byPhysical = new HashMap<>();
-        for (SourceEvidence source : inbox)
-            byPhysical.put(physicalMessageKey(source.sender, source.body(), source.arrival), source);
+        Map<String, Long> firstSource = new HashMap<>();
+        Set<String> competingSources = new HashSet<>();
+        Map<Long, Map<String, String>> claimsByArrival = new HashMap<>();
         try {
             SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
-                SourceEvidence present = byPhysical.get(physicalMessageKey(source.sender,
-                    source.rawBody, source.arrivalTime));
+                String claimedKey = null;
                 for (SourceStore.BalanceObservation old : balances) {
                     // The immutable observation keeps its old spelling; compare its account
                     // identity to the migrated projection without rewriting source evidence.
                     String key = DottedAccountMigration.storageKey(storageKey(old.bank, old.account));
                     Bank saved = current.get(key);
                     if (saved != null && saved.date == old.date && saved.amount == old.balance) {
-                        possibleSources.computeIfAbsent(key, ignored -> new HashSet<>()).add(source.id);
-                        if (present != null && present.balance != null) replacements.put(present, key);
+                        Long first = firstSource.putIfAbsent(key, source.id);
+                        if (first != null && first != source.id) competingSources.add(key);
+                        claimedKey = key;
                     }
                 }
+                if (claimedKey != null) {
+                    String physical = physicalMessageKey(source.sender, source.rawBody, source.arrivalTime);
+                    claimsByArrival.computeIfAbsent(source.arrivalTime, ignored -> new HashMap<>())
+                        .put(physical, claimedKey);
+                }
             });
-            replacements.entrySet().removeIf(entry -> possibleSources.get(entry.getValue()).size() != 1);
         } catch (Exception e) {
             // No evidence means no permission to roll a saved balance back.
-            replacements.clear();
             Log.w(TAG, "balance source reparse lookup failed", e);
+            return java.util.Collections.emptyMap();
         }
+        // Only arrivals with a claim can affect a saved snapshot. Keep the last inbox match for a
+        // physical key even when it doesn't parse, just as the previous full inbox index did.
+        Map<String, SourceEvidence> replacementSources = new HashMap<>();
+        for (SourceEvidence source : inbox) {
+            Map<String, String> claims = claimsByArrival.get(source.arrival);
+            if (claims == null) continue;
+            String physical = physicalMessageKey(source.sender, source.body(), source.arrival);
+            String key = claims.get(physical);
+            if (key != null && !competingSources.contains(key)) replacementSources.put(physical, source);
+        }
+        Map<SourceEvidence, String> replacements = new HashMap<>();
+        replacementSources.forEach((physical, source) -> {
+            if (source.balance != null) replacements.put(source, claimsByArrival.get(source.arrival)
+                .get(physical));
+        });
         return replacements;
     }
 
