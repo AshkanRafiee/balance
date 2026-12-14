@@ -2643,7 +2643,7 @@ final class BalanceData {
         Map<String, List<Transaction>> storedByMoment = new HashMap<>();
         for (Transaction old : stored)
             storedByMoment.computeIfAbsent(legacyEntryKey(old), ignored -> new ArrayList<>()).add(old);
-        Map<Transaction, Set<Transaction>> claims = new LinkedHashMap<>();
+        Map<Transaction, Transaction> claims = new LinkedHashMap<>();
         for (Map.Entry<Transaction, List<Transaction>> entry : priorOfFresh.entrySet()) {
             if (entry.getValue() == null) continue;
             for (Transaction observed : entry.getValue()) {
@@ -2651,15 +2651,32 @@ final class BalanceData {
                 if (candidates == null) continue;
                 for (Transaction old : candidates) {
                     if (sameParse(old, observed))
-                        claims.computeIfAbsent(old, ignored -> new HashSet<>()).add(entry.getKey());
+                        recordUniqueMatch(claims, old, entry.getKey());
                 }
             }
         }
-        Map<Transaction, Transaction> out = new LinkedHashMap<>();
-        for (Map.Entry<Transaction, Set<Transaction>> entry : claims.entrySet()) {
-            if (entry.getValue().size() == 1) out.put(entry.getKey(), entry.getValue().iterator().next());
+        claims.values().removeIf(match -> match == null);
+        return claims;
+    }
+
+    private static void recordUniqueMatch(Map<Transaction, Transaction> matches,
+            Transaction transaction, Transaction match) {
+        // A missing key means no match yet. A null value means ambiguity is permanent.
+        if (!matches.containsKey(transaction)) matches.put(transaction, match);
+        else if (matches.get(transaction) != match) matches.put(transaction, null);
+    }
+
+    private static void recordReparseMatch(Transaction old, Transaction candidate,
+            Map<Transaction, Transaction> candidates, Map<Transaction, Transaction> sources) {
+        recordUniqueMatch(candidates, old, candidate);
+        // Every match counts in reverse, even if old has other candidates. Only identical retained
+        // parses count as duplicate copies; distinct occurrences can share a legacy annotation key.
+        Transaction previous = sources.get(candidate);
+        if (previous == null) {
+            if (!sources.containsKey(candidate)) sources.put(candidate, old);
+        } else if (previous != old && !sameParse(previous, old)) {
+            sources.put(candidate, null);
         }
-        return out;
     }
 
     /** Body/time-family similarity is weaker than source proof or an exact qualified identity.
@@ -2682,45 +2699,30 @@ final class BalanceData {
                 byLegacySig.computeIfAbsent(legacy, ignored -> new ArrayList<>()).add(transaction);
             }
         }
-        Map<Transaction, Set<Transaction>> candidates = new LinkedHashMap<>();
-        Map<Transaction, Transaction> firstSource = new HashMap<>();
-        Set<Transaction> ambiguousSources = new HashSet<>();
+        Map<Transaction, Transaction> candidates = new LinkedHashMap<>();
+        Map<Transaction, Transaction> sources = new HashMap<>();
         for (Transaction old : stored) {
             if (claimed.contains(old)) continue;
-            Set<Transaction> matches = new LinkedHashSet<>();
             List<Transaction> contentMatches = old.content == null ? null
                 : byContent.get(old.bank + "|" + old.content);
             if (contentMatches != null) for (Transaction candidate : contentMatches)
                 if (dateDistance(old.date, candidate.date) <= DUPLICATE_DELIVERY_MS)
-                    matches.add(candidate);
+                    recordReparseMatch(old, candidate, candidates, sources);
             if (old.sig != null && old.sig.startsWith("e2:")) {
                 List<Transaction> familyMatches = byFamily.get(movementFamily(old));
                 if (familyMatches != null) for (Transaction candidate : familyMatches)
-                    if (sameMovement(old, candidate)) matches.add(candidate);
+                    if (sameMovement(old, candidate)) recordReparseMatch(old, candidate, candidates, sources);
             } else if (old.sig != null) {
                 List<Transaction> legacyMatches = byLegacySig.get(old.sig);
                 if (legacyMatches != null) for (Transaction candidate : legacyMatches)
                     if (old.bank.equals(candidate.bank)
                             && java.util.Objects.equals(old.account, candidate.account)
                             && dateDistance(old.date, candidate.date) <= DUPLICATE_DELIVERY_MS)
-                        matches.add(candidate);
-            }
-            if (matches.isEmpty()) continue;
-            candidates.put(old, matches);
-            for (Transaction candidate : matches) {
-                Transaction previous = firstSource.putIfAbsent(candidate, old);
-                if (previous != null && !sameParse(previous, old)) ambiguousSources.add(candidate);
+                        recordReparseMatch(old, candidate, candidates, sources);
             }
         }
-        Map<Transaction, Transaction> replacements = new LinkedHashMap<>();
-        for (Map.Entry<Transaction, Set<Transaction>> entry : candidates.entrySet()) {
-            if (entry.getValue().size() != 1) continue;
-            Transaction candidate = entry.getValue().iterator().next();
-            // Only identical retained parses are duplicate copies. Legacy annotation keys can
-            // legitimately be shared by distinct occurrences and cannot establish event identity.
-            if (!ambiguousSources.contains(candidate)) replacements.put(entry.getKey(), candidate);
-        }
-        return replacements;
+        candidates.values().removeIf(match -> match == null || sources.get(match) == null);
+        return candidates;
     }
 
     /** Probe before an evidence-only full retry: a broken store must not force an unbounded inbox

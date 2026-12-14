@@ -93,6 +93,7 @@ public class HistoryReparseAmbiguityTest {
         SourceStore.Source source = SourceStore.capture(context, SENDER, BODY, arrival, 0);
         assertNotNull(source);
         assertTrue(SourceStore.observeTransaction(context, source, 0, first));
+        assertTrue(SourceStore.observeTransaction(context, source, 1, first));
 
         forceFullScan();
 
@@ -103,6 +104,24 @@ public class HistoryReparseAmbiguityTest {
         assertEvent(saved, movement(arrival), "source-proven event", "source");
         assertEvent(saved, later, "different retained event", "retained");
         assertNull(BalanceData.getNote(context, first));
+    }
+
+    @Test public void competingPhysicalSources_doNotClaimTheSameRetainedParse() throws Exception {
+        Transaction retained = movement(T + 480_000L);
+        retain(retained);
+        annotate(retained, "contested retained event", "retained");
+        for (long arrival : new long[]{T, T + 240_000L}) {
+            seed(arrival);
+            SourceStore.Source source = SourceStore.capture(context, SENDER, BODY, arrival, 0);
+            assertNotNull(source);
+            assertTrue(SourceStore.observeTransaction(context, source, 0, retained));
+        }
+
+        forceFullScan(2);
+
+        List<Transaction> saved = BalanceData.readTransactions(context);
+        assertEquals("competing physical observations cannot replace the retained event", 3, saved.size());
+        assertEvent(saved, retained, "contested retained event", "retained");
     }
 
     @Test public void legacyMidpointDelivery_preservesDistinctEventsAndTheirSharedAnnotations()
@@ -166,6 +185,26 @@ public class HistoryReparseAmbiguityTest {
             assertNull(BalanceData.getNote(context, fresh));
             assertTrue(BalanceData.getTags(context, fresh).isEmpty());
         }
+    }
+
+    @Test public void retainedMidpoint_stillBlocksAnotherRetainedEventsOnlyMatch() throws Exception {
+        Transaction midpoint = movement(T + 120_000L);
+        Transaction nearFirst = movement(T + 60_000L);
+        retain(midpoint, nearFirst);
+        annotate(midpoint, "retained midpoint", "midpoint");
+        annotate(nearFirst, "retained near first", "near-first");
+        seed(T);
+        seed(T + 240_000L);
+
+        forceFullScan(2);
+
+        List<Transaction> saved = BalanceData.readTransactions(context);
+        assertEquals("the midpoint's competing match still makes the first event ambiguous", 4, saved.size());
+        assertEvent(saved, midpoint, "retained midpoint", "midpoint");
+        assertEvent(saved, nearFirst, "retained near first", "near-first");
+        Transaction first = find(saved, movement(T));
+        assertNotNull(first);
+        assertNull(BalanceData.getNote(context, first));
     }
 
     @Test public void uniqueBoundedRedelivery_stillReplacesItsRetainedParse() throws Exception {
