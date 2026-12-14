@@ -196,25 +196,6 @@ public class HistoryScanTest {
         fail("seeded SMS did not arrive in time: sender=" + sender + " date=" + arrival);
     }
 
-    /** Runs an injector transaction scenario (action tx) and waits until all of its messages are in the
-     *  inbox. The injector writes the messages from its own process, so the wait makes the scan that
-     *  follows deterministic. */
-    private void seedTxScenario(String scenario, int expectedRows) throws Exception {
-        exec("am start -n com.ashkanrafiee.smsinject/.MainActivity -e action tx -e scenario " + scenario);
-        long deadline = android.os.SystemClock.elapsedRealtime() + 45_000;
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            int count = 0;
-            try (android.database.Cursor c = ctx.getContentResolver().query(
-                    android.provider.Telephony.Sms.Inbox.CONTENT_URI,
-                    new String[]{android.provider.Telephony.Sms._ID}, null, null, null)) {
-                if (c != null) while (c.moveToNext()) count++;
-            }
-            if (count >= expectedRows) return;
-            Thread.sleep(150);
-        }
-        fail("tx scenario " + scenario + " messages did not arrive in time");
-    }
-
     /** Waits until at least {@code count} rows with the given sender and body are in the inbox,
      *  for scenarios where several identical copies of one message are delivered. */
     private void awaitRows(String sender, String body, int count) throws Exception {
@@ -1021,10 +1002,12 @@ public class HistoryScanTest {
         assertEquals(1, BalanceData.readTransactions(ctx).size());
     }
 
-    @Test public void injectorTxScenario_resalatMovements_areRecorded() throws Exception {
-        // The sms-injector's "resalat" scenario seeds only Resalat's bare-signed-amount layout, in
-        // chronological order: -200M, then -40k, then a +5M deposit.
-        seedTxScenario("resalat", 3);
+    @Test public void resalatBareSignedMovements_areRecordedNewestFirst() throws Exception {
+        // Both withdrawals state the same minute; the deposit follows them by a minute.
+        long arrival = persian(1405, 6, 22, 20, 37);
+        seed("2000474701", RESALAT_WITHDRAWAL_1, arrival);
+        seed("2000474701", RESALAT_WITHDRAWAL_2, arrival + 1000);
+        seed("2000474701", "+5,000,000\n06/22_20:38\nمانده: 2,284,505,033", arrival + 60_000);
 
         int added = BalanceData.scanHistory(ctx);
 
@@ -1036,10 +1019,23 @@ public class HistoryScanTest {
         assertEquals(-200000000L, txs.get(2).amount);
     }
 
-    @Test public void injectorTxScenario_demo_includesResalatMovements() throws Exception {
-        // The shared "demo" scenario carries movements for every bank (incl. Resalat), so History
-        // spans all supported senders instead of only the ones a single test seeds.
-        seedTxScenario("demo", 13);
+    @Test public void mixedBankMovements_includeBothResalatWithdrawals() throws Exception {
+        seed("2000474701", RESALAT_WITHDRAWAL_1, T);
+        seed("TejaratBank", TEJARAT_DEPOSIT, T + 1000);
+        seed("+989999987641", "بلو\nبرداشت پول\n400,000 ریال از حساب شما پرید.\nموجودی: 12,345,683 ریال",
+            T + 2000);
+        seed("PARSIANBANK", PARSIAN_WITHDRAWAL, T + 3000);
+        seed("500095", DEPOSIT, T + 4000);
+        seed("b.pasargad", WITHDRAWAL, T + 5000);
+        seed("2000474701", RESALAT_WITHDRAWAL_2, T + 6000);
+        seed("B.QMEHRIRAN", "\u202A302601234567890123\u202C\n400,000-\n1405/6/29-20:30\nمانده:865,083",
+            T + 7000);
+        seed("+985000114", "123.456.78901234.5\n+12,000,000\n08/07_18:59\nمانده: 12,000,000",
+            T + 8000);
+        seed("IZBANK", "-100\nمانده 500", T + 9000);
+        seed("9830009417", MELLI_ACCT_TRANSFER, T + 10_000);
+        seed("+9815560001", MELLAT_TRANSFER, T + 11_000);
+        seed("BankSaderat", "انتقال: 500,000-\nحساب:48203\nمانده:422,050\n0629 - 21:00", T + 12_000);
 
         int added = BalanceData.scanHistory(ctx);
 
@@ -1053,12 +1049,13 @@ public class HistoryScanTest {
         assertEquals(2, resalatWithdrawals);
     }
 
-    @Test public void injectorTxScenario_accounts_movementsAreSplitPerAccount() throws Exception {
-        // The sms-injector's "accounts" scenario seeds account-bearing movements: three on Mellat
-        // across two account numbers, one on Melli (حساب:10001) and one on a Resalat dotted account.
-        // Each message states its account number, so history splits the bank into per-account rows
-        // instead of one mixed chain.
-        seedTxScenario("accounts", 5);
+    @Test public void accountBearingMovements_areSplitPerAccount() throws Exception {
+        // Interleave the two Mellat accounts alongside Melli's labeled and Resalat's dotted account.
+        seed("+9815560001", "حساب1110000222\nواریز:1,000,000\nمانده:3,000,000", T);
+        seed("9830009417", MELLI_ACCT_TRANSFER, T + 1000);
+        seed("+9815560001", "حساب1110000333\nواریز:2,000,000\nمانده:4,000,000", T + 2000);
+        seed("2000474701", "10.1234567.2\n" + RESALAT_WITHDRAWAL_1, T + 3000);
+        seed("+9815560001", "حساب1110000222\nبرداشت500,000 مانده 2,500,000", T + 4000);
 
         int added = BalanceData.scanHistory(ctx);
 
