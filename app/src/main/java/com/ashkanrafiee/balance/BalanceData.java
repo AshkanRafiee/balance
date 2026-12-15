@@ -28,7 +28,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NavigableSet;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.crypto.Cipher;
@@ -2674,7 +2676,8 @@ final class BalanceData {
     }
 
     private static Map<String, List<Transaction>> priorTransactionParses(Context context,
-            List<SourceEvidence> inbox, Map<String, Map<Long, Long>> missingBalanceDates, long now) {
+            List<SourceEvidence> inbox, Map<String, Map<Long, NavigableSet<Long>>> missingBalanceDates,
+            long now) {
         Set<String> present = new HashSet<>();
         for (SourceEvidence source : inbox)
             present.add(physicalMessageKey(source.sender, source.body(), source.arrival));
@@ -2691,7 +2694,7 @@ final class BalanceData {
                     long date = MessageDate.eventTime(source.rawBody, Math.min(source.arrivalTime, now),
                         BankRules.calendar(bank));
                     missingBalanceDates.computeIfAbsent(slot, ignored -> new HashMap<>())
-                        .merge(balance, date, Math::min);
+                        .computeIfAbsent(balance, ignored -> new TreeSet<>()).add(date);
                     return;
                 }
                 for (SourceStore.TransactionObservation observation : transactions)
@@ -3233,7 +3236,7 @@ final class BalanceData {
                     return historyCompletion(context, sourcesSaved && campaignEvidenceReadable, 0);
                 }
                 if (stored == null) stored = readTransactions(context);
-                Map<String, Map<Long, Long>> missingBalanceDates = new HashMap<>();
+                Map<String, Map<Long, NavigableSet<Long>>> missingBalanceDates = new HashMap<>();
                 Map<String, List<Transaction>> priorParses = full && !stored.isEmpty()
                     ? priorTransactionParses(context, sourceRows, missingBalanceDates, now)
                     : java.util.Collections.emptyMap();
@@ -3329,7 +3332,7 @@ final class BalanceData {
                 Set<String> addedSigs = new HashSet<>();
                 Map<Transaction, String> freeByFresh = new HashMap<>();
                 Map<String, List<Transaction>> storedBySignature = null;
-                Map<String, Map<Long, Long>> firstBalanceDates = null;
+                Map<String, Map<Long, NavigableSet<Long>>> visibleBalanceDates = null;
                 boolean matchOldAccountless = full && stored.stream().anyMatch(old -> old.account == null);
                 boolean deferBluDeltas = !campaignEvidenceReadable
                     || (!full && DataGeneration.dataPrefs(context).contains(KEY_BLU_HISTORY_REPAIR_RETRY));
@@ -3405,19 +3408,21 @@ final class BalanceData {
                             }
                             Transaction priorDelta = retainedDeltaFor(t, prior, storedBySignature.get(t.sig));
                             if (priorDelta != null && priorDelta.amount != t.amount) {
-                                if (firstBalanceDates == null) firstBalanceDates = new HashMap<>();
-                                Map<Long, Long> dates = firstBalanceDates.get(key);
+                                if (visibleBalanceDates == null) visibleBalanceDates = new HashMap<>();
+                                Map<Long, NavigableSet<Long>> dates = visibleBalanceDates.get(key);
                                 if (dates == null) {
-                                    dates = firstStatedBalanceDates(bank, rowsByBank.get(key));
-                                    firstBalanceDates.put(key, dates);
+                                    dates = statedBalanceDates(bank, rowsByBank.get(key));
+                                    visibleBalanceDates.put(key, dates);
                                 }
                                 long oldSeedBalance = priorDelta.balance - priorDelta.amount;
-                                Long visible = dates.get(oldSeedBalance);
-                                Long missing = missingBalanceDates.getOrDefault(key,
+                                NavigableSet<Long> visibleDates = dates.get(oldSeedBalance);
+                                NavigableSet<Long> missingDates = missingBalanceDates.getOrDefault(key,
                                     java.util.Collections.emptyMap()).get(oldSeedBalance);
-                                // The same amount can recur in an account. A visible match
-                                // does not prove the predecessor if another match is missing.
-                                if (visible == null || visible >= date || (missing != null && missing <= date)) {
+                                Long visible = visibleDates == null ? null : visibleDates.lower(date);
+                                Long missing = missingDates == null ? null : missingDates.floor(date);
+                                // The closest matching baseline must be visible. At the same
+                                // time, a missing statement leaves its order uncertain.
+                                if (visible == null || (missing != null && missing >= visible)) {
                                     t = new Transaction(t.bank, t.account, t.date, priorDelta.amount,
                                         t.balance, t.sig, t.content);
                                 }
@@ -4638,12 +4643,11 @@ final class BalanceData {
             && java.util.Objects.equals(incoming.content, old.content);
     }
 
-    /** Rows for the slot are still in ascending event order, before reconciliation reorders them. */
-    private static Map<Long, Long> firstStatedBalanceDates(String bank, List<Object[]> rows) {
-        Map<Long, Long> dates = new HashMap<>();
+    private static Map<Long, NavigableSet<Long>> statedBalanceDates(String bank, List<Object[]> rows) {
+        Map<Long, NavigableSet<Long>> dates = new HashMap<>();
         for (Object[] row : rows) {
             long balance = extract(bank, ScanMessageBodies.read(row[2]));
-            if (balance >= 0) dates.putIfAbsent(balance, (Long) row[3]);
+            if (balance >= 0) dates.computeIfAbsent(balance, ignored -> new TreeSet<>()).add((Long) row[3]);
         }
         return dates;
     }

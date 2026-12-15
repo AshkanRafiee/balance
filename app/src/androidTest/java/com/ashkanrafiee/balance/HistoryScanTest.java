@@ -1825,14 +1825,21 @@ public class HistoryScanTest {
 
     @Test public void reRead_correctsClocklessDeltaWhenInterveningSmsReturns() throws Exception {
         String sender = "+9815560001";
-        seed(sender, "مانده حساب: 1,000", T);
-        seed(sender, MELLAT_DELTA.replace("72,222,945", "800"), T + 2000);
+        String baseline = "مانده حساب: 1,000";
+        String payment = MELLAT_DELTA.replace("72,222,945", "800");
+        seed(sender, baseline, T);
+        seed(sender, baseline, T + 500);
+        seed(sender, payment, T + 2000);
         assertEquals(1, BalanceData.scanHistory(ctx));
         Transaction saved = BalanceData.readTransactions(ctx).get(0);
         assertEquals(-200L, saved.amount);
         BalanceData.setNote(ctx, saved, "keep this payment note");
 
+        // Only the older copy of the baseline goes away; the actual predecessor stays visible.
+        clearInbox();
+        seed(sender, baseline, T + 500);
         seed(sender, MELLAT_DELTA.replace("72,222,945", "900"), T + 1000);
+        seed(sender, payment, T + 2000);
         assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
         List<Transaction> after = BalanceData.readTransactions(ctx);
         assertEquals(2, after.size());
