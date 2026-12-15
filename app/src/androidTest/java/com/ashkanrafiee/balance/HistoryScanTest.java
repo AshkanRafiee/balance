@@ -7,8 +7,16 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import android.content.ContentProvider;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.content.pm.ProviderInfo;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.Telephony;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -19,6 +27,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
@@ -92,6 +101,8 @@ public class HistoryScanTest {
         "\u0628\u0631\u062F\u0627\u0634\u062A10,000 \u0645\u0627\u0646\u062F\u0647 177,222,945";
     private static final String MELLAT_DELTA =
         "\u067E\u0631\u062F\u0627\u062E\u062A \u0627\u0646\u062C\u0627\u0645 \u0634\u062F\u060C \u0645\u0627\u0646\u062F\u0647 \u062D\u0633\u0627\u0628: 72,222,945";
+    private static final String MELLAT_SENDER = "+9815560001";
+    private static final String MELLAT_OPENING_BALANCE = "مانده حساب: 1,000";
     private static final String MELLI_ACCT_TRANSFER =
         "\u0627\u0646\u062A\u0642\u0627\u0644\u06CC:100,000,000-\n"
         + "\u062D\u0633\u0627\u0628:10001\n"
@@ -216,6 +227,40 @@ public class HistoryScanTest {
             Thread.sleep(150);
         }
         fail("fewer than " + count + " copies of the seeded message arrived: sender=" + sender);
+    }
+
+    // Hide one uniquely dated fixture row from scans while keeping every other SMS and its row ID.
+    private Context withoutInboxArrival(long arrival) {
+        ContentProvider provider = new ContentProvider() {
+            @Override public boolean onCreate() { return true; }
+
+            @Override public Cursor query(Uri uri, String[] projection, String selection,
+                    String[] args, String order) {
+                String visible = Telephony.Sms.DATE + " <> ?";
+                if (selection != null) visible = "(" + selection + ") AND " + visible;
+                String[] visibleArgs = args == null ? new String[1] : Arrays.copyOf(args, args.length + 1);
+                visibleArgs[visibleArgs.length - 1] = Long.toString(arrival);
+                return ctx.getContentResolver().query(uri, projection, visible, visibleArgs, order);
+            }
+
+            @Override public String getType(Uri uri) { return null; }
+            @Override public Uri insert(Uri uri, ContentValues values) {
+                throw new UnsupportedOperationException();
+            }
+            @Override public int delete(Uri uri, String selection, String[] args) {
+                throw new UnsupportedOperationException();
+            }
+            @Override public int update(Uri uri, ContentValues values, String selection, String[] args) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        ProviderInfo info = new ProviderInfo();
+        info.authority = "sms";
+        provider.attachInfo(ctx, info);
+        ContentResolver resolver = ContentResolver.wrap(provider);
+        return new ContextWrapper(ctx) {
+            @Override public ContentResolver getContentResolver() { return resolver; }
+        };
     }
 
     private int amountsOf(List<Transaction> txs, long amount) {
@@ -1801,6 +1846,33 @@ public class HistoryScanTest {
         assertEquals(1, amountsOf(txs, -120000L));
     }
 
+    @Test public void rulesUpgradeKeepsHiddenMellatSeed() throws Exception {
+        seed(MELLAT_SENDER, MELLAT_OPENING_BALANCE, T);
+        seed("500095", DEPOSIT, T + 1000);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        String cached = DataGeneration.dataPrefs(ctx)
+            .getString(BalanceData.KEY_HISTORY_LAST_BALANCE, null);
+        assertNotNull(cached);
+        assertEquals(1_000L, new org.json.JSONObject(BalanceData.decryptStorePayload(cached))
+            .getJSONObject("Mellat").getLong("b"));
+        markHistoryRulesOutdated(T + 1000);
+
+        Context inbox = withoutInboxArrival(T);
+        assertTrue(BalanceData.scanHistoryOutcome(inbox, null).succeeded());
+        assertEquals(BalanceData.historyRulesVersion(),
+            prefs().getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
+        assertEquals(T + 1000, historyWatermark());
+
+        seed(MELLAT_SENDER, MELLAT_DELTA.replace("72,222,945", "900"), T + 2000);
+        assertEquals(1, BalanceData.scanHistory(inbox));
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(2, saved.size());
+        assertEquals("Saman", transactionOfAmount(saved, 200_000L).bank);
+        Transaction payment = transactionOfAmount(saved, -100L);
+        assertEquals("Mellat", payment.bank);
+        assertEquals(Long.valueOf(900L), payment.balance);
+    }
+
     @Test public void reRead_keepsClocklessDeltaWhenPrecedingSmsIsDeleted() throws Exception {
         String sender = "+9815560001";
         String opening = "مانده حساب: 1,000";
@@ -1866,6 +1938,54 @@ public class HistoryScanTest {
         assertEquals(2, amountsOf(after, -100L));
         assertEquals(T + 2000, after.get(0).date);
         assertEquals("keep this payment note", BalanceData.getNote(ctx, after.get(0)));
+    }
+
+    @Test public void reReadCorrectsDeltaWithRestoredPayment() throws Exception {
+        assertRestoredMellatPayment("", T, T + 1000, T + 2000, T + 2000);
+    }
+
+    @Test public void reReadCorrectsDeltaWithSameMinutePayment() throws Exception {
+        long minute = persian(1405, 6, 30, 8, 53);
+        // History preserves descending inbox arrival on tied stated times for rows outside
+        // explicit-amount chains. Give the 1,000 → 900 → 800 sequence that scan order.
+        assertRestoredMellatPayment("\n05/06/30-08:53",
+            minute + 3000, minute + 2000, minute + 1000, minute);
+    }
+
+    private void assertRestoredMellatPayment(String clock, long openingArrival, long restoredArrival,
+            long latestArrival, long latestDate) throws Exception {
+        String restored = "برداشت100 مانده 900" + clock;
+        String latest = MELLAT_DELTA.replace("72,222,945", "800") + clock;
+        assertEquals(Long.valueOf(-100L), BalanceData.extractTransaction(restored));
+        assertNull(BalanceData.extractTransaction(latest));
+        seed(MELLAT_SENDER, MELLAT_OPENING_BALANCE + clock, openingArrival);
+        seed(MELLAT_SENDER, latest, latestArrival);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        Transaction prior = transactionOfAmount(BalanceData.readTransactions(ctx), -200L);
+        assertEquals(latestDate, prior.date);
+        assertEquals(Long.valueOf(800L), prior.balance);
+        assertEquals(2L, SourceStore.sourceCount(ctx));
+        assertEquals(1L, SourceStore.transactionObservationCount(ctx));
+        String note = "keep the final payment note";
+        BalanceData.setNote(ctx, prior, note);
+
+        seed(MELLAT_SENDER, restored, restoredArrival);
+        Context inbox = withoutInboxArrival(openingArrival);
+        assertTrue(BalanceData.reReadBankMessages(
+            inbox, new java.util.LinkedHashMap<>(), null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(ctx);
+        assertEquals(2, saved.size());
+        Transaction corrected = saved.get(0);
+        assertEquals(prior.date, corrected.date);
+        assertEquals(prior.content, corrected.content);
+        assertEquals(Long.valueOf(800L), corrected.balance);
+        assertEquals(-100L, corrected.amount);
+        assertEquals(note, BalanceData.getNote(ctx, corrected));
+        Transaction intervening = saved.get(1);
+        assertEquals(clock.isEmpty() ? restoredArrival : latestDate, intervening.date);
+        assertEquals(Long.valueOf(900L), intervening.balance);
+        assertEquals(-100L, intervening.amount);
+        assertNull(BalanceData.getNote(ctx, intervening));
     }
 
     @Test public void reRead_doesNotMistakeAnOlderEqualBalanceForADeletedPredecessor() throws Exception {

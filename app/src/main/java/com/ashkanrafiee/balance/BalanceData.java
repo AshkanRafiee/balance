@@ -3355,11 +3355,14 @@ final class BalanceData {
                 Set<String> addedSigs = new HashSet<>();
                 Map<Transaction, String> freeByFresh = new HashMap<>();
                 Map<String, Map<Long, NavigableSet<Long>>> visibleBalanceDates = null;
+                Map<String, Object[]> newSeedRows = new HashMap<>();
+                Map<String, Set<Long>> retainedMovementDates = null;
                 boolean matchOldAccountless = full && stored.stream().anyMatch(old -> old.account == null);
                 boolean deferBluDeltas = !campaignEvidenceReadable
                     || (!full && DataGeneration.dataPrefs(context).contains(KEY_BLU_HISTORY_REPAIR_RETRY));
                 boolean queuedBlu = false;
-                for (Object[] row : rows) {
+                for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                    Object[] row = rows.get(rowIndex);
                     String bank = (String) row[0];
                     String sender = (String) row[1];
                     String body = ScanMessageBodies.read(row[2]);
@@ -3417,6 +3420,7 @@ final class BalanceData {
                     }
                     List<Transaction> prior = t != null && !priorParses.isEmpty()
                         ? priorParses.get(physicalMessageKey(sender, body, evidence.arrival)) : null;
+                    boolean newSeed = false;
                     if (t != null) {
                         if (!override && containsDifferentDelta(t, prior) && extractTransaction(body) == null) {
                             Transaction priorDelta = retainedDeltaFor(t, prior);
@@ -3433,9 +3437,29 @@ final class BalanceData {
                                     java.util.Collections.emptyMap()).get(oldSeedBalance);
                                 Long visible = visibleDates == null ? null : visibleDates.lower(date);
                                 Long missing = missingDates == null ? null : missingDates.floor(date);
-                                // The closest matching baseline must be visible. At the same
-                                // time, a missing statement leaves its order uncertain.
-                                if (visible == null || (missing != null && missing >= visible)) {
+                                if (visibleDates != null && visibleDates.contains(date)
+                                        && (missing == null || missing < date)
+                                        && earlierBalanceAtSameTime(rows, rowIndex, key, date, oldSeedBalance)) {
+                                    visible = date;
+                                }
+                                boolean baselineVisible = visible != null && (missing == null || missing < visible);
+                                boolean recoveredPredecessor = false;
+                                if (!baselineVisible) {
+                                    Transaction predecessor = provenDeltaPredecessor(
+                                        newSeedRows.get(key), missing, oldSeedBalance, t);
+                                    if (predecessor != null) {
+                                        if (retainedMovementDates == null) {
+                                            retainedMovementDates = new HashMap<>();
+                                            for (Transaction old : stored)
+                                                retainedMovementDates.computeIfAbsent(
+                                                    transactionCompositeKey(old), ignored -> new HashSet<>())
+                                                    .add(old.date);
+                                        }
+                                        recoveredPredecessor = !retainedMovementDates.getOrDefault(key,
+                                            java.util.Collections.emptySet()).contains(predecessor.date);
+                                    }
+                                }
+                                if (!baselineVisible && !recoveredPredecessor) {
                                     t = new Transaction(t.bank, t.account, t.date, priorDelta.amount,
                                         t.balance, t.sig, t.content);
                                 }
@@ -3502,6 +3526,7 @@ final class BalanceData {
                             // Competing fresh events still invalidate that source claim.
                             if (prior != null) for (Transaction old : prior)
                                 recordUniqueMatch(metadataReplacements, old, t);
+                            newSeed = full && prior == null && !override;
                             indexMovement(seenMovements, t);
                             if (t.sig != null) addedSigs.add(t.sig);
                             fresh.add(t);
@@ -3515,6 +3540,8 @@ final class BalanceData {
                     if (bal >= 0 && (seedDate == null || balanceDate >= seedDate)) {
                         lastBalance.put(key, bal);
                         lastBalanceDates.put(key, balanceDate);
+                        if (newSeed) newSeedRows.put(key, row);
+                        else newSeedRows.remove(key);
                     }
                 }
                 if (!priorParses.isEmpty()) priorParses.clear();
@@ -3522,6 +3549,8 @@ final class BalanceData {
                 // The merge only needs the parsed movements and reconciliation positions.
                 rows.clear();
                 rowsByBank.clear();
+                newSeedRows.clear();
+                if (retainedMovementDates != null) retainedMovementDates.clear();
                 seenMovements.clear();
                 seenLegacy.clear();
                 missingBalanceDates.clear();
@@ -3579,6 +3608,7 @@ final class BalanceData {
                         placed.addAll(bySig.values());
                     }
                 }
+                if (full) retainUnseenHistorySeeds(context, lastBalance, lastBalanceDates);
                 // Full re-scan: the inbox is authoritative under the current rules, so rebuild the stored history
                 // from this scan's parses and keep every stored entry that no fresh parse can claim.
                 // A stored entry is claimed in two passes. First by identity: its fingerprint matches a
@@ -3892,6 +3922,21 @@ final class BalanceData {
             && (repair.removedDates.contains(residual.fromDate)
                 || repair.removedDates.contains(residual.toDate)
                 || repair.correctedDates.contains(residual.toDate));
+    }
+
+    /** Keep seeds for slots absent from this scan, but never use them to parse older inbox rows. */
+    private static void retainUnseenHistorySeeds(Context context, Map<String, Long> balances,
+            Map<String, Long> dates) {
+        Map<String, Long> saved = loadLastBalances(context);
+        if (saved.isEmpty()) return;
+        Map<String, Long> savedDates = loadLastBalanceDates(context);
+        saved.forEach((key, balance) -> {
+            // The old campaign could leave a false two-rial seed. Only the verified Blu repair
+            // may restore it; a cached amount alone cannot distinguish the campaign from a deposit.
+            if ("Blu".equals(key) && balance == BLU_CAMPAIGN_FALSE_BALANCE) return;
+            if (balances.putIfAbsent(key, balance) == null && savedDates.containsKey(key))
+                dates.put(key, savedDates.get(key));
+        });
     }
 
     private static ScanOutcome historyCompletion(Context context, boolean sourcesSaved, int added) {
@@ -4667,6 +4712,33 @@ final class BalanceData {
             if (balance >= 0) dates.computeIfAbsent(balance, ignored -> new TreeSet<>()).add((Long) row[3]);
         }
         return dates;
+    }
+
+    /** Same-minute statements count only after the scanner has actually processed them. */
+    private static boolean earlierBalanceAtSameTime(List<Object[]> rows, int before, String key,
+            long date, long balance) {
+        for (int i = before - 1; i >= 0; i--) {
+            Object[] row = rows.get(i);
+            long rowDate = (Long) row[3];
+            if (rowDate < date) break;
+            if (rowDate == date && rowCompositeKey(row).equals(key)
+                    && extract((String) row[0], ScanMessageBodies.read(row[2])) == balance) return true;
+        }
+        return false;
+    }
+
+    /** A newly recovered explicit payment can split the old delta when its amount accounts for
+     *  exactly the change from the archived baseline to the new predecessor balance. */
+    private static Transaction provenDeltaPredecessor(Object[] row, Long missing, long oldSeed,
+            Transaction incoming) {
+        if (row == null || missing == null || missing >= (Long) row[3]) return null;
+        Transaction previous = ((SourceEvidence) row[4]).transaction;
+        if (previous == null || previous.balance == null || incoming.balance == null
+                || incoming.balance - incoming.amount != previous.balance
+                || (previous.amount > 0) != (incoming.amount > 0)
+                || previous.balance - previous.amount != oldSeed) return null;
+        Long stated = extractTransaction(ScanMessageBodies.read(row[2]));
+        return stated != null && stated == previous.amount ? previous : null;
     }
 
     private static void indexMovement(Map<String, List<Transaction>> byFamily, Transaction t) {
