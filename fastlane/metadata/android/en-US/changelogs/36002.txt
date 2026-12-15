@@ -1,0 +1,4 @@
+- Scans use less memory on large inboxes, including when reading older messages.
+- The main screen explains whether a balance or history check could not finish.
+- Re-reading keeps verified saved amounts when earlier messages are missing.
+- Sepah online purchases use the amount stated in the SMS.
