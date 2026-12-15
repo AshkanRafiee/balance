@@ -33,8 +33,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.NavigableSet;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -3367,7 +3369,7 @@ final class BalanceData {
                 Map<Transaction, String> freeByFresh = new HashMap<>();
                 Map<String, Map<Long, NavigableSet<Long>>> visibleBalanceDates = null;
                 Map<String, Object[]> newSeedRows = new HashMap<>();
-                Map<String, Set<Long>> retainedMovementDates = null;
+                Map<String, NavigableMap<Long, List<Transaction>>> retainedMovementsByDate = null;
                 boolean matchOldAccountless = full && stored.stream().anyMatch(old -> old.account == null);
                 boolean deferBluDeltas = !campaignEvidenceReadable
                     || (!full && DataGeneration.dataPrefs(context).contains(KEY_BLU_HISTORY_REPAIR_RETRY));
@@ -3448,29 +3450,32 @@ final class BalanceData {
                                     java.util.Collections.emptyMap()).get(oldSeedBalance);
                                 Long visible = visibleDates == null ? null : visibleDates.lower(date);
                                 Long missing = missingDates == null ? null : missingDates.floor(date);
-                                if (visibleDates != null && visibleDates.contains(date)
-                                        && (missing == null || missing < date)
-                                        && earlierBalanceAtSameTime(rows, rowIndex, key, date, oldSeedBalance)) {
-                                    visible = date;
-                                }
                                 boolean baselineVisible = visible != null && (missing == null || missing < visible);
+                                boolean orderedBalances = baselineVisible && seedDate != null && seedDate < date;
                                 boolean recoveredPredecessor = false;
-                                if (!baselineVisible) {
+                                if (!orderedBalances) {
+                                    // Delivery order within a stated minute is not proof of
+                                    // movement order. A tied seed also needs an explicit payment.
+                                    boolean tiedBaselineVisible = visibleDates != null
+                                        && visibleDates.contains(date) && (missing == null || missing < date)
+                                        && earlierBalanceAtSameTime(rows, rowIndex, key, date, oldSeedBalance);
                                     Transaction predecessor = provenDeltaPredecessor(
-                                        newSeedRows.get(key), missing, oldSeedBalance, t);
+                                        newSeedRows.get(key), baselineVisible ? visible : missing,
+                                        tiedBaselineVisible, oldSeedBalance, t);
                                     if (predecessor != null) {
-                                        if (retainedMovementDates == null) {
-                                            retainedMovementDates = new HashMap<>();
+                                        if (retainedMovementsByDate == null) {
+                                            retainedMovementsByDate = new HashMap<>();
                                             for (Transaction old : stored)
-                                                retainedMovementDates.computeIfAbsent(
-                                                    transactionCompositeKey(old), ignored -> new HashSet<>())
-                                                    .add(old.date);
+                                                retainedMovementsByDate.computeIfAbsent(old.bank,
+                                                    ignored -> new TreeMap<>())
+                                                    .computeIfAbsent(old.date, ignored -> new ArrayList<>(1))
+                                                    .add(old);
                                         }
-                                        recoveredPredecessor = !retainedMovementDates.getOrDefault(key,
-                                            java.util.Collections.emptySet()).contains(predecessor.date);
+                                        recoveredPredecessor = !isRetainedDelivery(
+                                            retainedMovementsByDate.get(bank), predecessor);
                                     }
                                 }
-                                if (!baselineVisible && !recoveredPredecessor) {
+                                if (!orderedBalances && !recoveredPredecessor) {
                                     t = new Transaction(t.bank, t.account, t.date, priorDelta.amount,
                                         t.balance, t.sig, t.content);
                                 }
@@ -3561,7 +3566,7 @@ final class BalanceData {
                 rows.clear();
                 rowsByBank.clear();
                 newSeedRows.clear();
-                if (retainedMovementDates != null) retainedMovementDates.clear();
+                if (retainedMovementsByDate != null) retainedMovementsByDate.clear();
                 seenMovements.clear();
                 seenLegacy.clear();
                 missingBalanceDates.clear();
@@ -4742,11 +4747,12 @@ final class BalanceData {
         return false;
     }
 
-    /** A newly recovered explicit payment can split the old delta when its amount accounts for
-     *  exactly the change from the archived baseline to the new predecessor balance. */
-    private static Transaction provenDeltaPredecessor(Object[] row, Long missing, long oldSeed,
-            Transaction incoming) {
-        if (row == null || missing == null || missing >= (Long) row[3]) return null;
+    /** An explicit payment can split the old delta when it accounts for exactly the change from
+     *  the earlier baseline to the predecessor balance. */
+    private static Transaction provenDeltaPredecessor(Object[] row, Long baselineDate,
+            boolean tiedBaselineVisible, long oldSeed, Transaction incoming) {
+        if (row == null || (!tiedBaselineVisible && (baselineDate == null || baselineDate >= (Long) row[3])))
+            return null;
         Transaction previous = ((SourceEvidence) row[4]).transaction;
         if (previous == null || previous.balance == null || incoming.balance == null
                 || incoming.balance - incoming.amount != previous.balance
@@ -4754,6 +4760,25 @@ final class BalanceData {
                 || previous.balance - previous.amount != oldSeed) return null;
         Long stated = extractTransaction(ScanMessageBodies.read(row[2]));
         return stated != null && stated == previous.amount ? previous : null;
+    }
+
+    private static boolean isRetainedDelivery(NavigableMap<Long, List<Transaction>> byDate,
+            Transaction incoming) {
+        if (byDate == null) return false;
+        long from = Math.max(Long.MIN_VALUE + DUPLICATE_DELIVERY_MS, incoming.date) - DUPLICATE_DELIVERY_MS;
+        long to = Math.min(Long.MAX_VALUE - DUPLICATE_DELIVERY_MS, incoming.date) + DUPLICATE_DELIVERY_MS;
+        int separator = incoming.sig != null && incoming.sig.startsWith("e2:")
+            ? incoming.sig.indexOf(':', 3) : -1;
+        String legacySig = separator >= 0 ? incoming.sig.substring(3, separator) : null;
+        for (List<Transaction> candidates : byDate.subMap(from, true, to, true).values()) {
+            for (Transaction old : candidates) {
+                if ((old.content != null && old.content.equals(incoming.content))
+                        || sameMovement(old, incoming)
+                        || (legacySig != null && legacySig.equals(old.sig)
+                            && java.util.Objects.equals(old.account, incoming.account))) return true;
+            }
+        }
+        return false;
     }
 
     private static void indexMovement(Map<String, List<Transaction>> byFamily, Transaction t) {

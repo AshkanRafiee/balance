@@ -1952,6 +1952,43 @@ public class HistoryScanTest {
             minute + 3000, minute + 2000, minute + 1000, minute, false);
     }
 
+    @Test public void reReadDoesNotCountRedeliveryAsARecoveredPredecessor() throws Exception {
+        String direct = "برداشت100 مانده 900";
+        String finalPayment = MELLAT_DELTA.replace("72,222,945", "800");
+        seed(MELLAT_SENDER, direct, T);
+        seed(MELLAT_SENDER, MELLAT_OPENING_BALANCE, T + 40_000);
+        seed(MELLAT_SENDER, finalPayment, T + 80_000);
+        assertEquals(2, BalanceData.scanHistory(ctx));
+        Transaction saved = transactionOfAmount(BalanceData.readTransactions(ctx), -200L);
+        BalanceData.setNote(ctx, saved, "keep the inferred payment");
+
+        clearInbox();
+        seed(MELLAT_SENDER, direct, T + 60_000);
+        seed(MELLAT_SENDER, finalPayment, T + 80_000);
+        assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
+        List<Transaction> after = BalanceData.readTransactions(ctx);
+        assertEquals(2, after.size());
+        assertEquals(1, amountsOf(after, -100L));
+        Transaction retained = transactionOfAmount(after, -200L);
+        assertNotNull(retained);
+        assertEquals("keep the inferred payment", BalanceData.getNote(ctx, retained));
+    }
+
+    @Test public void sameMinuteBalanceNoticeDoesNotProveAnEarlierPaymentBalance() throws Exception {
+        long minute = persian(1405, 6, 30, 8, 53);
+        String clock = "\n05/06/30-08:53";
+        seed(MELLAT_SENDER, MELLAT_OPENING_BALANCE + clock, minute + 3000);
+        seed(MELLAT_SENDER, MELLAT_DELTA.replace("72,222,945", "800") + clock, minute + 1000);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        assertEquals(-200L, BalanceData.readTransactions(ctx).get(0).amount);
+
+        seed(MELLAT_SENDER, "مانده حساب: 950" + clock, minute + 2000);
+        assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
+        List<Transaction> after = BalanceData.readTransactions(ctx);
+        assertEquals(1, after.size());
+        assertEquals(-200L, after.get(0).amount);
+    }
+
     private void assertRestoredMellatPayment(String clock, long openingArrival, long restoredArrival,
             long latestArrival, long latestDate, boolean hideOpening) throws Exception {
         String restored = "برداشت100 مانده 900" + clock;
