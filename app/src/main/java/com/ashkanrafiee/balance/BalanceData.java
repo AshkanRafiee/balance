@@ -3186,7 +3186,8 @@ final class BalanceData {
                     }
                     completed = true;
                     SharedPreferences.Editor emptyEditor = prefs.edit();
-                    if (full && !preserveEmptyHistory) {
+                    // A source retry can hold the checkpoint without invalidating a current parser.
+                    if (full && !holdWatermark && !preserveEmptyHistory) {
                         emptyEditor.putInt(KEY_HISTORY_RULES_VERSION, rulesVersion);
                         emptyEditor.putInt(KEY_HISTORY_SCHEMA, HISTORY_SCHEMA);
                     }

@@ -455,6 +455,48 @@ public class ScanOutcomeRepairTest {
         }
     }
 
+    @Test public void emptyHistorySourceRetryKeepsCurrentParserCheckpoint() throws Exception {
+        FixtureProvider inbox = new FixtureProvider(3);
+        inbox.messagePresent = false;
+        inbox.newerNoiseRows = 1;
+        Context provider = withProvider(inbox);
+        assertTrue(BalanceData.scanHistoryOutcome(provider, null).succeeded());
+
+        SharedPreferences prefs = context.getSharedPreferences(BalanceData.PREFS_PREF, 0);
+        int rulesVersion = BalanceData.historyRulesVersion();
+        assertEquals(rulesVersion, prefs.getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
+        assertEquals(BalanceData.HISTORY_SCHEMA, prefs.getInt(BalanceData.KEY_HISTORY_SCHEMA, -1));
+        long checkpointDate = inbox.messageDate + 1;
+        assertEquals(checkpointDate, prefs.getLong(BalanceData.KEY_HISTORY_THROUGH, 0));
+
+        byte[] healthyDatabase = breakSourceStore();
+        inbox.newerNoiseRows = 0;
+        inbox.messageDate += 1_000L;
+        inbox.messageId += 2;
+        inbox.messagePresent = true;
+        assertEquals(BalanceData.ScanOutcome.Status.SOURCE_ERROR,
+            BalanceData.scanHistoryOutcome(provider, null).status);
+        assertEquals(1, prefs.getInt(BalanceData.KEY_SOURCE_FAILURE_HISTORY, 0));
+
+        inbox.messagePresent = false;
+        Files.write(sourceDatabase().toPath(), healthyDatabase);
+        int fullQueries = inbox.fullQueries;
+        assertEquals(BalanceData.ScanOutcome.Status.SOURCE_ERROR,
+            BalanceData.scanHistoryOutcome(provider, null).status);
+        assertEquals("a readable source store allows one full recovery attempt",
+            fullQueries + 1, inbox.fullQueries);
+        assertEquals(2, prefs.getInt(BalanceData.KEY_SOURCE_FAILURE_HISTORY, 0));
+        assertEquals(checkpointDate, prefs.getLong(BalanceData.KEY_HISTORY_THROUGH, 0));
+        assertEquals(rulesVersion, prefs.getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
+        assertEquals(BalanceData.HISTORY_SCHEMA, prefs.getInt(BalanceData.KEY_HISTORY_SCHEMA, -1));
+
+        assertEquals(BalanceData.ScanOutcome.Status.SOURCE_ERROR,
+            BalanceData.scanHistoryOutcome(provider, null).status);
+        assertEquals("the missing source must not trigger a full scan during the retry interval",
+            fullQueries + 1, inbox.fullQueries);
+        assertEquals(1, inbox.emptyIncrementalQueries);
+    }
+
     @Test public void deletedFailedSourceStaysDegradedAfterReadableEmptyRecovery() throws Exception {
         for (boolean history : new boolean[]{false, true}) {
             BalanceData.reset(context, true);
