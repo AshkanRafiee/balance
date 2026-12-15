@@ -1823,6 +1823,24 @@ public class HistoryScanTest {
         assertEquals(-100L, after.get(1).amount);
     }
 
+    @Test public void reRead_correctsClocklessDeltaWhenInterveningSmsReturns() throws Exception {
+        String sender = "+9815560001";
+        seed(sender, "مانده حساب: 1,000", T);
+        seed(sender, MELLAT_DELTA.replace("72,222,945", "800"), T + 2000);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        Transaction saved = BalanceData.readTransactions(ctx).get(0);
+        assertEquals(-200L, saved.amount);
+        BalanceData.setNote(ctx, saved, "keep this payment note");
+
+        seed(sender, MELLAT_DELTA.replace("72,222,945", "900"), T + 1000);
+        assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
+        List<Transaction> after = BalanceData.readTransactions(ctx);
+        assertEquals(2, after.size());
+        assertEquals(2, amountsOf(after, -100L));
+        assertEquals(T + 2000, after.get(0).date);
+        assertEquals("keep this payment note", BalanceData.getNote(ctx, after.get(0)));
+    }
+
     @Test public void aLateMessage_closesTheGapItBelongsTo() throws Exception {
         // The scenario this whole class of change exists for. A movement is announced on the 7th,
         // the app is not told until the 20th, and in the meantime the balance chain has a hole in

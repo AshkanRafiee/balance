@@ -3302,6 +3302,7 @@ final class BalanceData {
                 Set<String> addedSigs = new HashSet<>();
                 Map<Transaction, String> freeByFresh = new HashMap<>();
                 Map<String, List<Transaction>> storedBySignature = null;
+                Map<String, Map<Long, Long>> firstBalanceDates = null;
                 boolean matchOldAccountless = full && stored.stream().anyMatch(old -> old.account == null);
                 boolean deferBluDeltas = !campaignEvidenceReadable
                     || (!full && DataGeneration.dataPrefs(context).contains(KEY_BLU_HISTORY_REPAIR_RETRY));
@@ -3377,11 +3378,19 @@ final class BalanceData {
                             }
                             Transaction priorDelta = retainedDeltaFor(t, prior, storedBySignature.get(t.sig));
                             if (priorDelta != null && priorDelta.amount != t.amount) {
-                                // This SMS only states its resulting balance. A missing earlier
-                                // SMS can widen the apparent delta, but cannot change a movement
-                                // already recorded from this same source.
-                                t = new Transaction(t.bank, t.account, t.date, priorDelta.amount,
-                                    t.balance, t.sig, t.content);
+                                if (firstBalanceDates == null) firstBalanceDates = new HashMap<>();
+                                Map<Long, Long> dates = firstBalanceDates.get(key);
+                                if (dates == null) {
+                                    dates = firstStatedBalanceDates(bank, rowsByBank.get(key));
+                                    firstBalanceDates.put(key, dates);
+                                }
+                                // If the old baseline is still visible, a newly visible
+                                // intervening statement can legitimately change this delta.
+                                Long oldSeed = dates.get(priorDelta.balance - priorDelta.amount);
+                                if (oldSeed == null || oldSeed >= date) {
+                                    t = new Transaction(t.bank, t.account, t.date, priorDelta.amount,
+                                        t.balance, t.sig, t.content);
+                                }
                             }
                         }
                         // Keep the parser's result tied to its physical source even when the core
@@ -4595,6 +4604,16 @@ final class BalanceData {
             && java.util.Objects.equals(incoming.account, old.account)
             && java.util.Objects.equals(incoming.balance, old.balance)
             && java.util.Objects.equals(incoming.content, old.content);
+    }
+
+    /** Rows for the slot are still in ascending event order, before reconciliation reorders them. */
+    private static Map<Long, Long> firstStatedBalanceDates(String bank, List<Object[]> rows) {
+        Map<Long, Long> dates = new HashMap<>();
+        for (Object[] row : rows) {
+            long balance = extract(bank, ScanMessageBodies.read(row[2]));
+            if (balance >= 0) dates.putIfAbsent(balance, (Long) row[3]);
+        }
+        return dates;
     }
 
     private static void indexMovement(Map<String, List<Transaction>> byFamily, Transaction t) {
