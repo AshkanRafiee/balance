@@ -2607,22 +2607,21 @@ public class HistoryScanTest {
         assertTrue(Residual.between(saved).isEmpty());
     }
 
-    @Test public void bluCampaignRepairKeepsHistorySeedForNextIncrementalScan() throws Exception {
+    @Test public void bluCampaignRepairKeepsHistorySeedUntilNextUsableMessage() throws Exception {
         Transaction previous = retainBluPredecessor();
         Transaction campaign = retainLegacyBluCampaign(T + 1000, previous.balance);
         assertTrue(BalanceData.writeTransactions(ctx, java.util.Arrays.asList(previous, campaign)));
         seed(BluMessages.SENDER, BLU_LEGACY_CAMPAIGN, campaign.date);
         markHistoryRulesOutdated(campaign.date);
 
-        // The inbox contains only the campaign during the upgrade. The successor is first seen
-        // on a normal incremental scan, after the false movement has been retracted.
+        // The campaign alone cannot certify the upgrade, even though the archive can
+        // retract its false movement. The successor is the first usable inbox balance.
         assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
         List<Transaction> saved = BalanceData.readTransactions(ctx);
         assertEquals(1, saved.size());
         assertEquals(previous.sig, saved.get(0).sig);
         assertEquals(campaign.date, historyWatermark());
-        assertEquals(BalanceData.historyRulesVersion(),
-            prefs().getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
+        assertEquals(-1, prefs().getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
 
         seed(BluMessages.SENDER, BLU_CLOCKLESS_SUCCESSOR, T + 2000);
         assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
@@ -2631,6 +2630,8 @@ public class HistoryScanTest {
         Transaction successor = transactionOfAmount(saved, -100_000L);
         assertEquals(T + 2000, successor.date);
         assertTrue(Residual.between(saved).isEmpty());
+        assertEquals(BalanceData.historyRulesVersion(),
+            prefs().getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
     }
 
     @Test public void bluCampaignRepairRetriesAfterRetainedSourceReadFailure() throws Exception {

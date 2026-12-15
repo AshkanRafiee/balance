@@ -566,8 +566,10 @@ public class ScanOutcomeRepairTest {
         assertTrue(SourceStore.pageSources(context, 0, 10).rows.stream().anyMatch(source ->
             "500095".equals(source.sender) && notice.equals(source.rawBody)
                 && source.arrivalTime == noticeDate));
-        assertEquals(seeds, data.getString(BalanceData.KEY_HISTORY_LAST_BALANCE, null));
-        assertEquals(window, data.getString(BalanceData.KEY_RECENT_MOVEMENTS, null));
+        assertEquals(BalanceData.decryptStorePayload(seeds), BalanceData.decryptStorePayload(
+            data.getString(BalanceData.KEY_HISTORY_LAST_BALANCE, null)));
+        assertEquals(BalanceData.decryptStorePayload(window), BalanceData.decryptStorePayload(
+            data.getString(BalanceData.KEY_RECENT_MOVEMENTS, null)));
 
         inbox.messageDate += 1_000L;
         inbox.messageId++;
