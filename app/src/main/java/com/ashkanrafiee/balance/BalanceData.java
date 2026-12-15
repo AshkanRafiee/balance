@@ -3069,7 +3069,8 @@ final class BalanceData {
             Map<String, Long> lastBalanceDates = null;
             List<Transaction> fresh = new ArrayList<>();
             boolean appendOnly = false;
-            boolean preserveEmptyHistory = false;
+            boolean preserveEmptyHistoryCaches = false;
+            boolean deferEmptyHistoryUpgrade = false;
             SharedPreferences.Editor emptyHistoryBluSeed = null;
             try (Cursor cursor = context.getContentResolver().query(
                 Telephony.Sms.Inbox.CONTENT_URI,
@@ -3114,19 +3115,20 @@ final class BalanceData {
                 BluHistoryRepair bluRepair = new BluHistoryRepair();
                 if (full) {
                     stored = readTransactions(context);
-                    // Without any readable bank rows, a full pass cannot certify a parser
-                    // upgrade. A source retry alone still follows its bounded retry policy.
-                    if (rows.isEmpty() && historyUpgradePending) {
+                    // Without supported bank rows, a full pass cannot rebuild the caches.
+                    // Defer parser upgrades independently of the bounded source retry.
+                    if (rows.isEmpty()) {
                         SharedPreferences data = DataGeneration.dataPrefs(context);
-                        preserveEmptyHistory = !stored.isEmpty()
+                        preserveEmptyHistoryCaches = !stored.isEmpty()
                             || prefs.contains(KEY_HISTORY_THROUGH)
                             || prefs.contains(KEY_HISTORY_RAW_THROUGH)
                             || prefs.contains(KEY_HISTORY_ID)
                             || data.contains(KEY_HISTORY_LAST_BALANCE)
                             || data.contains(KEY_RECENT_MOVEMENTS);
+                        deferEmptyHistoryUpgrade = historyUpgradePending && preserveEmptyHistoryCaches;
                         // Persist the need for another full scan before a successful archive or
                         // source retry can clear the marker that triggered this one.
-                        if (preserveEmptyHistory && (prefs.contains(KEY_HISTORY_RULES_VERSION)
+                        if (deferEmptyHistoryUpgrade && (prefs.contains(KEY_HISTORY_RULES_VERSION)
                                 || prefs.contains(KEY_HISTORY_SCHEMA))
                                 && !prefs.edit().remove(KEY_HISTORY_RULES_VERSION)
                                     .remove(KEY_HISTORY_SCHEMA).commit()) {
@@ -3146,7 +3148,7 @@ final class BalanceData {
                     }
                     bodies.check();
                     historyRepaired = bluRepair.removed || !bluRepair.correctedDates.isEmpty();
-                    if (preserveEmptyHistory && !bluRepair.seeds.isEmpty()) {
+                    if (preserveEmptyHistoryCaches && !bluRepair.seeds.isEmpty()) {
                         // An archive repair may update Blu's seed without rebuilding other banks'
                         // seeds or the recent window. An older seed may replace a proven false one.
                         SharedPreferences data = DataGeneration.dataPrefs(context);
@@ -3201,7 +3203,7 @@ final class BalanceData {
                         bluRepair.restoreSeed(balances, dates);
                         if ((emptyHistoryBluSeed != null && !emptyHistoryBluSeed.commit())
                                 || (bluRepair.removed && !writeTransactions(context, stored))
-                                || (!preserveEmptyHistory
+                                || (!preserveEmptyHistoryCaches
                                     && (!saveRecentMovements(context, new HashMap<>())
                                         || !saveLastBalances(context, balances, dates)))
                                 || (deferredBlu.removeAll(completedBlu)
@@ -3214,14 +3216,14 @@ final class BalanceData {
                     }
                     completed = true;
                     SharedPreferences.Editor emptyEditor = prefs.edit();
-                    // A source retry can hold the checkpoint without invalidating a current parser.
-                    if (full && !holdWatermark && !preserveEmptyHistory) {
+                    boolean advanceCheckpoint = !holdWatermark && !deferEmptyHistoryUpgrade;
+                    if (advanceCheckpoint && full) {
                         emptyEditor.putInt(KEY_HISTORY_RULES_VERSION, rulesVersion);
                         emptyEditor.putInt(KEY_HISTORY_SCHEMA, HISTORY_SCHEMA);
                     }
-                    if (!holdWatermark && !preserveEmptyHistory && newest > 0)
+                    if (advanceCheckpoint && newest > 0)
                         emptyEditor.putLong(KEY_HISTORY_THROUGH, newest);
-                    if (!holdWatermark && !preserveEmptyHistory && (newestRaw > cursorDate
+                    if (advanceCheckpoint && (newestRaw > cursorDate
                             || (newestRaw == cursorDate && newestId > cursorId))) {
                         emptyEditor.putLong(KEY_HISTORY_RAW_THROUGH, newestRaw)
                             .putLong(KEY_HISTORY_ID, newestId);
@@ -3804,12 +3806,14 @@ final class BalanceData {
             }
             textChanged |= completePendingTransactionMetadataMigrations(context, stored);
             textChanged |= completePendingResidualNoteMigrations(context, stored);
-            if (!preserveEmptyHistory && windows != null && !saveRecentMovements(context, windows)) {
+            if (!preserveEmptyHistoryCaches && windows != null
+                    && !saveRecentMovements(context, windows)) {
                 failed = true;
                 completed = false;
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
             }
-            if (!preserveEmptyHistory && !saveLastBalances(context, lastBalance, lastBalanceDates)) {
+            if (!preserveEmptyHistoryCaches
+                    && !saveLastBalances(context, lastBalance, lastBalanceDates)) {
                 failed = true;
                 completed = false;
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
@@ -3835,7 +3839,7 @@ final class BalanceData {
             // Only commit the rules version and watermark when the scan finished cleanly: marking a
             // full rebuild as done (or advancing past rows that failed) would skip the correction
             // forever until the next manual version bump.
-            boolean advanceCheckpoint = completed && !holdWatermark && !preserveEmptyHistory;
+            boolean advanceCheckpoint = completed && !holdWatermark && !deferEmptyHistoryUpgrade;
             if (advanceCheckpoint && full) {
                 editor.putInt(KEY_HISTORY_RULES_VERSION, rulesVersion);
                 editor.putInt(KEY_HISTORY_SCHEMA, HISTORY_SCHEMA);

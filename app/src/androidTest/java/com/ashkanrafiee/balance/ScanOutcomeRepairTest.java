@@ -457,26 +457,35 @@ public class ScanOutcomeRepairTest {
 
     @Test public void emptyHistorySourceRetryKeepsCurrentParserCheckpoint() throws Exception {
         FixtureProvider inbox = new FixtureProvider(3);
-        inbox.messagePresent = false;
         inbox.newerNoiseRows = 1;
         Context provider = withProvider(inbox);
-        assertTrue(BalanceData.scanHistoryOutcome(provider, null).succeeded());
+        BalanceData.ScanOutcome first = BalanceData.scanHistoryOutcome(provider, null);
+        assertTrue(first.succeeded());
+        assertEquals(1, first.changed);
 
         SharedPreferences prefs = context.getSharedPreferences(BalanceData.PREFS_PREF, 0);
         int rulesVersion = BalanceData.historyRulesVersion();
         assertEquals(rulesVersion, prefs.getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
         assertEquals(BalanceData.HISTORY_SCHEMA, prefs.getInt(BalanceData.KEY_HISTORY_SCHEMA, -1));
         long checkpointDate = inbox.messageDate + 1;
+        long checkpointId = inbox.messageId + 1;
         assertEquals(checkpointDate, prefs.getLong(BalanceData.KEY_HISTORY_THROUGH, 0));
 
         byte[] healthyDatabase = breakSourceStore();
         inbox.newerNoiseRows = 0;
         inbox.messageDate += 1_000L;
         inbox.messageId += 2;
-        inbox.messagePresent = true;
+        // This bank notice needs source capture but leaves the earlier balance and window intact.
+        inbox.messageBody = "unparsed notice";
         assertEquals(BalanceData.ScanOutcome.Status.SOURCE_ERROR,
             BalanceData.scanHistoryOutcome(provider, null).status);
         assertEquals(1, prefs.getInt(BalanceData.KEY_SOURCE_FAILURE_HISTORY, 0));
+
+        SharedPreferences data = DataGeneration.dataPrefs(context);
+        String seeds = data.getString(BalanceData.KEY_HISTORY_LAST_BALANCE, null);
+        String window = data.getString(BalanceData.KEY_RECENT_MOVEMENTS, null);
+        assertNotNull(seeds);
+        assertNotNull(window);
 
         inbox.messagePresent = false;
         Files.write(sourceDatabase().toPath(), healthyDatabase);
@@ -487,14 +496,36 @@ public class ScanOutcomeRepairTest {
             fullQueries + 1, inbox.fullQueries);
         assertEquals(2, prefs.getInt(BalanceData.KEY_SOURCE_FAILURE_HISTORY, 0));
         assertEquals(checkpointDate, prefs.getLong(BalanceData.KEY_HISTORY_THROUGH, 0));
+        assertEquals(checkpointDate, prefs.getLong(BalanceData.KEY_HISTORY_RAW_THROUGH, 0));
+        assertEquals(checkpointId, prefs.getLong(BalanceData.KEY_HISTORY_ID, 0));
         assertEquals(rulesVersion, prefs.getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
         assertEquals(BalanceData.HISTORY_SCHEMA, prefs.getInt(BalanceData.KEY_HISTORY_SCHEMA, -1));
+        assertEquals(seeds, data.getString(BalanceData.KEY_HISTORY_LAST_BALANCE, null));
+        assertEquals(window, data.getString(BalanceData.KEY_RECENT_MOVEMENTS, null));
 
         assertEquals(BalanceData.ScanOutcome.Status.SOURCE_ERROR,
             BalanceData.scanHistoryOutcome(provider, null).status);
         assertEquals("the missing source must not trigger a full scan during the retry interval",
             fullQueries + 1, inbox.fullQueries);
         assertEquals(1, inbox.emptyIncrementalQueries);
+
+        inbox.messagePresent = true;
+        inbox.messageDate += 1_000L;
+        inbox.messageId++;
+        inbox.messageBody = "پرداخت انجام شد\nموجودی: 2,900,000 ریال";
+        BalanceData.ScanOutcome payment = BalanceData.scanHistoryOutcome(provider, null);
+        assertEquals(BalanceData.ScanOutcome.Status.SOURCE_ERROR, payment.status);
+        assertEquals(1, payment.changed);
+        assertEquals(fullQueries + 1, inbox.fullQueries);
+        assertEquals(inbox.messageDate, prefs.getLong(BalanceData.KEY_HISTORY_THROUGH, 0));
+        assertEquals(inbox.messageDate, prefs.getLong(BalanceData.KEY_HISTORY_RAW_THROUGH, 0));
+        assertEquals(inbox.messageId, prefs.getLong(BalanceData.KEY_HISTORY_ID, 0));
+        List<Transaction> saved = BalanceData.readTransactions(context);
+        assertEquals(2, saved.size());
+        Transaction latest = saved.get(1);
+        assertEquals(inbox.messageDate, latest.date);
+        assertEquals(-100_000L, latest.amount);
+        assertEquals(Long.valueOf(2_900_000L), latest.balance);
     }
 
     @Test public void deletedFailedSourceStaysDegradedAfterReadableEmptyRecovery() throws Exception {
