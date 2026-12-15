@@ -1941,19 +1941,19 @@ public class HistoryScanTest {
     }
 
     @Test public void reReadCorrectsDeltaWithRestoredPayment() throws Exception {
-        assertRestoredMellatPayment("", T, T + 1000, T + 2000, T + 2000);
+        assertRestoredMellatPayment("", T, T + 1000, T + 2000, T + 2000, true);
     }
 
     @Test public void reReadCorrectsDeltaWithSameMinutePayment() throws Exception {
         long minute = persian(1405, 6, 30, 8, 53);
         // History preserves descending inbox arrival on tied stated times for rows outside
-        // explicit-amount chains. Give the 1,000 → 900 → 800 sequence that scan order.
+        // explicit-amount chains. Keep the opening SMS visible at that same stated time.
         assertRestoredMellatPayment("\n05/06/30-08:53",
-            minute + 3000, minute + 2000, minute + 1000, minute);
+            minute + 3000, minute + 2000, minute + 1000, minute, false);
     }
 
     private void assertRestoredMellatPayment(String clock, long openingArrival, long restoredArrival,
-            long latestArrival, long latestDate) throws Exception {
+            long latestArrival, long latestDate, boolean hideOpening) throws Exception {
         String restored = "برداشت100 مانده 900" + clock;
         String latest = MELLAT_DELTA.replace("72,222,945", "800") + clock;
         assertEquals(Long.valueOf(-100L), BalanceData.extractTransaction(restored));
@@ -1970,7 +1970,7 @@ public class HistoryScanTest {
         BalanceData.setNote(ctx, prior, note);
 
         seed(MELLAT_SENDER, restored, restoredArrival);
-        Context inbox = withoutInboxArrival(openingArrival);
+        Context inbox = hideOpening ? withoutInboxArrival(openingArrival) : ctx;
         assertTrue(BalanceData.reReadBankMessages(
             inbox, new java.util.LinkedHashMap<>(), null).succeeded());
         List<Transaction> saved = BalanceData.readTransactions(ctx);
