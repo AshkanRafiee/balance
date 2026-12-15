@@ -221,7 +221,9 @@ public class ScanMemoryStressTest {
                         () -> BalanceData.scanHistoryOutcome(inbox, null)).status);
                 assertTransactionCount(context, workload, transactionCount + 1L, true);
                 if (reRead) {
-                    Transaction oldest = TransactionStore.page(context, -1, 1).rows.get(0);
+                    // The follow-up is appended after the initial newest-first import.
+                    Transaction oldest = transactionAt(context, transactionCount - 1L);
+                    assertEquals(dateAt(1), oldest.date);
                     String note = "Keep the oldest payment note";
                     BalanceData.setNote(context, oldest, note);
                     assertEquals(note, BalanceData.getNote(context, oldest));
@@ -234,8 +236,8 @@ public class ScanMemoryStressTest {
                     assertTrue(runScan(workload, ScanPhase.RE_READ_HISTORY, sampleStacks,
                         () -> BalanceData.scanHistoryOutcome(inbox, null)).succeeded());
                     assertBalances(BalanceData.read(context), (int) extraRow);
-                    assertTransactionCount(context, workload, transactionCount + 1L, true);
-                    Transaction retained = TransactionStore.page(context, -1, 1).rows.get(0);
+                    assertTransactionCount(context, workload, transactionCount + 1L, false);
+                    Transaction retained = transactionAt(context, transactionCount);
                     assertEquals(oldest.date, retained.date);
                     assertEquals(oldest.amount, retained.amount);
                     assertEquals(note, BalanceData.getNote(context, retained));
@@ -256,13 +258,18 @@ public class ScanMemoryStressTest {
         if (workload == Workload.LONG) {
             // Don't add an extra full decryption pass to each timed stress fixture.
             assertEquals("persisted transactions", expected, TransactionStore.estimateCount(context));
-            long previousOrdinal = appended ? expected - 2 : -1;
-            TransactionStore.Page newest = TransactionStore.page(context, previousOrdinal, 1);
-            assertNotNull(newest);
-            assertEquals(dateAt(expected), newest.rows.get(0).date);
+            long newestOrdinal = appended ? expected - 1 : 0;
+            assertEquals(dateAt(expected), transactionAt(context, newestOrdinal).date);
         } else {
             assertEquals("persisted transactions", expected, TransactionStore.count(context));
         }
+    }
+
+    private static Transaction transactionAt(Context context, long ordinal) throws Exception {
+        TransactionStore.Page page = TransactionStore.page(context, ordinal - 1, 1);
+        assertNotNull(page);
+        assertEquals(1, page.rows.size());
+        return page.rows.get(0);
     }
 
     private enum ScanPhase {
