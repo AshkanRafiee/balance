@@ -1841,6 +1841,31 @@ public class HistoryScanTest {
         assertEquals("keep this payment note", BalanceData.getNote(ctx, after.get(0)));
     }
 
+    @Test public void reRead_doesNotMistakeAnOlderEqualBalanceForADeletedPredecessor() throws Exception {
+        String sender = "+9815560001";
+        String baseline = "مانده حساب: 1,000";
+        String other = "مانده حساب: 1,200";
+        String payment = MELLAT_DELTA.replace("72,222,945", "800");
+        seed(sender, baseline, T);
+        seed(sender, other, T + 1000);
+        seed(sender, baseline, T + 2000);
+        seed(sender, payment, T + 3000);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        Transaction saved = BalanceData.readTransactions(ctx).get(0);
+        assertEquals(-200L, saved.amount);
+        BalanceData.setNote(ctx, saved, "keep the payment amount and note");
+
+        clearInbox();
+        seed(sender, baseline, T);
+        seed(sender, other, T + 1000);
+        seed(sender, payment, T + 3000);
+        assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
+        List<Transaction> after = BalanceData.readTransactions(ctx);
+        assertEquals(1, after.size());
+        assertEquals(-200L, after.get(0).amount);
+        assertEquals("keep the payment amount and note", BalanceData.getNote(ctx, after.get(0)));
+    }
+
     @Test public void aLateMessage_closesTheGapItBelongsTo() throws Exception {
         // The scenario this whole class of change exists for. A movement is announced on the 7th,
         // the app is not told until the 20th, and in the meantime the balance chain has a hole in

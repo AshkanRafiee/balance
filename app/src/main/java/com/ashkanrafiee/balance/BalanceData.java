@@ -2674,7 +2674,7 @@ final class BalanceData {
     }
 
     private static Map<String, List<Transaction>> priorTransactionParses(Context context,
-            List<SourceEvidence> inbox) {
+            List<SourceEvidence> inbox, Map<String, Map<Long, Long>> missingBalanceDates, long now) {
         Set<String> present = new HashSet<>();
         for (SourceEvidence source : inbox)
             present.add(physicalMessageKey(source.sender, source.body(), source.arrival));
@@ -2682,13 +2682,25 @@ final class BalanceData {
         try {
             SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
                 String key = physicalMessageKey(source.sender, source.rawBody, source.arrivalTime);
-                if (!present.contains(key)) return;
+                if (!present.contains(key)) {
+                    String bank = BankRules.resolve(source.sender);
+                    if (bank == null) return;
+                    long balance = extract(bank, source.rawBody);
+                    if (balance < 0) return;
+                    String slot = storageKey(bank, BankRules.extractAccount(bank, source.rawBody));
+                    long date = MessageDate.eventTime(source.rawBody, Math.min(source.arrivalTime, now),
+                        BankRules.calendar(bank));
+                    missingBalanceDates.computeIfAbsent(slot, ignored -> new HashMap<>())
+                        .merge(balance, date, Math::min);
+                    return;
+                }
                 for (SourceStore.TransactionObservation observation : transactions)
                     prior.computeIfAbsent(key, ignored -> new ArrayList<>())
                         .add(DottedAccountMigration.transaction(observation.transaction));
             });
         } catch (Exception e) {
             prior.clear();
+            missingBalanceDates.clear();
             Log.w(TAG, "transaction source reparse lookup failed", e);
         }
         return prior;
@@ -3219,8 +3231,10 @@ final class BalanceData {
                     return historyCompletion(context, sourcesSaved && campaignEvidenceReadable, 0);
                 }
                 if (stored == null) stored = readTransactions(context);
+                Map<String, Map<Long, Long>> missingBalanceDates = new HashMap<>();
                 Map<String, List<Transaction>> priorParses = full && !stored.isEmpty()
-                    ? priorTransactionParses(context, sourceRows) : java.util.Collections.emptyMap();
+                    ? priorTransactionParses(context, sourceRows, missingBalanceDates, now)
+                    : java.util.Collections.emptyMap();
                 bodies.check();
                 Map<Transaction, List<Transaction>> priorOfFresh = new HashMap<>();
                 textChanged |= completePendingTransactionMetadataMigrations(context, stored);
@@ -3395,10 +3409,13 @@ final class BalanceData {
                                     dates = firstStatedBalanceDates(bank, rowsByBank.get(key));
                                     firstBalanceDates.put(key, dates);
                                 }
-                                // If the old baseline is still visible, a newly visible
-                                // intervening statement can legitimately change this delta.
-                                Long oldSeed = dates.get(priorDelta.balance - priorDelta.amount);
-                                if (oldSeed == null || oldSeed >= date) {
+                                long oldSeedBalance = priorDelta.balance - priorDelta.amount;
+                                Long visible = dates.get(oldSeedBalance);
+                                Long missing = missingBalanceDates.getOrDefault(key,
+                                    java.util.Collections.emptyMap()).get(oldSeedBalance);
+                                // The same amount can recur in an account. A visible match
+                                // does not prove the predecessor if another match is missing.
+                                if (visible == null || visible >= date || (missing != null && missing <= date)) {
                                     t = new Transaction(t.bank, t.account, t.date, priorDelta.amount,
                                         t.balance, t.sig, t.content);
                                 }
