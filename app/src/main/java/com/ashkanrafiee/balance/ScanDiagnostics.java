@@ -235,11 +235,11 @@ final class ScanDiagnostics {
 
     private static void appendReportFooter(StringBuilder out, Context context) {
         out.append("---\n").append(deviceLine(context)).append('\n');
-        String failure = ScanSupportDetails.lastFailure(context);
-        if (failure != null) {
-            out.append("\n### Last saved scan failure\n")
-                .append("This may be from an earlier scan and may be unrelated to these samples.\n")
-                .append(failure).append('\n');
+        String results = ScanSupportDetails.savedResults(context);
+        if (results != null) {
+            out.append("\n### Saved scan details\n")
+                .append("These scans may be unrelated to the selected samples.\n")
+                .append(results).append('\n');
         }
     }
 

@@ -56,12 +56,16 @@ public class ScanSupportDetailsTest {
         assertNull(ScanSupportDetails.report(context));
     }
 
-    @Test public void bankSmsReportsIncludeOnlyTheLastValidScanFailure() {
+    @Test public void bankSmsReportsIncludeTheLatestResultsAndLastValidFailure() {
         List<ScanDiagnostics.Message> samples = Collections.singletonList(
             new ScanDiagnostics.Message("Selected sample", 0));
+        assertFalse(ScanDiagnostics.senderReport("Synthetic sender", 1, samples, null,
+            Collections.emptyList(), context).contains("### Saved scan details"));
         new Attempt(context, Pass.BALANCE).finish(new ScanOutcome(Status.SUCCESS, 0));
-        assertFalse(ScanDiagnostics.senderReport("Synthetic sender", 1, samples, null, Collections.emptyList(),
-            context).contains("### Last saved scan failure"));
+        String successful = ScanDiagnostics.senderReport("Synthetic sender", 1, samples, null,
+            Collections.emptyList(), context);
+        assertTrue(successful.contains("Latest Balance: result=SUCCESS"));
+        assertFalse(successful.contains("Last failure"));
 
         Attempt history = new Attempt(context, Pass.HISTORY);
         history.mode(true);
@@ -75,13 +79,16 @@ public class ScanSupportDetailsTest {
         assertTrue(report.contains("Selected sample"));
         assertTrue(report.contains(expected));
         assertTrue(report.contains("may be unrelated to these samples"));
-        assertFalse(report.contains("Latest History"));
+        assertTrue(report.contains("Latest Balance: result=SUCCESS, mode=UNKNOWN"));
+        assertTrue(report.contains("Latest History: result=SUCCESS, mode=UNKNOWN"));
         assertFalse(report.contains("654321"));
         assertTrue(ScanDiagnostics.reportText(Collections.emptyList(), context).contains(expected));
 
         assertTrue(prefs.edit().putString("last_failure", "unrecognized payload").commit());
-        assertFalse(ScanDiagnostics.reportText(Collections.emptyList(), context)
-            .contains("### Last saved scan failure"));
+        String invalidFailure = ScanDiagnostics.reportText(Collections.emptyList(), context);
+        assertTrue(invalidFailure.contains("Latest History: result=SUCCESS"));
+        assertFalse(invalidFailure.contains("Last failure"));
+        assertFalse(invalidFailure.contains("unrecognized payload"));
     }
 
     @Test public void bothScannersRecordAnAccessFailureForReport() {

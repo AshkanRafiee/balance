@@ -137,12 +137,11 @@ Balance cannot control what those destinations do with it.
    the latest checks and most recent failure, plus the app and Android versions.
    It does not include messages, senders, accounts or amounts and is available
    on its own. Before copying or emailing a bank SMS report, review the
-   selected samples. The copied report or email draft includes the last saved
-   scan failure: whether it was a Balance or History scan, and its category,
-   stage and mode. It may be from an earlier scan, so it gives context without
-   showing that a selected sample caused the failure. The section adds no SMS
-   or financial data beyond the selected samples and is omitted if no failure
-   is saved. One-time password values are removed from the samples.
+    selected samples. The copied report or email draft includes the latest
+    Balance and History scan results and, if available, the most recent saved
+    scan failure. These details may be unrelated to the selected samples and
+    add no SMS or financial data beyond those samples. One-time password values
+    are removed from the samples.
    [More about reporting a parsing problem](../CONTRIBUTING.md#see-what-balance-skipped-right-in-the-app).
 
 ### Only reset if you want to rebuild from the inbox

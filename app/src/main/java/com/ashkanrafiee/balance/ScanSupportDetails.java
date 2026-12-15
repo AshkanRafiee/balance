@@ -78,35 +78,35 @@ final class ScanSupportDetails {
         }
     }
 
-    /** Reads a snapshot so a report cannot mix fields from different attempts. */
     static String report(Context context) {
+        String results = savedResults(context);
+        if (results == null) return null;
+        return "Balance scan details"
+            + "\nApp version: " + version(ScanDiagnostics.appVersion(context))
+            + "\nAndroid version: " + version(Build.VERSION.RELEASE) + " (API "
+            + Build.VERSION.SDK_INT + ")\n" + results;
+    }
+
+    /** A snapshot of the latest results and last failure, without repeating version metadata. */
+    static String savedResults(Context context) {
+        if (context == null) return null;
         try {
             Map<String, ?> records = preferences(context).getAll();
             StringBuilder results = new StringBuilder();
             for (Pass pass : Pass.values()) {
                 Result latest = Result.parse(records.get(pass.name()));
                 if (latest != null && latest.pass == pass) {
-                    results.append("\nLatest ").append(pass.label).append(": ");
+                    if (results.length() > 0) results.append('\n');
+                    results.append("Latest ").append(pass.label).append(": ");
                     latest.appendTo(results);
                 }
             }
             String failure = formatFailure(records.get(LAST_FAILURE));
-            if (failure != null) results.append('\n').append(failure);
-            if (results.length() == 0) return null;
-            return "Balance scan details"
-                + "\nApp version: " + version(ScanDiagnostics.appVersion(context))
-                + "\nAndroid version: " + version(Build.VERSION.RELEASE) + " (API "
-                + Build.VERSION.SDK_INT + ")" + results;
-        } catch (RuntimeException ignored) {
-            return null;
-        }
-    }
-
-    /** The last saved failure alone, for reports that already include device and app versions. */
-    static String lastFailure(Context context) {
-        if (context == null) return null;
-        try {
-            return formatFailure(preferences(context).getString(LAST_FAILURE, null));
+            if (failure != null) {
+                if (results.length() > 0) results.append('\n');
+                results.append(failure);
+            }
+            return results.length() == 0 ? null : results.toString();
         } catch (RuntimeException ignored) {
             return null;
         }

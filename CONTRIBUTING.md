@@ -38,11 +38,11 @@ balance, sender-number, amount, date, reason, channel or merchant detection), an
   choose your mail app and confirm there.
 - **Copy selected (n)** — copies the report with only the ticked messages.
 
-The copied report or email draft includes the last saved scan failure, if there
-is one: Balance or History, category, stage and mode. It may be from an earlier
-scan and does not show that a selected sample caused it. These details add no
-SMS or financial data beyond the selected samples. **Copy scan details** is
-also available on its own.
+The copied report or email draft includes the latest Balance and History scan
+results and, if available, the most recent saved scan failure (Balance or
+History, category, stage and mode). These details may be unrelated to the
+selected samples and add no SMS or financial data beyond those samples.
+**Copy scan details** is also available on its own.
 
 One-time password values are removed from shared samples while the surrounding bank message layout is
 kept for diagnosis.
