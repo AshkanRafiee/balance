@@ -1809,9 +1809,10 @@ final class BalanceData {
         Map<SourceEvidence, String> balanceReplacements = full
             ? balanceSourceReplacements(context, current, sourceRows) : java.util.Collections.emptyMap();
         Map<String, Bank> balanceSnapshots = full ? new HashMap<>(current) : java.util.Collections.emptyMap();
-        // Without balance rows an incremental scan cannot change an encrypted window. Still
-        // migrate a legacy plaintext window and rebuild (or clear) the window on full scans.
-        boolean updateWindow = full || !rowsByKey.isEmpty() || windowNeedsMigration(context);
+        // An empty full scan cannot rebuild the shared window. Keep it available for History,
+        // even when there are no saved Balance cards. Incremental scans can still migrate it.
+        boolean hasBalanceRows = !rowsByKey.isEmpty();
+        boolean updateWindow = hasBalanceRows || (!full && windowNeedsMigration(context));
         Map<String, List<Reconcile.Entry>> windows = full ? new HashMap<>()
             : updateWindow ? loadRecentMovements(context) : java.util.Collections.emptyMap();
         for (Map.Entry<String, List<Object[]>> e : rowsByKey.entrySet()) {
@@ -1900,7 +1901,7 @@ final class BalanceData {
         boolean campaignRepairPending = campaignLookupFailed && current.get("Blu") == previousBlu;
         boolean holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_BALANCE, sourceOk)
             || (zaminMigration < 0 && rowsByKey.containsKey("Zamin"));
-        boolean emptyFullScan = full && rowsByKey.isEmpty() && !current.isEmpty();
+        boolean emptyFullScan = full && !hasBalanceRows && !current.isEmpty();
         sourceRows.clear();
         rowsByKey.clear();
         if (progress != null) progress.stage(R.string.scan_stage_saving);

@@ -1494,6 +1494,30 @@ public class BalanceScanTest {
             storedRulesVersion());
     }
 
+    @Test public void reReadWithoutSupportedBalanceRowsPreservesSharedRecentWindow() throws Exception {
+        long arrival = T + 1000;
+        seed("+9815560001", MELLAT_TRANSFER, arrival);
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        assertEquals(1, BalanceData.scanSms(ctx, saved));
+        SharedPreferences data = DataGeneration.dataPrefs(ctx);
+        String window = data.getString(BalanceData.KEY_RECENT_MOVEMENTS, null);
+        assertNotNull(window);
+
+        clearInbox();
+        // This sender is known, but a message outside the Hami product is only source evidence.
+        seed("MofidCard", "available balance 5,000,000", arrival + 1000);
+        BalanceData.ScanOutcome outcome = BalanceData.reReadBankMessages(ctx, saved, null);
+
+        assertTrue(outcome.succeeded());
+        assertTrue(outcome.historyPass);
+        assertEquals(0, outcome.changed);
+        assertEquals(2L, SourceStore.sourceCount(ctx));
+        assertEquals(window, data.getString(BalanceData.KEY_RECENT_MOVEMENTS, null));
+        assertEquals(77_222_945L, saved.get("Mellat").amount);
+        assertEquals(arrival, watermark());
+        assertEquals(-1, storedRulesVersion());
+    }
+
     // ============================================================
     // Reverse-arrival movements (fee + transfer)
     // ============================================================
