@@ -56,7 +56,7 @@ Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can k
 
 ## Help Balance grow
 
-Found a message that isn't recognized? Use **Report** in the app or [open an issue](https://github.com/AshkanRafiee/balance/issues). Review message samples and remove private information before sharing. See [help and contributing](CONTRIBUTING.md) for more guidance.
+If a scan fails, use **Report → Copy scan details** to share what stopped without sharing SMS or financial data. For a message that isn't recognized, review any samples before sharing or [opening an issue](https://github.com/AshkanRafiee/balance/issues). See [help and contributing](CONTRIBUTING.md) for more guidance.
 
 ## Donate
 

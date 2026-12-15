@@ -3,13 +3,18 @@ package com.ashkanrafiee.balance;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AppOpsManager;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.PersistableBundle;
 import android.provider.Settings;
 import android.provider.Telephony;
 import android.text.TextUtils;
@@ -20,6 +25,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,14 +36,15 @@ import java.util.List;
  *  tappable row that opens its message chooser, where the user ticks the exact messages to share
  *  (nothing is preselected) and copies or sends them from there — the checkmarks live inside the
  *  messages, not on this screen. Recognized senders stay reportable too, for parsed messages whose
- *  amount, date, account, reason, channel or merchant is wrong. The inbox is read on demand for this screen
- *  only — nothing is stored, so the feature adds no new persisted data to a device. */
+ *  amount, date, account, reason, channel or merchant is wrong. This screen reads the inbox on
+ *  demand and does not save its message samples. */
 public final class ScanDiagnosticsActivity extends Activity {
     private static final int MAX_DIAGNOSTIC_ROWS = 5_000;
     private static final String TAG = "ScanDiag";
     int bg, card, muted, accent, heroColor, fg;
     private LockOverlay lockOverlay;
     private LinearLayout body;
+    private TextView copyDetailsAction;
     private boolean permissionCardShown;
     private boolean restrictedMessagesUnavailable;
 
@@ -148,6 +155,15 @@ public final class ScanDiagnosticsActivity extends Activity {
         bar.addView(diagnosticTitle, titleParams);
         root.addView(bar, margin(0, 0, 0, 12));
 
+        // Keep the saved scan details independent of the inbox's permission and loading states.
+        copyDetailsAction = ExpressiveUi.button(this, getString(R.string.scan_diag_copy_details), false);
+        copyDetailsAction.setVisibility(View.GONE);
+        copyDetailsAction.setOnClickListener(v -> copyScanDetails());
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(-2, -2);
+        copyParams.gravity = Gravity.START;
+        copyParams.bottomMargin = dp(8);
+        root.addView(copyDetailsAction, copyParams);
+
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         body = new LinearLayout(this);
@@ -161,6 +177,25 @@ public final class ScanDiagnosticsActivity extends Activity {
             return;
         }
         startReading();
+    }
+
+    private void copyScanDetails() {
+        if (LockManager.isEnabled(this) && LockManager.isSessionLocked()) return;
+        String details = ScanSupportDetails.report(this);
+        if (details == null) {
+            copyDetailsAction.setVisibility(View.GONE);
+            return;
+        }
+        ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+        if (clipboard == null) return;
+        ClipData clip = ClipData.newPlainText(getString(R.string.scan_diag_copy_details), details);
+        if (Build.VERSION.SDK_INT >= 33) {
+            PersistableBundle extras = new PersistableBundle();
+            extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+            clip.getDescription().setExtras(extras);
+        }
+        clipboard.setPrimaryClip(clip);
+        Toast.makeText(this, R.string.scan_diag_details_copied, Toast.LENGTH_SHORT).show();
     }
 
     private void startReading() {
@@ -458,6 +493,8 @@ public final class ScanDiagnosticsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         LockManager.cancelPendingLock();
+        copyDetailsAction.setVisibility(
+            ScanSupportDetails.report(this) == null ? View.GONE : View.VISIBLE);
         if (permissionCardShown
                 && checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
             startReading();

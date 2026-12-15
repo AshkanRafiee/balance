@@ -132,12 +132,13 @@ Balance cannot control what those destinations do with it.
    messages**. This rechecks the inbox with the current rules and keeps
    commitments, exclusions, notes, tags, saved history and message records.
    It does not recover missing SMS. If the check cannot finish, the dashboard
-   shows whether the balance or history check was incomplete. You can share
-   that status without sharing any balances or messages.
-3. Use **Report** from the dashboard footer to see what Balance parsed or
-   skipped. Nothing is sent automatically. Review selected samples before
-   copying or emailing them, even though the report removes one-time password
-   values. See [how to report a parsing problem](../CONTRIBUTING.md#see-what-balance-skipped-right-in-the-app).
+    shows whether the balance or history check was incomplete.
+3. Open **Report** from the dashboard footer. **Copy scan details** includes
+   the latest checks and most recent failure, plus the app and Android versions.
+   It does not include messages, senders, accounts or amounts. To report a
+   parsing problem instead, review any selected samples before copying or
+   emailing them, even though one-time password values are removed.
+   [More about reporting a parsing problem](../CONTRIBUTING.md#see-what-balance-skipped-right-in-the-app).
 
 ### Only reset if you want to rebuild from the inbox
 

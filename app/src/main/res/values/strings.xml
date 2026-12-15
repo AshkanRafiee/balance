@@ -325,6 +325,8 @@
     <string name="commitments_exact_note">Exact reminder alarms are off. Tap to allow. Android may still delay delivery.</string>
 
     <string name="scan_diag_title">Scan diagnostics</string>
+    <string name="scan_diag_copy_details">Copy scan details</string>
+    <string name="scan_diag_details_copied">Scan details copied</string>
     <string name="scan_diag_reading">Reading SMS on this device…</string>
     <string name="scan_diag_read_failed">The SMS inbox could not be read. No diagnostic result was generated.</string>
     <string name="scan_diag_retry">Try again</string>

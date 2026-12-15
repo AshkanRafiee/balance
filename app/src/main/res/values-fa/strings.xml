@@ -325,6 +325,8 @@
     <string name="commitments_exact_note">مجوز زمان‌بندی دقیق یادآورها فعال نیست. برای فعال کردن آن بزنید. حتی با این مجوز، اندروید ممکن است یادآورها را با تأخیر نمایش دهد.</string>
 
     <string name="scan_diag_title">عیب‌یابی شناسایی پیامک‌ها</string>
+    <string name="scan_diag_copy_details">کپی جزئیات بررسی پیامک‌ها</string>
+    <string name="scan_diag_details_copied">جزئیات بررسی پیامک‌ها کپی شد</string>
     <string name="scan_diag_reading">در حال خواندن پیامک‌های این دستگاه…</string>
     <string name="scan_diag_read_failed">خواندن پیامک‌های دستگاه ممکن نشد. نتیجه‌ای برای عیب‌یابی آماده نشد.</string>
     <string name="scan_diag_retry">تلاش دوباره</string>
