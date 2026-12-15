@@ -4,6 +4,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 import android.Manifest;
@@ -110,15 +111,17 @@ public class ScanMemoryStressTest {
         int rows = memoryArgument(arguments.getString("scanMemoryRows"),
             "scanMemoryRows", DEFAULT_MEMORY_ROWS, MIN_MEMORY_ROWS, DEFAULT_MEMORY_ROWS);
         boolean sampleStacks = "true".equals(arguments.getString("scanMemoryStacks"));
+        boolean reRead = "true".equals(arguments.getString("scanMemoryReRead"));
         int reserveMiB = memoryArgument(arguments.getString("scanMemoryReserveMiB"),
             "scanMemoryReserveMiB", 0, 0, 96);
         // Reproduce tighter Java heap headroom without changing the emulator-wide VM settings.
         byte[] reserve = reserveMiB == 0 ? null : new byte[reserveMiB * 1024 * 1024];
         Log.i(TAG, "LONG fixture: rows=" + rows + ", sampling interval=" + SAMPLE_INTERVAL_MS
-            + " ms, stack sampling=" + sampleStacks + ", reserved heap MiB=" + reserveMiB);
+            + " ms, stack sampling=" + sampleStacks + ", reserved heap MiB=" + reserveMiB
+            + ", populated re-read=" + reRead);
         long started = SystemClock.elapsedRealtime();
         try {
-            assertScans(Workload.LONG, rows, rows, rows, sampleStacks);
+            assertScans(Workload.LONG, rows, rows, rows, sampleStacks, reRead);
         } finally {
             Reference.reachabilityFence(reserve);
             Log.i(TAG, "LONG fixture total: " + (SystemClock.elapsedRealtime() - started) + " ms");
@@ -174,11 +177,11 @@ public class ScanMemoryStressTest {
 
     private static void assertScans(Workload workload, int latestMovement, int transactionCount)
             throws Exception {
-        assertScans(workload, workload.rows, latestMovement, transactionCount, false);
+        assertScans(workload, workload.rows, latestMovement, transactionCount, false, false);
     }
 
     private static void assertScans(Workload workload, int rows, int latestMovement,
-            int transactionCount, boolean sampleStacks) throws Exception {
+            int transactionCount, boolean sampleStacks, boolean reRead) throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         DataGeneration.clearForTests(context);
         BalanceData.reset(context, true);
@@ -217,6 +220,30 @@ public class ScanMemoryStressTest {
                     runScan(workload, ScanPhase.FOLLOW_UP_HISTORY, sampleStacks,
                         () -> BalanceData.scanHistoryOutcome(inbox, null)).status);
                 assertTransactionCount(context, workload, transactionCount + 1L, true);
+                if (reRead) {
+                    Transaction oldest = TransactionStore.page(context, -1, 1).rows.get(0);
+                    String note = "Keep the oldest payment note";
+                    BalanceData.setNote(context, oldest, note);
+                    assertEquals(note, BalanceData.getNote(context, oldest));
+                    // Invalidate the same parser checkpoints a re-read does, timing each pass.
+                    assertTrue(prefs.edit().remove(BalanceData.KEY_RULES_VERSION)
+                        .remove(BalanceData.KEY_HISTORY_RULES_VERSION)
+                        .remove(BalanceData.KEY_HISTORY_SCHEMA).commit());
+                    assertTrue(runScan(workload, ScanPhase.RE_READ_BALANCE, sampleStacks,
+                        () -> BalanceData.scanSmsOutcome(inbox, balances, null)).succeeded());
+                    assertTrue(runScan(workload, ScanPhase.RE_READ_HISTORY, sampleStacks,
+                        () -> BalanceData.scanHistoryOutcome(inbox, null)).succeeded());
+                    assertBalances(BalanceData.read(context), (int) extraRow);
+                    assertTransactionCount(context, workload, transactionCount + 1L, true);
+                    Transaction retained = TransactionStore.page(context, -1, 1).rows.get(0);
+                    assertEquals(oldest.date, retained.date);
+                    assertEquals(oldest.amount, retained.amount);
+                    assertEquals(note, BalanceData.getNote(context, retained));
+                    assertEquals(extraRow, prefs.getLong(BalanceData.KEY_SCANNED_ID, 0));
+                    assertEquals(extraRow, prefs.getLong(BalanceData.KEY_HISTORY_ID, 0));
+                    assertEquals(BalanceData.historyRulesVersion(),
+                        prefs.getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
+                }
             }
         } finally {
             BalanceData.reset(context, true);
@@ -241,7 +268,9 @@ public class ScanMemoryStressTest {
     private enum ScanPhase {
         BALANCE("balance scan", true), HISTORY("history scan", true),
         FOLLOW_UP_BALANCE("follow-up balance scan", false),
-        FOLLOW_UP_HISTORY("follow-up history scan", false);
+        FOLLOW_UP_HISTORY("follow-up history scan", false),
+        RE_READ_BALANCE("populated balance re-read", false),
+        RE_READ_HISTORY("populated history re-read", false);
 
         final String label;
         final boolean initial;
