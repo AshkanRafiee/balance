@@ -78,7 +78,7 @@ public class ScanSupportDetailsTest {
             Collections.emptyList(), context);
         assertTrue(report.contains("Selected sample"));
         assertTrue(report.contains(expected));
-        assertTrue(report.contains("may be unrelated to these samples"));
+        assertTrue(report.contains("may be unrelated to the selected samples"));
         assertTrue(report.contains("Latest Balance: result=SUCCESS, mode=UNKNOWN"));
         assertTrue(report.contains("Latest History: result=SUCCESS, mode=UNKNOWN"));
         assertFalse(report.contains("654321"));

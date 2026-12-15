@@ -589,6 +589,8 @@ public class ScanDiagnosticsTest {
     private void prepareScreenPreferences() {
         ctx.getSharedPreferences(BalanceData.PREFS_PREF, android.content.Context.MODE_PRIVATE).edit().clear().commit();
         ctx.getSharedPreferences(BalanceData.PREFS_DATA, android.content.Context.MODE_PRIVATE).edit().clear().commit();
+        // These assertions compare Activity text with the target context's system language.
+        LocaleHelper.setLanguage(ctx, "");
     }
 
     private void prepareInbox() throws Exception {
