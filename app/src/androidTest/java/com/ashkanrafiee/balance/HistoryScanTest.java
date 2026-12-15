@@ -1781,6 +1781,48 @@ public class HistoryScanTest {
         assertEquals(1, amountsOf(txs, -120000L));
     }
 
+    @Test public void reRead_keepsClocklessDeltaWhenPrecedingSmsIsDeleted() throws Exception {
+        String sender = "+9815560001";
+        String opening = "مانده حساب: 1,000";
+        String middle = MELLAT_DELTA.replace("72,222,945", "900");
+        String latest = MELLAT_DELTA.replace("72,222,945", "800");
+        seed(sender, opening, T);
+        seed(sender, middle, T + 1000);
+        seed(sender, latest, T + 2000);
+
+        assertEquals(2, BalanceData.scanHistory(ctx));
+        List<Transaction> before = BalanceData.readTransactions(ctx);
+        assertEquals(2, before.size());
+        assertEquals(2, amountsOf(before, -100L));
+        assertEquals(T + 2000, before.get(0).date);
+        String note = "keep the final payment note";
+        BalanceData.setNote(ctx, before.get(0), note);
+        assertEquals(note, BalanceData.getNote(ctx, before.get(0)));
+        // Older observations can remain in the source archive after the visible history is fixed.
+        Transaction retained = before.get(0);
+        SourceStore.Source lastSource = SourceStore.capture(ctx, sender, latest, T + 2000, 0);
+        assertTrue(SourceStore.observeTransaction(ctx, lastSource, 0,
+            new Transaction(retained.bank, retained.account, retained.date, -300L,
+                retained.balance, retained.sig, retained.content)));
+
+        // Rebuild only the synthetic inbox, leaving the 900 SMS and its parse in the archive.
+        clearInbox();
+        seed(sender, opening, T);
+        seed(sender, latest, T + 2000);
+        assertEquals(3L, SourceStore.sourceCount(ctx));
+
+        assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
+        List<Transaction> after = BalanceData.readTransactions(ctx);
+        assertEquals(2, after.size());
+        Transaction last = after.get(0);
+        assertEquals(T + 2000, last.date);
+        assertEquals(Long.valueOf(800L), last.balance);
+        assertEquals("The same SMS must keep the amount already retained in History", -100L, last.amount);
+        assertEquals(note, BalanceData.getNote(ctx, last));
+        assertEquals(T + 1000, after.get(1).date);
+        assertEquals(-100L, after.get(1).amount);
+    }
+
     @Test public void aLateMessage_closesTheGapItBelongsTo() throws Exception {
         // The scenario this whole class of change exists for. A movement is announced on the 7th,
         // the app is not told until the 20th, and in the meantime the balance chain has a hole in

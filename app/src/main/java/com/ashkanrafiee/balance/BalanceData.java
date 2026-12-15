@@ -3299,6 +3299,7 @@ final class BalanceData {
                 List<Transaction> placed = new ArrayList<>();
                 Set<String> addedSigs = new HashSet<>();
                 Map<Transaction, String> freeByFresh = new HashMap<>();
+                Map<String, List<Transaction>> storedBySignature = null;
                 boolean matchOldAccountless = full && stored.stream().anyMatch(old -> old.account == null);
                 boolean deferBluDeltas = !campaignEvidenceReadable
                     || (!full && DataGeneration.dataPrefs(context).contains(KEY_BLU_HISTORY_REPAIR_RETRY));
@@ -3359,7 +3360,28 @@ final class BalanceData {
                             }
                         }
                     }
+                    List<Transaction> prior = t != null && !priorParses.isEmpty()
+                        ? priorParses.get(physicalMessageKey(sender, body, evidence.arrival)) : null;
                     if (t != null) {
+                        if (!override && containsDifferentDelta(t, prior) && extractTransaction(body) == null) {
+                            if (storedBySignature == null) {
+                                storedBySignature = new HashMap<>();
+                                for (Transaction old : stored) {
+                                    if (old.sig != null) {
+                                        storedBySignature.computeIfAbsent(old.sig,
+                                            ignored -> new ArrayList<>()).add(old);
+                                    }
+                                }
+                            }
+                            Transaction priorDelta = retainedDeltaFor(t, prior, storedBySignature.get(t.sig));
+                            if (priorDelta != null && priorDelta.amount != t.amount) {
+                                // This SMS only states its resulting balance. A missing earlier
+                                // SMS can widen the apparent delta, but cannot change a movement
+                                // already recorded from this same source.
+                                t = new Transaction(t.bank, t.account, t.date, priorDelta.amount,
+                                    t.balance, t.sig, t.content);
+                            }
+                        }
                         // Keep the parser's result tied to its physical source even when the core
                         // history deduplicates this movement against an earlier delivery. The source
                         // store has its own exact observation dedupe for retries.
@@ -3417,11 +3439,7 @@ final class BalanceData {
                         String channel = BankRules.extractChannel(bank, body);
                         if (channel != null) detectedChannels.put(noteKey(t), channel);
                         if (keep) {
-                            if (!priorParses.isEmpty()) {
-                                List<Transaction> prior = priorParses.get(physicalMessageKey(sender,
-                                    body, evidence.arrival));
-                                if (prior != null) priorOfFresh.put(t, prior);
-                            }
+                            if (prior != null) priorOfFresh.put(t, prior);
                             indexMovement(seenMovements, t);
                             if (t.sig != null) addedSigs.add(t.sig);
                             fresh.add(t);
@@ -4546,6 +4564,35 @@ final class BalanceData {
         if (legacy != null && (!isUnassignedZamin(incoming) || matchesStatedMovement(legacy, incoming)))
             return legacy;
         return null;
+    }
+
+    private static boolean containsDifferentDelta(Transaction incoming, List<Transaction> prior) {
+        if (prior == null || incoming.sig == null) return false;
+        for (Transaction observed : prior) {
+            if (incoming.amount != observed.amount && sameDeltaEvent(incoming, observed)) return true;
+        }
+        return false;
+    }
+
+    /** Only the currently retained amount counts; the archive may preserve obsolete parses. */
+    private static Transaction retainedDeltaFor(Transaction incoming, List<Transaction> prior,
+            List<Transaction> retained) {
+        if (retained == null) return null;
+        Transaction candidate = null;
+        for (Transaction old : retained) {
+            if (!sameDeltaEvent(incoming, old)) continue;
+            if (prior.stream().noneMatch(observed -> sameParse(old, observed))) continue;
+            if (candidate != null && candidate.amount != old.amount) return null;
+            candidate = old;
+        }
+        return candidate;
+    }
+
+    private static boolean sameDeltaEvent(Transaction incoming, Transaction old) {
+        return incoming.date == old.date && incoming.sig.equals(old.sig) && incoming.bank.equals(old.bank)
+            && java.util.Objects.equals(incoming.account, old.account)
+            && java.util.Objects.equals(incoming.balance, old.balance)
+            && java.util.Objects.equals(incoming.content, old.content);
     }
 
     private static void indexMovement(Map<String, List<Transaction>> byFamily, Transaction t) {
