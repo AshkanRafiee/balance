@@ -186,7 +186,7 @@ final class BalanceData {
         private static final Pattern mofidHamiFeeLine = Pattern.compile(
             "(?m)^[ \\t]*کارمزد(?=[\\p{P}\\p{Z}\\t]|$)[^\\r\\n]*");
         private static final Pattern sepahOnlinePurchase = Pattern.compile(
-            "\\A[ \\t]*بانک[ \\t]+سپه[ \\t]*\\r?\\n"
+            "\\A[ \\t]*بانک[ \\t]+سپه[ \\t]*(?:\\r\\n|[\\r\\n])"
                 + "[ \\t]*خرید[ \\t]+اینترنتی[ \\t]*:[ \\t]*"
                 + "([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)[ \\t]*(?:ریال[ \\t]*)?(?=[\\r\\n]|\\z)");
         /** The amount written directly after a deposit/withdrawal label, as Tejarat does with

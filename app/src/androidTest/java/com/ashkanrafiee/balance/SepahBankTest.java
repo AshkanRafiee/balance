@@ -33,6 +33,8 @@ public class SepahBankTest {
     private static final String SENDER = SepahMessages.SENDER;
     private static final String BANK = "Sepah";
     private static final String ACCOUNT = SepahMessages.ACCOUNT;
+    private static final String ONLINE_PURCHASE = "بانک سپه\nخريد اينترنتي: 5,620,000\n"
+        + "حساب :\u202A" + ACCOUNT + "\u202C\nمانده:0\n9/12-13:07\n";
     private static final String REASON = SepahMessages.PROFIT;
     private static final long MOVEMENT = 87_450L;
     private static final long BALANCE = 9_876_543L;
@@ -152,8 +154,7 @@ public class SepahBankTest {
 
     @Test public void onlinePurchase_usesPrintedDebitRatherThanPriorBalanceDifference() {
         String sender = "986715000";
-        String body = "بانک سپه\nخريد اينترنتي: 5,620,000\n"
-            + "حساب :\u202A" + ACCOUNT + "\u202C\nمانده:0\n9/12-13:07\n";
+        String body = ONLINE_PURCHASE;
         long event = persian(1405, 9, 12, 13, 7);
         assertEquals(BANK, BankRules.resolve(sender));
         assertEquals(event, MessageDate.eventTime(body, event + 60_000L, BankRules.calendar(BANK)));
@@ -167,10 +168,35 @@ public class SepahBankTest {
         Transaction next = BalanceData.parseMovement(BANK, sender, body, event, true, 4_000_000L);
         assertNotNull(next);
         assertEquals(first.amount, next.amount);
+        assertEquals(Long.valueOf(first.amount),
+            BalanceData.extractTransaction(body.replace("\n", "\r\n")));
+        assertEquals(Long.valueOf(first.amount),
+            BalanceData.extractTransaction(body.replace('\n', '\r')));
         assertNull(BalanceData.extractTransaction(body.replace("مانده:0\n", "")));
         assertNull(BalanceData.extractTransaction(body + "رمز پویا: 123456\n"));
         assertNull(BalanceData.extractTransaction(body.replace("بانک سپه", "بانک دیگر")));
         assertNull(BalanceData.extractTransaction(body.replace("5,620,000", "5,620,00")));
+    }
+
+    @Test public void upgradeReplacesAnInferredDebitWithThePrintedAmountAndKeepsItsNote()
+            throws Exception {
+        prepareProvider();
+        String sender = "986715000";
+        long event = persian(1405, 9, 12, 13, 7);
+        long arrival = event + 60_000L;
+        seed(sender, ONLINE_PURCHASE, arrival);
+        Transaction old = new Transaction(BANK, ACCOUNT, event, -4_000_000L, 0L,
+            "legacy-inferred-sepah-purchase", BalanceData.contentHash(sender, ONLINE_PURCHASE));
+        assertTrue(BalanceData.writeTransactions(context, java.util.Collections.singletonList(old)));
+        BalanceData.setNote(context, old, "keep purchase note");
+        SourceStore.Source source = SourceStore.capture(context, sender, ONLINE_PURCHASE, arrival, 0);
+        assertTrue(SourceStore.observeTransaction(context, source, 0, old));
+
+        assertTrue(BalanceData.scanHistoryOutcome(context, null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(context);
+        assertEquals(1, saved.size());
+        assertEquals(-5_620_000L, saved.get(0).amount);
+        assertEquals("keep purchase note", BalanceData.getNote(context, saved.get(0)));
     }
 
     @Test public void internalTransfer_keepsEachSideOnItsOwnAccount() {
