@@ -3966,12 +3966,15 @@ final class BalanceData {
      *  Invalidate only parser checkpoints; failed work is retried by the next ordinary scan. */
     static synchronized ScanOutcome reReadBankMessages(Context context,
             LinkedHashMap<String, Bank> saved, WorkProgress progress) {
+        Attempt preparation = new Attempt(context, Pass.BALANCE);
+        preparation.mode(true);
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
-            return new ScanOutcome(ScanOutcome.Status.NO_ACCESS, 0);
+            return preparation.finish(new ScanOutcome(ScanOutcome.Status.NO_ACCESS, 0));
+        preparation.stage(Stage.WRITING_DATA);
         if (!context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE).edit()
                 .remove(KEY_RULES_VERSION).remove(KEY_HISTORY_RULES_VERSION)
                 .remove(KEY_HISTORY_SCHEMA).commit())
-            return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
+            return preparation.finish(new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0));
         ScanOutcome balances = scanSmsOutcome(context, saved, progress);
         if (!balances.succeeded()) return balances;
         return scanHistoryOutcome(context, progress).fromHistoryPass(balances.changed);

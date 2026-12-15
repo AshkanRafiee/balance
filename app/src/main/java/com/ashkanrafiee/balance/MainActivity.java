@@ -3408,6 +3408,7 @@ public class MainActivity extends Activity {
             else if (reRead) showProgress(getString(R.string.scan_reread_action));
             new Thread(() -> {
                 final Context app = MainActivity.this.getApplicationContext();
+                ScanSupportDetails.Stage preparationStage = ScanSupportDetails.Stage.PREPARING;
                 try {
                     OnboardingScan.PreparedBalances prepared = preparation != null
                         && usePreparedBalances ? preparation.awaitBalances() : null;
@@ -3416,10 +3417,12 @@ public class MainActivity extends Activity {
                     // Finish both passes before doing anything that writes or resets the store.
                     if (!alreadyScanned && preparation != null) preparation.awaitHistory();
                     if (hard) {
+                        preparationStage = ScanSupportDetails.Stage.WRITING_DATA;
                         if (refreshProgress != null)
                             refreshProgress.stage(R.string.reset_progress);
                         BalanceData.reset(app, alsoNotes);
                     }
+                    preparationStage = ScanSupportDetails.Stage.READING_DATA;
                     LinkedHashMap<String, Bank> saved = alreadyScanned ? prepared.saved
                         : BalanceData.read(app);
                     if (hydrateInitial && !alreadyScanned) {
@@ -3440,6 +3443,7 @@ public class MainActivity extends Activity {
                             if (dashboard != null) dashboard.render();
                         });
                     }
+                    preparationStage = ScanSupportDetails.Stage.PREPARING;
                     BalanceData.ScanOutcome outcome;
                     if (alreadyScanned) {
                         outcome = prepared.outcome;
@@ -3478,6 +3482,11 @@ public class MainActivity extends Activity {
                     });
                 } catch (Exception e) {
                     android.util.Log.w("Balance", "refresh failed", e);
+                    ScanSupportDetails.Attempt failure = new ScanSupportDetails.Attempt(
+                        app, ScanSupportDetails.Pass.BALANCE);
+                    if (hard || reRead) failure.mode(true);
+                    failure.stage(preparationStage);
+                    failure.finish(new BalanceData.ScanOutcome(BalanceData.ScanOutcome.Status.SAVE_ERROR, 0));
                     LinkedHashMap<String, Bank> fallback = new LinkedHashMap<>();
                     try {
                         fallback = BalanceData.read(app);
