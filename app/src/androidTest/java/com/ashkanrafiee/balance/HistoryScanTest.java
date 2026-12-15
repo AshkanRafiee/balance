@@ -272,6 +272,26 @@ public class HistoryScanTest {
             BalanceData.readMerchants(ctx).get(BalanceData.noteKey(transactions.get(0))));
     }
 
+    @Test public void clocklessAuthorizationPrefersCurrentParseOverHigherOldRevision() throws Exception {
+        int currentRevision = BalanceData.historyRulesVersion();
+        String confirmation = "برداشت45,500 مانده 900,000";
+        Transaction corrected = BalanceData.parseMovement("Mellat", "Mellat", confirmation, T, false, 0);
+        assertNotNull(corrected);
+        Transaction obsolete = new Transaction(corrected.bank, corrected.account, corrected.date,
+            -60_000L, corrected.balance, corrected.sig, corrected.content);
+        SourceStore.Source settlement = SourceStore.capture(ctx, "Mellat", confirmation, T, currentRevision);
+        assertNotNull(settlement);
+        assertTrue(SourceStore.observeTransaction(ctx, settlement, Integer.MAX_VALUE, obsolete));
+        assertTrue(SourceStore.observeTransaction(ctx, settlement, currentRevision, corrected));
+        assertNotNull(SourceStore.capture(ctx, "Mellat",
+            "بانک ملت\nخرید\nفروشگاه نمونه\nمبلغ:45,500\nرمز:12345", T + 2000, currentRevision));
+        assertTrue(BalanceData.writeTransactions(ctx, Collections.singletonList(corrected)));
+        assertTrue(prefs().edit().putBoolean(BalanceData.KEY_MERCHANT_EVIDENCE_PENDING, true).commit());
+
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        assertEquals("فروشگاه نمونه", BalanceData.readMerchants(ctx).get(BalanceData.noteKey(corrected)));
+    }
+
     @Test public void mehrAuthorization_matchesSourceArrivalToSettlementArrival() throws Exception {
         long base = System.currentTimeMillis() - 60_000L;
         Transaction transaction = new Transaction("Mehr", "account", base, -45_500L,

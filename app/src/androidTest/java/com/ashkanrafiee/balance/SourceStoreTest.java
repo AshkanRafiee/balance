@@ -255,6 +255,37 @@ public class SourceStoreTest {
         assertEquals(Arrays.asList("20:wanted", "20:tied"), selected);
     }
 
+    @Test public void latestTransactionVisitPrefersLowerParserFingerprintBeforeFiltering()
+            throws Exception {
+        int preferredRevision = 825023385;
+        int staleRevision = 1383244009;
+        SourceStore.runInTransaction(context, editor -> {
+            SourceStore.Source matched = editor.capture("Refah", "matched", 10L, staleRevision);
+            SourceStore.Source suppressed = editor.capture("Refah", "suppressed", 20L, staleRevision);
+            SourceStore.Source fallback = editor.capture("Refah", "fallback", 30L, staleRevision);
+            editor.capture("Refah", "target", 40L, preferredRevision);
+            editor.observeTransaction(matched, preferredRevision,
+                new Transaction("Refah", null, 10L, -5L, 95L, "preferred", null));
+            editor.observeTransaction(matched, staleRevision,
+                new Transaction("Refah", null, 10L, -5L, 85L, "stale-match", null));
+            editor.observeTransaction(suppressed, staleRevision,
+                new Transaction("Refah", null, 20L, -5L, 95L, "stale-suppressed", null));
+            editor.observeTransaction(suppressed, preferredRevision,
+                new Transaction("Refah", null, 20L, -10L, 90L, "preferred-unwanted", null));
+            editor.observeTransaction(fallback, staleRevision,
+                new Transaction("Refah", null, 30L, -5L, 95L, "fallback", null));
+            editor.observeTransaction(fallback, 1,
+                new Transaction("Refah", null, 30L, -5L, 85L, "fallback-lower", null));
+            return null;
+        });
+
+        List<String> selected = new ArrayList<>();
+        SourceStore.forEachLatestTransactionAfterSources(context, 1, preferredRevision,
+            source -> "target".equals(source.rawBody), transaction -> transaction.amount == -5L,
+            (source, transaction) -> selected.add(transaction.sig));
+        assertEquals(Arrays.asList("preferred", "fallback"), selected);
+    }
+
     @Test public void latestTransactionVisitValidatesTargetlessArchiveInOneWalk()
             throws Exception {
         SourceStore.Source first = SourceStore.capture(context, "Refah", "first", 10L, 1);
@@ -289,8 +320,10 @@ public class SourceStoreTest {
             SourceStore.clear(context);
             SourceStore.capture(context, "Refah", "first", 10L, 1);
             SourceStore.Source last = SourceStore.capture(context, "Refah", "last", 20L, 1);
+            SourceStore.observeTransaction(context, last, 1,
+                new Transaction("Refah", null, 20L, -10L, 90L, "preferred", null));
             if (table.equals(SourceStore.TRANSACTION_TABLE))
-                SourceStore.observeTransaction(context, last, 1,
+                SourceStore.observeTransaction(context, last, 2,
                     new Transaction("Refah", null, 20L, -5L, 95L, "sig", "content"));
             else SourceStore.observeBalance(context, last, 1, 20L, 95L);
             try (SQLiteDatabase db = SQLiteDatabase.openDatabase(
@@ -298,7 +331,8 @@ public class SourceStoreTest {
                     null, SQLiteDatabase.OPEN_READWRITE)) {
                 ContentValues values = new ContentValues();
                 values.put("payload", "damaged");
-                assertEquals(1, db.update(table, values, null, null));
+                assertEquals(1, db.update(table, values,
+                    "id = (SELECT MAX(id) FROM " + table + ")", null));
             }
             List<String> visited = new ArrayList<>();
             try {
@@ -318,6 +352,19 @@ public class SourceStoreTest {
                     }, transaction -> false,
                     (source, transaction) -> fail("a rejected transaction reached the visitor"));
                 fail("accepted damaged " + table + " without any wanted transactions");
+            } catch (Exception expected) {
+                assertEquals(Arrays.asList("first", "last"), visited);
+            }
+
+            visited.clear();
+            try {
+                SourceStore.forEachLatestTransactionAfterSources(context, 1, 1,
+                    source -> {
+                        visited.add(source.rawBody);
+                        return true;
+                    }, transaction -> false,
+                    (source, transaction) -> fail("a rejected transaction reached the visitor"));
+                fail("accepted damaged " + table + " after selecting the preferred revision");
             } catch (Exception expected) {
                 assertEquals(Arrays.asList("first", "last"), visited);
             }

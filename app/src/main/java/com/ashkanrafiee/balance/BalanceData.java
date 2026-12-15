@@ -4314,7 +4314,7 @@ final class BalanceData {
         Set<String> wantedSettlements = new HashSet<>();
         Map<String, List<SettlementEvidence>> settlementsByBankAndAmount = new HashMap<>();
         try {
-            SourceStore.forEachLatestTransactionAfterSources(context, 256,
+            SourceStore.forEachLatestTransactionAfterSources(context, 256, historyRulesVersion(),
                 source -> {
                     BankRules.Authorization authorization = BankRules.extractAuthorization(
                         source.bank, source.rawBody);

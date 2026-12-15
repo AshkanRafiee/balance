@@ -349,15 +349,21 @@ final class SourceStore {
         });
     }
 
-    /** Visits all sources, then selects transactions under the same read snapshot if any source
-     * reported a target. With no targets, the initial pass validates the archive in one walk.
-     * Every observation is validated, including balances and transactions rejected by the filter.
-     * A newer transaction revision suppresses older matches even when all its transactions are
-     * rejected by the filter. */
+    /** Selects transactions from the greatest numeric parser revision for each source. */
     static void forEachLatestTransactionAfterSources(Context context, int pageSize,
             SourceTargetVisitor sources, Predicate<Transaction> wanted,
-            SourceTransactionVisitor visitor)
-            throws Exception {
+            SourceTransactionVisitor visitor) throws Exception {
+        forEachLatestTransactionAfterSources(context, pageSize, null, sources, wanted, visitor);
+    }
+
+    /** Visits all sources, then selects transactions under the same read snapshot if any source
+     * reported a target. Each source uses the preferred parser revision if present, or its greatest
+     * numeric revision otherwise. The selected revision suppresses other matches even if none of
+     * its own transactions match. Every observation is validated, including balances and rejected
+     * transactions. With no targets, the initial pass validates the archive in one walk. */
+    static void forEachLatestTransactionAfterSources(Context context, int pageSize,
+            Integer preferredParserRevision, SourceTargetVisitor sources,
+            Predicate<Transaction> wanted, SourceTransactionVisitor visitor) throws Exception {
         requirePageSize(pageSize);
         if (sources == null || wanted == null || visitor == null)
             throw new NullPointerException("sources/wanted/visitor");
@@ -365,14 +371,18 @@ final class SourceStore {
             if (!visitSourcesForTargets(session, pageSize, sources)) return null;
             List<Transaction> latest = new ArrayList<>();
             visitSourcesWithObservationCursors(session, pageSize, (source, transactions, balances) -> {
-                int latestParserRevision = -1;
+                long highestPriority = -1;
                 while (hasObservationForParent(transactions, source)) {
                     TransactionObservation observation =
                         session.decodeTransaction(transactions, source);
                     transactions.moveToNext();
-                    if (observation.parserRevision < latestParserRevision) continue;
-                    if (observation.parserRevision > latestParserRevision) {
-                        latestParserRevision = observation.parserRevision;
+                    // Parser revisions are fingerprints. The preferred one outranks any int.
+                    boolean preferred = preferredParserRevision != null
+                        && observation.parserRevision == preferredParserRevision;
+                    long priority = preferred ? Long.MAX_VALUE : observation.parserRevision;
+                    if (priority < highestPriority) continue;
+                    if (priority > highestPriority) {
+                        highestPriority = priority;
                         latest.clear();
                     }
                     if (wanted.test(observation.transaction)) latest.add(observation.transaction);
