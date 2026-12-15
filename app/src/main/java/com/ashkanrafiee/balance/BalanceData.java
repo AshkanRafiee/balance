@@ -2162,7 +2162,7 @@ final class BalanceData {
     /** Re-prove affected movements from their messages, including messages deleted from the inbox. */
     private static BluHistoryRepair repairBluCampaignHistory(Context context, List<Transaction> stored,
             List<SourceEvidence> inbox, List<Object[]> rows, Set<String> deferredIdentities, long now,
-            ScanMessageBodies bodies) throws Exception {
+            ScanMessageBodies bodies, boolean historyUpgradePending) throws Exception {
         BluHistoryRepair repair = new BluHistoryRepair();
         Map<String, List<Transaction>> candidates = new HashMap<>();
         java.util.NavigableMap<Long, Set<Long>> storedBalances = new java.util.TreeMap<>();
@@ -2173,8 +2173,20 @@ final class BalanceData {
                 candidates.computeIfAbsent(campaignHistoryEvent(transaction.content, transaction.date),
                     key -> new ArrayList<>()).add(transaction);
         }
-        if (candidates.isEmpty() && deferredIdentities.isEmpty() && inbox.stream().noneMatch(source ->
-                "Blu".equals(BankRules.resolve(source.sender)))) return repair;
+        boolean noBluMovementsToRepair = candidates.isEmpty() && deferredIdentities.isEmpty()
+            && inbox.stream().noneMatch(source -> "Blu".equals(BankRules.resolve(source.sender)));
+        Long savedSeedDate = null;
+        Long savedSeed = null;
+        if (noBluMovementsToRepair) {
+            // An earlier, empty upgrade pass may already have removed the only Blu movement
+            // and repaired its seed. Re-prove that seed before unrelated bank rows complete
+            // the pending upgrade and replace the cache.
+            if (!historyUpgradePending || rows.isEmpty()) return repair;
+            savedSeedDate = loadLastBalanceDates(context).get("Blu");
+            if (savedSeedDate == null) return repair;
+            savedSeed = loadLastBalances(context).get("Blu");
+            if (savedSeed == null) return repair;
+        }
 
         Set<String> physicalSources = new HashSet<>();
         java.util.NavigableMap<Long, SourceEvidence> statements = new java.util.TreeMap<>();
@@ -2373,7 +2385,10 @@ final class BalanceData {
         if (lastGenuine != null && previous != null && lastGenuine.arrival < previous.arrival) {
             long seed = verifiedBluRepairSeed(lastGenuine, lastGenuineDate, previous,
                 Long.MAX_VALUE, unverifiedSinceGenuine, storedBalances, recordedCampaignSeeds);
-            if (seed >= 0) repair.rememberSeed(seed, lastGenuineDate);
+            if (seed >= 0 && (!noBluMovementsToRepair
+                    || (lastGenuineDate == savedSeedDate && seed == savedSeed))) {
+                repair.rememberSeed(seed, lastGenuineDate);
+            }
         }
         repair.removed = stored.removeAll(retracted);
         return repair;
@@ -3109,7 +3124,7 @@ final class BalanceData {
                     }
                     try {
                         bluRepair = repairBluCampaignHistory(context, stored, sourceRows, rows,
-                            deferredBlu, now, bodies);
+                            deferredBlu, now, bodies, historyUpgradePending);
                         completedBlu.addAll(bluRepair.completedDeferred);
                     } catch (ScanMessageBodies.Failure e) {
                         throw e;
@@ -3198,10 +3213,6 @@ final class BalanceData {
                             || (newestRaw == cursorDate && newestId > cursorId))) {
                         emptyEditor.putLong(KEY_HISTORY_RAW_THROUGH, newestRaw)
                             .putLong(KEY_HISTORY_ID, newestId);
-                    }
-                    if (holdWatermark) {
-                        emptyEditor.remove(KEY_HISTORY_RULES_VERSION)
-                            .remove(KEY_HISTORY_SCHEMA);
                     }
                     if (!emptyEditor.commit())
                         return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);

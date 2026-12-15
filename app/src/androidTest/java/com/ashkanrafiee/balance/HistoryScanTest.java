@@ -2324,6 +2324,46 @@ public class HistoryScanTest {
             .putInt(BalanceData.KEY_HISTORY_SCHEMA, BalanceData.HISTORY_SCHEMA).commit());
     }
 
+    @Test public void emptyUpgradeKeepsRepairedBluSeedWhenOnlyAnotherBankReturns() throws Exception {
+        Transaction previous = retainBluPredecessor();
+        Transaction campaign = retainLegacyBluCampaign(T + 1000, previous.balance);
+        assertTrue(BalanceData.writeTransactions(ctx, Collections.singletonList(campaign)));
+        cacheLegacyBluCampaignSeed(campaign.date);
+        markHistoryRulesOutdated(campaign.date);
+
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        assertTrue(BalanceData.readTransactions(ctx).isEmpty());
+        assertEquals(-1, prefs().getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
+
+        seed("Mellat", "واریز: 100 ریال\nمانده: 1,000 ریال", T + 2000);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        assertEquals(BalanceData.historyRulesVersion(),
+            prefs().getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
+
+        seed(BluMessages.SENDER, BLU_CLOCKLESS_SUCCESSOR, T + 3000);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        assertEquals(1, amountsOf(BalanceData.readTransactions(ctx), -100_000L));
+    }
+
+    @Test public void unrelatedBankDoesNotKeepAnUnverifiedBluCampaignSeed() throws Exception {
+        Transaction campaign = retainLegacyBluCampaign(T + 1000, 1_000_000L);
+        cacheLegacyBluCampaignSeed(campaign.date);
+        markHistoryRulesOutdated(campaign.date);
+
+        seed("Mellat", "واریز: 100 ریال\nمانده: 1,000 ریال", T + 2000);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        seed(BluMessages.SENDER, BLU_CLOCKLESS_SUCCESSOR, T + 3000);
+        assertEquals(0, BalanceData.scanHistory(ctx));
+        assertEquals(1, BalanceData.readTransactions(ctx).size());
+    }
+
+    private void cacheLegacyBluCampaignSeed(long date) throws Exception {
+        String seed = new org.json.JSONObject().put("Blu",
+            new org.json.JSONObject().put("b", 2).put("d", date)).toString();
+        assertTrue(DataGeneration.dataPrefs(ctx).edit().putString(BalanceData.KEY_HISTORY_LAST_BALANCE,
+            BalanceData.encryptStorePayload(seed)).commit());
+    }
+
     @Test public void bluCampaignRulesReparseRemovesFalseGapButKeepsGenuineResidual()
             throws Exception {
         Transaction first = new Transaction("Blu", null, T, 100_000L, 1_000_000L, "first", null);
