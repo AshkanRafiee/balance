@@ -2,6 +2,7 @@ package com.ashkanrafiee.balance;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -32,6 +33,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 
 /** Deterministic provider failures and safe repair; never writes to the device SMS inbox. */
 @RunWith(AndroidJUnit4.class)
@@ -86,6 +88,72 @@ public class ScanOutcomeRepairTest {
         BalanceData.ScanOutcome history = BalanceData.scanHistoryOutcome(withProvider(0), null);
         assertTrue(history.succeeded());
         assertEquals(0, history.changed);
+    }
+
+    @Test public void emptyFullHistoryScanKeepsUpgradePendingUntilOlderMessageReturns()
+            throws Exception {
+        FixtureProvider inbox = new FixtureProvider(3);
+        // A newer non-bank SMS moves the checkpoint past the bank message.
+        inbox.newerNoiseRows = 1;
+        Context provider = withProvider(inbox);
+        assertTrue(BalanceData.scanHistoryOutcome(provider, null).succeeded());
+        List<Transaction> saved = BalanceData.readTransactions(context);
+        assertEquals(1, saved.size());
+        Transaction parsed = saved.get(0);
+        Transaction stale = new Transaction(parsed.bank, parsed.account, parsed.date, 999_999L,
+            parsed.balance, "old-parser-signature", parsed.content);
+        assertTrue(BalanceData.writeTransactions(context, Collections.singletonList(stale)));
+
+        SharedPreferences data = DataGeneration.dataPrefs(context);
+        String seeds = data.getString(BalanceData.KEY_HISTORY_LAST_BALANCE, null);
+        String window = data.getString(BalanceData.KEY_RECENT_MOVEMENTS, null);
+        assertNotNull(seeds);
+        assertNotNull(window);
+        SharedPreferences prefs = context.getSharedPreferences(BalanceData.PREFS_PREF, 0);
+        long checkpointDate = inbox.messageDate + 1;
+        long checkpointId = inbox.messageId + 1;
+        assertEquals(checkpointDate, prefs.getLong(BalanceData.KEY_HISTORY_THROUGH, 0));
+        assertEquals(checkpointDate, prefs.getLong(BalanceData.KEY_HISTORY_RAW_THROUGH, 0));
+        assertEquals(checkpointId, prefs.getLong(BalanceData.KEY_HISTORY_ID, 0));
+        int rulesVersion = BalanceData.historyRulesVersion();
+        assertTrue(prefs.edit()
+            .putInt(BalanceData.KEY_HISTORY_RULES_VERSION, rulesVersion - 1)
+            .putInt(BalanceData.KEY_HISTORY_SCHEMA, BalanceData.HISTORY_SCHEMA - 1).commit());
+
+        inbox.messagePresent = false;
+        int fullQueries = inbox.fullQueries;
+        // A provider can hide all messages, or show only newer non-bank messages.
+        for (int noiseRows : new int[]{0, 2}) {
+            inbox.newerNoiseRows = noiseRows;
+            BalanceData.ScanOutcome empty = BalanceData.scanHistoryOutcome(provider, null);
+            assertEquals(BalanceData.ScanOutcome.Status.SUCCESS, empty.status);
+            assertEquals(0, empty.changed);
+            assertEquals(seeds, data.getString(BalanceData.KEY_HISTORY_LAST_BALANCE, null));
+            assertEquals(window, data.getString(BalanceData.KEY_RECENT_MOVEMENTS, null));
+            assertEquals(checkpointDate, prefs.getLong(BalanceData.KEY_HISTORY_THROUGH, 0));
+            assertEquals(checkpointDate, prefs.getLong(BalanceData.KEY_HISTORY_RAW_THROUGH, 0));
+            assertEquals(checkpointId, prefs.getLong(BalanceData.KEY_HISTORY_ID, 0));
+            assertNotEquals("rules upgrade must remain pending", rulesVersion,
+                prefs.getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
+            assertNotEquals("schema upgrade must remain pending", BalanceData.HISTORY_SCHEMA,
+                prefs.getInt(BalanceData.KEY_HISTORY_SCHEMA, -1));
+            saved = BalanceData.readTransactions(context);
+            assertEquals(1, saved.size());
+            assertEquals(stale.amount, saved.get(0).amount);
+        }
+        assertEquals(fullQueries + 2, inbox.fullQueries);
+
+        inbox.messagePresent = true;
+        inbox.newerNoiseRows = 0;
+        assertTrue(BalanceData.scanHistoryOutcome(provider, null).succeeded());
+        assertEquals("ordinary History scan must retry below the saved checkpoint",
+            fullQueries + 3, inbox.fullQueries);
+        saved = BalanceData.readTransactions(context);
+        assertEquals(1, saved.size());
+        assertEquals(200_000L, saved.get(0).amount);
+        assertEquals(parsed.sig, saved.get(0).sig);
+        assertEquals(rulesVersion, prefs.getInt(BalanceData.KEY_HISTORY_RULES_VERSION, -1));
+        assertEquals(BalanceData.HISTORY_SCHEMA, prefs.getInt(BalanceData.KEY_HISTORY_SCHEMA, -1));
     }
 
     @Test public void repeatedEmptyScansSucceedWithoutRewritingEncryptedBalances() throws Exception {

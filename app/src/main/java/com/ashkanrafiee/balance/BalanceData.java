@@ -2997,9 +2997,10 @@ final class BalanceData {
             // the rollback are not skipped forever by the incremental "newer than watermark" read.
             long now = System.currentTimeMillis();
             int rulesVersion = historyRulesVersion();
+            boolean historyUpgradePending = prefs.getInt(KEY_HISTORY_RULES_VERSION, -1) != rulesVersion
+                || prefs.getInt(KEY_HISTORY_SCHEMA, -1) != HISTORY_SCHEMA;
             boolean full = resetWasPending || hwm == 0 || hwm > now
-                || prefs.getInt(KEY_HISTORY_RULES_VERSION, -1) != rulesVersion
-                || prefs.getInt(KEY_HISTORY_SCHEMA, -1) != HISTORY_SCHEMA
+                || historyUpgradePending
                 || campaignRepairDue(context, KEY_BLU_HISTORY_REPAIR_RETRY, now)
                 || retrySourceEvidence(context, KEY_SOURCE_PENDING_HISTORY,
                     KEY_SOURCE_FAILURE_HISTORY, KEY_SOURCE_RETRY_HISTORY);
@@ -3040,6 +3041,8 @@ final class BalanceData {
             Map<String, Long> lastBalanceDates = null;
             List<Transaction> fresh = new ArrayList<>();
             boolean appendOnly = false;
+            boolean preserveEmptyHistory = false;
+            SharedPreferences.Editor emptyHistoryBluSeed = null;
             try (Cursor cursor = context.getContentResolver().query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 new String[]{Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE,
@@ -3083,6 +3086,26 @@ final class BalanceData {
                 BluHistoryRepair bluRepair = new BluHistoryRepair();
                 if (full) {
                     stored = readTransactions(context);
+                    // Without any readable bank rows, a full pass cannot certify a parser
+                    // upgrade. A source retry alone still follows its bounded retry policy.
+                    if (rows.isEmpty() && historyUpgradePending) {
+                        SharedPreferences data = DataGeneration.dataPrefs(context);
+                        preserveEmptyHistory = !stored.isEmpty()
+                            || prefs.contains(KEY_HISTORY_THROUGH)
+                            || prefs.contains(KEY_HISTORY_RAW_THROUGH)
+                            || prefs.contains(KEY_HISTORY_ID)
+                            || data.contains(KEY_HISTORY_LAST_BALANCE)
+                            || data.contains(KEY_RECENT_MOVEMENTS);
+                        // Persist the need for another full scan before a successful archive or
+                        // source retry can clear the marker that triggered this one.
+                        if (preserveEmptyHistory && (prefs.contains(KEY_HISTORY_RULES_VERSION)
+                                || prefs.contains(KEY_HISTORY_SCHEMA))
+                                && !prefs.edit().remove(KEY_HISTORY_RULES_VERSION)
+                                    .remove(KEY_HISTORY_SCHEMA).commit()) {
+                            failed = true;
+                            return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
+                        }
+                    }
                     try {
                         bluRepair = repairBluCampaignHistory(context, stored, sourceRows, rows,
                             deferredBlu, now, bodies);
@@ -3095,6 +3118,35 @@ final class BalanceData {
                     }
                     bodies.check();
                     historyRepaired = bluRepair.removed || !bluRepair.correctedDates.isEmpty();
+                    if (preserveEmptyHistory && !bluRepair.seeds.isEmpty()) {
+                        // An archive repair may update Blu's seed without rebuilding other banks'
+                        // seeds or the recent window. An older seed may replace a proven false one.
+                        SharedPreferences data = DataGeneration.dataPrefs(context);
+                        try {
+                            String raw = data.getString(KEY_HISTORY_LAST_BALANCE, null);
+                            JSONObject seeds = raw == null ? new JSONObject()
+                                : new JSONObject(raw.startsWith("{") ? raw : decrypt(raw));
+                            JSONObject savedBlu = seeds.optJSONObject("Blu");
+                            long savedDate = savedBlu == null ? Long.MIN_VALUE
+                                : savedBlu.optLong("d", Long.MIN_VALUE);
+                            Map.Entry<Long, Long> seed = bluRepair.seeds.lastEntry();
+                            boolean retractedSeed = savedBlu != null
+                                && savedBlu.optLong("b", -1) == BLU_CAMPAIGN_FALSE_BALANCE
+                                && bluRepair.removedDates.contains(savedDate);
+                            if (seed.getKey() > savedDate || (retractedSeed
+                                    && (seed.getKey() != savedDate
+                                        || seed.getValue() != BLU_CAMPAIGN_FALSE_BALANCE))) {
+                                seeds.put("Blu", new JSONObject().put("b", seed.getValue())
+                                    .put("d", seed.getKey()));
+                                emptyHistoryBluSeed = data.edit().putString(KEY_HISTORY_LAST_BALANCE,
+                                    encrypt(seeds.toString()));
+                            }
+                        } catch (Exception e) {
+                            failed = true;
+                            Log.w(TAG, "Blu history seed repair could not be prepared");
+                            return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
+                        }
+                    }
                 }
                 if (rows.isEmpty()) {
                     sourcesSaved = captureSources(context, sourceRows, rulesVersion,
@@ -3119,9 +3171,11 @@ final class BalanceData {
                         Map<String, Long> balances = new HashMap<>();
                         Map<String, Long> dates = new HashMap<>();
                         bluRepair.restoreSeed(balances, dates);
-                        if ((bluRepair.removed && !writeTransactions(context, stored))
-                                || !saveRecentMovements(context, new HashMap<>())
-                                || !saveLastBalances(context, balances, dates)
+                        if ((emptyHistoryBluSeed != null && !emptyHistoryBluSeed.commit())
+                                || (bluRepair.removed && !writeTransactions(context, stored))
+                                || (!preserveEmptyHistory
+                                    && (!saveRecentMovements(context, new HashMap<>())
+                                        || !saveLastBalances(context, balances, dates)))
                                 || (deferredBlu.removeAll(completedBlu)
                                     && !saveDeferredBluHistory(context, deferredBlu))
                                 || !recordCampaignRepairRetry(context, KEY_BLU_HISTORY_REPAIR_RETRY,
@@ -3132,13 +3186,13 @@ final class BalanceData {
                     }
                     completed = true;
                     SharedPreferences.Editor emptyEditor = prefs.edit();
-                    if (full) {
+                    if (full && !preserveEmptyHistory) {
                         emptyEditor.putInt(KEY_HISTORY_RULES_VERSION, rulesVersion);
                         emptyEditor.putInt(KEY_HISTORY_SCHEMA, HISTORY_SCHEMA);
                     }
-                    if (!holdWatermark && newest > 0)
+                    if (!holdWatermark && !preserveEmptyHistory && newest > 0)
                         emptyEditor.putLong(KEY_HISTORY_THROUGH, newest);
-                    if (!holdWatermark && (newestRaw > cursorDate
+                    if (!holdWatermark && !preserveEmptyHistory && (newestRaw > cursorDate
                             || (newestRaw == cursorDate && newestId > cursorId))) {
                         emptyEditor.putLong(KEY_HISTORY_RAW_THROUGH, newestRaw)
                             .putLong(KEY_HISTORY_ID, newestId);
@@ -3669,6 +3723,10 @@ final class BalanceData {
                 completed = false;
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
             }
+            if (emptyHistoryBluSeed != null && !emptyHistoryBluSeed.commit()) {
+                failed = true;
+                return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
+            }
             boolean transactionsSaved = true;
             if (transactionsChanged) {
                 if (appendOnly) {
@@ -3689,12 +3747,12 @@ final class BalanceData {
             }
             textChanged |= completePendingTransactionMetadataMigrations(context, stored);
             textChanged |= completePendingResidualNoteMigrations(context, stored);
-            if (windows != null && !saveRecentMovements(context, windows)) {
+            if (!preserveEmptyHistory && windows != null && !saveRecentMovements(context, windows)) {
                 failed = true;
                 completed = false;
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
             }
-            if (!saveLastBalances(context, lastBalance, lastBalanceDates)) {
+            if (!preserveEmptyHistory && !saveLastBalances(context, lastBalance, lastBalanceDates)) {
                 failed = true;
                 completed = false;
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
@@ -3720,13 +3778,14 @@ final class BalanceData {
             // Only commit the rules version and watermark when the scan finished cleanly: marking a
             // full rebuild as done (or advancing past rows that failed) would skip the correction
             // forever until the next manual version bump.
-            if (completed && !holdWatermark && full)
+            boolean advanceCheckpoint = completed && !holdWatermark && !preserveEmptyHistory;
+            if (advanceCheckpoint && full) {
                 editor.putInt(KEY_HISTORY_RULES_VERSION, rulesVersion);
-            if (completed && !holdWatermark && full)
                 editor.putInt(KEY_HISTORY_SCHEMA, HISTORY_SCHEMA);
-            if (completed && !holdWatermark && newest > 0)
+            }
+            if (advanceCheckpoint && newest > 0)
                 editor.putLong(KEY_HISTORY_THROUGH, newest);
-            if (completed && !holdWatermark && (newestRaw > cursorDate
+            if (advanceCheckpoint && (newestRaw > cursorDate
                     || (newestRaw == cursorDate && newestId > cursorId))) {
                 editor.putLong(KEY_HISTORY_RAW_THROUGH, newestRaw)
                     .putLong(KEY_HISTORY_ID, newestId);
