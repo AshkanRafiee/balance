@@ -361,7 +361,7 @@
     <string name="sender_share_send_via">ارسال گزارش از طریق</string>
     <string name="sender_share_pick_one">دست‌کم یک پیامک را انتخاب کنید</string>
     <string name="sender_share_pick_issue">دست‌کم یک مشکل را انتخاب کنید تا مشخص شود چه چیزی باید بررسی شود</string>
-    <string name="sender_share_privacy">تا زمانی که برنامه‌ای را برای ارسال انتخاب نکنید و ارسال را در آن تأیید نکنید، چیزی ارسال نمی‌شود. رمزهای یک‌بارمصرف از نمونه‌های گزارش حذف می‌شوند.</string>
+    <string name="sender_share_privacy">تا زمانی که برنامه‌ای را برای ارسال انتخاب نکنید و ارسال را در آن تأیید نکنید، چیزی ارسال نمی‌شود. رمزهای یک‌بارمصرف از نمونه‌های گزارش حذف می‌شوند. اگر جزئیات آخرین خطای بررسی ذخیره شده باشد، در گزارش می‌آید.</string>
     <string name="sender_share_no_messages">نمونه‌ی پیامکی در دسترس نیست.</string>
     <string name="sender_share_issue_title">چه مشکلی در شناسایی پیامک‌های این فرستنده وجود دارد؟ (دست‌کم یک مورد را انتخاب کنید)</string>
     <string name="sender_share_issue_account">تشخیص حساب</string>

@@ -179,7 +179,7 @@ final class ScanDiagnostics {
             if (!h.stored.isEmpty()) out.append(sanitizeForReport(h.stored.get(0).body));
             out.append("\n```\n\n");
         }
-        out.append("---\n").append(deviceLine(context)).append("\n");
+        appendReportFooter(out, context);
         return out.toString();
     }
 
@@ -231,6 +231,16 @@ final class ScanDiagnostics {
         String rom = romLine();
         if (rom != null) out.append('\n').append("ROM: ").append(rom);
         return out.toString();
+    }
+
+    private static void appendReportFooter(StringBuilder out, Context context) {
+        out.append("---\n").append(deviceLine(context)).append('\n');
+        String failure = ScanSupportDetails.lastFailure(context);
+        if (failure != null) {
+            out.append("\n### Last saved scan failure\n")
+                .append("This may be from an earlier scan and may be unrelated to these samples.\n")
+                .append(failure).append('\n');
+        }
     }
 
     /** Explains the sender-number result in maintainer-facing language, including the rule
@@ -326,7 +336,7 @@ final class ScanDiagnostics {
         for (Message m : selected) {
             out.append("```\n").append(sanitizeForReport(m.body)).append("\n```\n\n");
         }
-        out.append("---\n").append(deviceLine(context)).append("\n");
+        appendReportFooter(out, context);
         return out.toString();
     }
 

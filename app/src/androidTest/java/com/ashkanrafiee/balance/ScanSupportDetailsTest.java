@@ -28,7 +28,9 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 
 @RunWith(AndroidJUnit4.class)
 public class ScanSupportDetailsTest {
@@ -52,6 +54,34 @@ public class ScanSupportDetailsTest {
 
     @Test public void noSavedResultsMeansNoReport() {
         assertNull(ScanSupportDetails.report(context));
+    }
+
+    @Test public void bankSmsReportsIncludeOnlyTheLastValidScanFailure() {
+        List<ScanDiagnostics.Message> samples = Collections.singletonList(
+            new ScanDiagnostics.Message("Selected sample", 0));
+        new Attempt(context, Pass.BALANCE).finish(new ScanOutcome(Status.SUCCESS, 0));
+        assertFalse(ScanDiagnostics.senderReport("Synthetic sender", 1, samples, null, Collections.emptyList(),
+            context).contains("### Last saved scan failure"));
+
+        Attempt history = new Attempt(context, Pass.HISTORY);
+        history.mode(true);
+        history.stage(Stage.RECONCILING);
+        history.finish(new ScanOutcome(Status.PROVIDER_ERROR, 654321));
+        new Attempt(context, Pass.HISTORY).finish(new ScanOutcome(Status.SUCCESS, 0));
+        String expected = "Last failure (History): error_category=PROVIDER_ERROR,"
+            + " failed_stage=RECONCILING, mode=FULL";
+        String report = ScanDiagnostics.senderReport("Synthetic sender", 1, samples, null,
+            Collections.emptyList(), context);
+        assertTrue(report.contains("Selected sample"));
+        assertTrue(report.contains(expected));
+        assertTrue(report.contains("may be unrelated to these samples"));
+        assertFalse(report.contains("Latest History"));
+        assertFalse(report.contains("654321"));
+        assertTrue(ScanDiagnostics.reportText(Collections.emptyList(), context).contains(expected));
+
+        assertTrue(prefs.edit().putString("last_failure", "unrecognized payload").commit());
+        assertFalse(ScanDiagnostics.reportText(Collections.emptyList(), context)
+            .contains("### Last saved scan failure"));
     }
 
     @Test public void bothScannersRecordAnAccessFailureForReport() {

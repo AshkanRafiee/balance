@@ -135,9 +135,14 @@ Balance cannot control what those destinations do with it.
     shows whether the balance or history check was incomplete.
 3. Open **Report** from the dashboard footer. **Copy scan details** includes
    the latest checks and most recent failure, plus the app and Android versions.
-   It does not include messages, senders, accounts or amounts. To report a
-   parsing problem instead, review any selected samples before copying or
-   emailing them, even though one-time password values are removed.
+   It does not include messages, senders, accounts or amounts and is available
+   on its own. Before copying or emailing a bank SMS report, review the
+   selected samples. The copied report or email draft includes the last saved
+   scan failure: whether it was a Balance or History scan, and its category,
+   stage and mode. It may be from an earlier scan, so it gives context without
+   showing that a selected sample caused the failure. The section adds no SMS
+   or financial data beyond the selected samples and is omitted if no failure
+   is saved. One-time password values are removed from the samples.
    [More about reporting a parsing problem](../CONTRIBUTING.md#see-what-balance-skipped-right-in-the-app).
 
 ### Only reset if you want to rebuild from the inbox

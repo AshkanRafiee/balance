@@ -90,11 +90,8 @@ final class ScanSupportDetails {
                     latest.appendTo(results);
                 }
             }
-            Result failure = Result.parse(records.get(LAST_FAILURE));
-            if (failure != null && isFailure(failure.status)) {
-                results.append("\nLast failure (").append(failure.pass.label).append("): ");
-                failure.appendTo(results);
-            }
+            String failure = formatFailure(records.get(LAST_FAILURE));
+            if (failure != null) results.append('\n').append(failure);
             if (results.length() == 0) return null;
             return "Balance scan details"
                 + "\nApp version: " + version(ScanDiagnostics.appVersion(context))
@@ -103,6 +100,25 @@ final class ScanSupportDetails {
         } catch (RuntimeException ignored) {
             return null;
         }
+    }
+
+    /** The last saved failure alone, for reports that already include device and app versions. */
+    static String lastFailure(Context context) {
+        if (context == null) return null;
+        try {
+            return formatFailure(preferences(context).getString(LAST_FAILURE, null));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static String formatFailure(Object record) {
+        Result failure = Result.parse(record);
+        if (failure == null || !isFailure(failure.status)) return null;
+        StringBuilder out = new StringBuilder("Last failure (")
+            .append(failure.pass.label).append("): ");
+        failure.appendTo(out);
+        return out.toString();
     }
 
     private static SharedPreferences preferences(Context context) {
