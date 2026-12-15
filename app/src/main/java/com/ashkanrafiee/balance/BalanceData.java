@@ -3086,6 +3086,7 @@ final class BalanceData {
                 }
                 List<Object[]> rows = new ArrayList<>();
                 List<SourceEvidence> sourceRows = new ArrayList<>();
+                boolean hasUsableInboxBalance = false;
                 while (cursor.moveToNext()) {
                     // Two clocks, deliberately. `arrival` is when the phone received the message and
                     // is the only one that can say whether this row is new to us, so it alone feeds
@@ -3112,15 +3113,18 @@ final class BalanceData {
                     // Retain unsupported products for diagnostics, but do not let them split a
                     // supported account's adjacent reconciliation rows or influence its delta seed.
                     if (!BankRules.acceptsBalance(bank, body)) continue;
+                    if (full && !hasUsableInboxBalance && extract(body) >= 0)
+                        hasUsableInboxBalance = true;
                     rows.add(new Object[]{bank, sender, evidence.bodyRef,
                         MessageDate.eventTime(body, arrival, BankRules.calendar(bank)), evidence});
                 }
                 BluHistoryRepair bluRepair = new BluHistoryRepair();
                 if (full) {
                     stored = readTransactions(context);
-                    // Without supported bank rows, a full pass cannot rebuild the caches.
+                    // Notices are archived, but without a usable inbox balance the full pass
+                    // cannot rebuild the caches.
                     // Defer parser upgrades independently of the bounded source retry.
-                    if (rows.isEmpty()) {
+                    if (!hasUsableInboxBalance) {
                         SharedPreferences data = DataGeneration.dataPrefs(context);
                         preserveEmptyHistoryCaches = !stored.isEmpty()
                             || prefs.contains(KEY_HISTORY_THROUGH)
