@@ -256,6 +256,22 @@ public class ScanOutcomeRepairTest {
         }
     }
 
+    @Test public void noticeOnlyReReadEncryptsLegacyWindowAndHistorySeedWithoutClearingThem()
+            throws Exception {
+        FixtureProvider inbox = new FixtureProvider(3);
+        inbox.messageBody = "unparsed notice";
+        SharedPreferences data = DataGeneration.dataPrefs(context);
+        String window = "{\"Blu\":[{\"d\":1000000,\"a\":100,\"b\":900,\"s\":null}]}";
+        String seeds = "{\"Blu\":{\"b\":900,\"d\":1000000}}";
+        assertTrue(data.edit().putString(BalanceData.KEY_RECENT_MOVEMENTS, window)
+            .putString(BalanceData.KEY_HISTORY_LAST_BALANCE, seeds).commit());
+        assertTrue(BalanceData.reReadBankMessages(withProvider(inbox), new LinkedHashMap<>(), null).succeeded());
+        assertEquals(window, BalanceData.decryptStorePayload(
+            data.getString(BalanceData.KEY_RECENT_MOVEMENTS, null)));
+        assertEquals(seeds, BalanceData.decryptStorePayload(
+            data.getString(BalanceData.KEY_HISTORY_LAST_BALANCE, null)));
+    }
+
     @Test public void legacyEmptyBalancesMigrateOnceThenKeepEncryptedPayload() throws Exception {
         for (String legacy : new String[]{"{}", "{ \n\t }"}) {
             BalanceData.reset(context, true);

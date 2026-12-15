@@ -126,12 +126,17 @@ final class ScanMessageBodies implements AutoCloseable {
     @Override public void close() {
         lastRead = null;
         lastText = null;
-        if (codec != null) codec.close();
+        if (codec != null) {
+            codec.close();
+            codec = null;
+        }
         if (file != null) {
             try {
                 file.close();
             } catch (IOException e) {
                 Log.w("BalanceData", "Could not close temporary scan file");
+            } finally {
+                file = null;
             }
         }
     }

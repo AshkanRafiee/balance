@@ -1918,9 +1918,11 @@ final class BalanceData {
         boolean emptyFullScan = full && !hasBalanceRows && !current.isEmpty();
         sourceRows.clear();
         rowsByKey.clear();
+        bodies.close();
         attempt.stage(Stage.WRITING_DATA);
         if (progress != null) progress.stage(R.string.scan_stage_saving);
         if (!write(context, current, retractedCampaignBalance)
+                || (full && !hasBalanceRows && !encryptLegacyScanCache(context, KEY_RECENT_MOVEMENTS))
                 || (updateWindow && !saveRecentMovements(context, windows)))
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         if (full && !recordCampaignRepairRetry(context, KEY_BLU_BALANCE_REPAIR_RETRY,
@@ -3143,6 +3145,14 @@ final class BalanceData {
                             || data.contains(KEY_HISTORY_LAST_BALANCE)
                             || data.contains(KEY_RECENT_MOVEMENTS);
                         deferEmptyHistoryUpgrade = historyUpgradePending && preserveEmptyHistoryCaches;
+                        if (preserveEmptyHistoryCaches) {
+                            attempt.stage(Stage.WRITING_DATA);
+                            if (!encryptLegacyScanCache(context, KEY_RECENT_MOVEMENTS)
+                                    || !encryptLegacyScanCache(context, KEY_HISTORY_LAST_BALANCE)) {
+                                failed = true;
+                                return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
+                            }
+                        }
                         // Persist the need for another full scan before a successful archive or
                         // source retry can clear the marker that triggered this one.
                         if (deferEmptyHistoryUpgrade && (prefs.contains(KEY_HISTORY_RULES_VERSION)
@@ -3201,6 +3211,7 @@ final class BalanceData {
                     attempt.stage(Stage.VERIFYING_SOURCE);
                     sourcesSaved = captureSources(context, sourceRows, rulesVersion,
                         KEY_SOURCE_PENDING_HISTORY, KEY_SOURCE_FAILURE_HISTORY);
+                    bodies.close();
                     holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_HISTORY,
                         sourcesSaved);
                 }
@@ -3565,6 +3576,7 @@ final class BalanceData {
                 boolean sourcesCaptured = captureSources(context, sourceRows, rulesVersion,
                     KEY_SOURCE_PENDING_HISTORY, KEY_SOURCE_FAILURE_HISTORY);
                 sourceRows.clear();
+                bodies.close();
                 sourcesSaved = sourcesCaptured;
                 holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_HISTORY, sourcesCaptured);
                 attempt.stage(Stage.RECONCILING);
@@ -5393,6 +5405,22 @@ final class BalanceData {
         }
     }
 
+    /** An empty rebuild preserves legacy cache contents exactly, including any dated seeds. */
+    private static boolean encryptLegacyScanCache(Context context, String key) {
+        try {
+            SharedPreferences data = DataGeneration.dataPrefs(context);
+            String raw = data.getString(key, null);
+            return raw == null || !raw.startsWith("{")
+                || data.edit().putString(key, encrypt(raw)).commit();
+        } catch (ClassCastException wrongType) {
+            // A non-text cache has no plaintext financial record to migrate.
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "Legacy scan cache could not be encrypted");
+            return false;
+        }
+    }
+
     /** Loads the persisted recent-movements window, keyed by bank. */
     private static Map<String, List<Reconcile.Entry>> loadRecentMovements(Context context) {
         Map<String, List<Reconcile.Entry>> map = new HashMap<>();
@@ -5464,15 +5492,11 @@ final class BalanceData {
                 JSONObject entry = obj.optJSONObject(b);
                 map.put(b, entry == null ? obj.getLong(b) : entry.getLong("b"));
             }
-            if (legacy) saveLastBalances(context, map);
+            if (legacy) encryptLegacyScanCache(context, KEY_HISTORY_LAST_BALANCE);
         } catch (Exception e) {
             Log.w(TAG, "loadLastBalances failed", e);
         }
         return map;
-    }
-
-    private static boolean saveLastBalances(Context context, Map<String, Long> map) {
-        return saveLastBalances(context, map, java.util.Collections.emptyMap());
     }
 
     private static Map<String, Long> loadLastBalanceDates(Context context) {
