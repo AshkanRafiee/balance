@@ -2676,11 +2676,14 @@ final class BalanceData {
     }
 
     private static Map<String, List<Transaction>> priorTransactionParses(Context context,
-            List<SourceEvidence> inbox, Map<String, Map<Long, NavigableSet<Long>>> missingBalanceDates,
-            long now) {
+            List<SourceEvidence> inbox, List<Transaction> stored,
+            Map<String, Map<Long, NavigableSet<Long>>> missingBalanceDates, long now) {
         Set<String> present = new HashSet<>();
         for (SourceEvidence source : inbox)
             present.add(physicalMessageKey(source.sender, source.body(), source.arrival));
+        Map<String, List<Transaction>> retainedByKey = new HashMap<>();
+        for (Transaction old : stored)
+            retainedByKey.computeIfAbsent(reparseLookupKey(old), ignored -> new ArrayList<>(1)).add(old);
         Map<String, List<Transaction>> prior = new HashMap<>();
         try {
             SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
@@ -2697,9 +2700,17 @@ final class BalanceData {
                         .computeIfAbsent(balance, ignored -> new TreeSet<>()).add(date);
                     return;
                 }
-                for (SourceStore.TransactionObservation observation : transactions)
-                    prior.computeIfAbsent(key, ignored -> new ArrayList<>())
-                        .add(DottedAccountMigration.transaction(observation.transaction));
+                for (SourceStore.TransactionObservation observation : transactions) {
+                    Transaction observed = DottedAccountMigration.transaction(observation.transaction);
+                    List<Transaction> candidates = retainedByKey.get(reparseLookupKey(observed));
+                    if (candidates == null) continue;
+                    // Keep references to the retained parses that this source actually proves.
+                    // An obsolete observation can still be validated without retaining its data.
+                    for (Transaction old : candidates) {
+                        if (sameParse(old, observed))
+                            prior.computeIfAbsent(key, ignored -> new ArrayList<>(1)).add(old);
+                    }
+                }
             });
         } catch (Exception e) {
             prior.clear();
@@ -2709,35 +2720,17 @@ final class BalanceData {
         return prior;
     }
 
+    private static String reparseLookupKey(Transaction transaction) {
+        return transaction.sig != null && transaction.sig.startsWith("e2:")
+            ? transaction.sig : legacyEntryKey(transaction);
+    }
+
     private static boolean sameParse(Transaction old, Transaction observed) {
         return old.bank.equals(observed.bank) && old.date == observed.date && old.amount == observed.amount
             && java.util.Objects.equals(old.account, observed.account)
             && java.util.Objects.equals(old.balance, observed.balance)
             && java.util.Objects.equals(old.sig, observed.sig)
             && java.util.Objects.equals(old.content, observed.content);
-    }
-
-    /** Physical-source observations survive parser normalization changes to both digest and date.
-     *  A retained parse observed for competing fresh events is ambiguous and cannot be claimed. */
-    private static Map<Transaction, Transaction> observedTransactionReplacements(List<Transaction> stored,
-            Map<Transaction, List<Transaction>> priorOfFresh) {
-        Map<String, List<Transaction>> storedByMoment = new HashMap<>();
-        for (Transaction old : stored)
-            storedByMoment.computeIfAbsent(legacyEntryKey(old), ignored -> new ArrayList<>()).add(old);
-        Map<Transaction, Transaction> claims = new LinkedHashMap<>();
-        for (Map.Entry<Transaction, List<Transaction>> entry : priorOfFresh.entrySet()) {
-            if (entry.getValue() == null) continue;
-            for (Transaction observed : entry.getValue()) {
-                List<Transaction> candidates = storedByMoment.get(legacyEntryKey(observed));
-                if (candidates == null) continue;
-                for (Transaction old : candidates) {
-                    if (sameParse(old, observed))
-                        recordUniqueMatch(claims, old, entry.getKey());
-                }
-            }
-        }
-        claims.values().removeIf(match -> match == null);
-        return claims;
     }
 
     private static void recordUniqueMatch(Map<Transaction, Transaction> matches,
@@ -3242,10 +3235,9 @@ final class BalanceData {
                 if (stored == null) stored = readTransactions(context);
                 Map<String, Map<Long, NavigableSet<Long>>> missingBalanceDates = new HashMap<>();
                 Map<String, List<Transaction>> priorParses = full && !stored.isEmpty()
-                    ? priorTransactionParses(context, sourceRows, missingBalanceDates, now)
+                    ? priorTransactionParses(context, sourceRows, stored, missingBalanceDates, now)
                     : java.util.Collections.emptyMap();
                 bodies.check();
-                Map<Transaction, List<Transaction>> priorOfFresh = new HashMap<>();
                 textChanged |= completePendingTransactionMetadataMigrations(context, stored);
                 textChanged |= completePendingResidualNoteMigrations(context, stored);
                 Map<String, String> notes = readNotes(context);
@@ -3335,7 +3327,6 @@ final class BalanceData {
                 List<Transaction> placed = new ArrayList<>();
                 Set<String> addedSigs = new HashSet<>();
                 Map<Transaction, String> freeByFresh = new HashMap<>();
-                Map<String, List<Transaction>> storedBySignature = null;
                 Map<String, Map<Long, NavigableSet<Long>>> visibleBalanceDates = null;
                 boolean matchOldAccountless = full && stored.stream().anyMatch(old -> old.account == null);
                 boolean deferBluDeltas = !campaignEvidenceReadable
@@ -3401,16 +3392,7 @@ final class BalanceData {
                         ? priorParses.get(physicalMessageKey(sender, body, evidence.arrival)) : null;
                     if (t != null) {
                         if (!override && containsDifferentDelta(t, prior) && extractTransaction(body) == null) {
-                            if (storedBySignature == null) {
-                                storedBySignature = new HashMap<>();
-                                for (Transaction old : stored) {
-                                    if (old.sig != null) {
-                                        storedBySignature.computeIfAbsent(old.sig,
-                                            ignored -> new ArrayList<>()).add(old);
-                                    }
-                                }
-                            }
-                            Transaction priorDelta = retainedDeltaFor(t, prior, storedBySignature.get(t.sig));
+                            Transaction priorDelta = retainedDeltaFor(t, prior);
                             if (priorDelta != null && priorDelta.amount != t.amount) {
                                 if (visibleBalanceDates == null) visibleBalanceDates = new HashMap<>();
                                 Map<Long, NavigableSet<Long>> dates = visibleBalanceDates.get(key);
@@ -3489,7 +3471,10 @@ final class BalanceData {
                         String channel = BankRules.extractChannel(bank, body);
                         if (channel != null) detectedChannels.put(noteKey(t), channel);
                         if (keep) {
-                            if (prior != null) priorOfFresh.put(t, prior);
+                            // A source observation can bridge a change in the event identity.
+                            // Competing fresh events still invalidate that source claim.
+                            if (prior != null) for (Transaction old : prior)
+                                recordUniqueMatch(metadataReplacements, old, t);
                             indexMovement(seenMovements, t);
                             if (t.sig != null) addedSigs.add(t.sig);
                             fresh.add(t);
@@ -3505,6 +3490,15 @@ final class BalanceData {
                         lastBalanceDates.put(key, balanceDate);
                     }
                 }
+                if (!priorParses.isEmpty()) priorParses.clear();
+                metadataReplacements.values().removeIf(match -> match == null);
+                // The merge only needs the parsed movements and reconciliation positions.
+                rows.clear();
+                rowsByBank.clear();
+                seenMovements.clear();
+                seenLegacy.clear();
+                missingBalanceDates.clear();
+                if (visibleBalanceDates != null) visibleBalanceDates.clear();
                 bluRepair.restoreSeed(lastBalance, lastBalanceDates);
                 if (queuedBlu && !saveDeferredBluHistory(context, deferredBlu)) {
                     failed = true;
@@ -3512,6 +3506,7 @@ final class BalanceData {
                 }
                 boolean sourcesCaptured = captureSources(context, sourceRows, rulesVersion,
                     KEY_SOURCE_PENDING_HISTORY, KEY_SOURCE_FAILURE_HISTORY);
+                sourceRows.clear();
                 sourcesSaved = sourcesCaptured;
                 holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_HISTORY, sourcesCaptured);
                 // Chain banks: keep the balance chain end correct when the true-newest movement was not
@@ -3577,38 +3572,23 @@ final class BalanceData {
                     transactionsChanged = true;
                     if (!notedResiduals.isEmpty()) residualCandidates.addAll(fresh);
                 } else if (full) {
-                    Map<String, Integer> freshAtKey = new HashMap<>();
-                    Map<String, Transaction> freshBySig = new HashMap<>();
-                    for (Transaction t : fresh) {
-                        if (t.sig != null) freshBySig.putIfAbsent(t.sig, t);
-                        String key = transactionCompositeKey(t) + "|" + t.date;
-                        freshAtKey.put(key, freshAtKey.getOrDefault(key, 0) + 1);
-                    }
-                    List<Transaction> rebuilt = new ArrayList<>(fresh.size() + stored.size());
+                    List<Transaction> rebuilt = new ArrayList<>(fresh.size());
                     for (int i = fresh.size() - 1; i >= 0; i--) rebuilt.add(fresh.get(i));
                     // Identity claims are order-independent so a sibling orphan can never be claimed
                     // for another entry's fingerprint.
-                    Set<Transaction> identityClaimed = new HashSet<>();
-                    Map<String, Integer> identityClaimsPerKey = new HashMap<>();
-                    Map<Transaction, Transaction> observedReplacements =
-                        observedTransactionReplacements(stored, priorOfFresh);
-                    for (Map.Entry<Transaction, Transaction> replacement : observedReplacements.entrySet()) {
-                        identityClaimed.add(replacement.getKey());
-                        metadataReplacements.put(replacement.getKey(), replacement.getValue());
-                        Transaction f = replacement.getValue();
-                        String key = transactionCompositeKey(f) + "|" + f.date;
-                        identityClaimsPerKey.put(key, identityClaimsPerKey.getOrDefault(key, 0) + 1);
-                    }
+                    Set<Transaction> identityClaimed = new HashSet<>(metadataReplacements.keySet());
                     // Exact identities anchor their own events before any weaker body/time match.
-                    for (Transaction t : stored) {
-                        if (identityClaimed.contains(t)) continue;
-                        Transaction f = t.sig == null ? null : freshBySig.get(t.sig);
-                        if (f != null) {
-                            identityClaimed.add(t);
-                            metadataReplacements.put(t, f);
-                            String key = transactionCompositeKey(f) + "|" + f.date;
-                            identityClaimsPerKey.put(key,
-                                identityClaimsPerKey.getOrDefault(key, 0) + 1);
+                    if (identityClaimed.size() < stored.size()) {
+                        Map<String, Transaction> freshBySig = new HashMap<>();
+                        for (Transaction t : fresh)
+                            if (t.sig != null) freshBySig.putIfAbsent(t.sig, t);
+                        for (Transaction t : stored) {
+                            if (identityClaimed.contains(t)) continue;
+                            Transaction f = t.sig == null ? null : freshBySig.get(t.sig);
+                            if (f != null) {
+                                identityClaimed.add(t);
+                                metadataReplacements.put(t, f);
+                            }
                         }
                     }
                     Set<Transaction> weakClaims = identityClaimed;
@@ -3619,20 +3599,20 @@ final class BalanceData {
                                     .contains(campaignHistoryEvent(old.content, old.date))) weakClaims.add(old);
                         }
                     }
-                    Map<Transaction, Transaction> fallbackReplacements = unambiguousReparseReplacements(
-                        stored, fresh, weakClaims, new HashSet<>(metadataReplacements.values()));
-                    for (Map.Entry<Transaction, Transaction> replacement : fallbackReplacements.entrySet()) {
-                        identityClaimed.add(replacement.getKey());
-                        metadataReplacements.put(replacement.getKey(), replacement.getValue());
-                        Transaction f = replacement.getValue();
-                        String key = transactionCompositeKey(f) + "|" + f.date;
-                        identityClaimsPerKey.put(key, identityClaimsPerKey.getOrDefault(key, 0) + 1);
+                    if (weakClaims.size() < stored.size()) {
+                        Map<Transaction, Transaction> fallbackReplacements = unambiguousReparseReplacements(
+                            stored, fresh, weakClaims, new HashSet<>(metadataReplacements.values()));
+                        identityClaimed.addAll(fallbackReplacements.keySet());
+                        metadataReplacements.putAll(fallbackReplacements);
                     }
                     Map<String, Integer> budget = new HashMap<>();
-                    for (Map.Entry<String, Integer> e : freshAtKey.entrySet()) {
-                        int left = e.getValue()
-                            - identityClaimsPerKey.getOrDefault(e.getKey(), 0);
-                        if (left > 0) budget.put(e.getKey(), left);
+                    if (stored.stream().anyMatch(t -> !identityClaimed.contains(t)
+                            && (t.sig == null || !t.sig.startsWith("e2:")))) {
+                        for (Transaction t : fresh)
+                            budget.merge(transactionCompositeKey(t) + "|" + t.date, 1, Integer::sum);
+                        for (Transaction t : metadataReplacements.values())
+                            budget.merge(transactionCompositeKey(t) + "|" + t.date, -1, Integer::sum);
+                        budget.values().removeIf(left -> left <= 0);
                     }
                     // Rules that now recognize an account re-parse a still-present message with that
                     // account, while its stored twin from the older account-less era keeps an
@@ -3681,13 +3661,16 @@ final class BalanceData {
                     // budget pool, so the same replacement is never handed to two entries; a budget
                     // claim takes the same-moment sibling whose amount matches first — the strongest
                     // thing a legacy sig-less entry could distinguish.
-                    Set<Transaction> pairedFresh = new HashSet<>(metadataReplacements.values());
-                    pairedFresh.addAll(twinOf.values());
                     Map<String, java.util.ArrayDeque<Transaction>> budgetPool = new HashMap<>();
-                    for (Transaction f : fresh) {
-                        if (pairedFresh.contains(f)) continue;
-                        budgetPool.computeIfAbsent(transactionCompositeKey(f) + "|" + f.date,
-                            k -> new java.util.ArrayDeque<>()).addLast(f);
+                    if (!budget.isEmpty()) {
+                        Set<Transaction> pairedFresh = new HashSet<>(metadataReplacements.values());
+                        pairedFresh.addAll(twinOf.values());
+                        for (Transaction f : fresh) {
+                            if (pairedFresh.contains(f)) continue;
+                            String key = transactionCompositeKey(f) + "|" + f.date;
+                            if (budget.containsKey(key))
+                                budgetPool.computeIfAbsent(key, k -> new java.util.ArrayDeque<>()).addLast(f);
+                        }
                     }
                     for (Transaction t : stored) {
                         if (identityClaimed.contains(t) || accountTwins.contains(t)) continue;
@@ -4627,13 +4610,10 @@ final class BalanceData {
     }
 
     /** Only the currently retained amount counts; the archive may preserve obsolete parses. */
-    private static Transaction retainedDeltaFor(Transaction incoming, List<Transaction> prior,
-            List<Transaction> retained) {
-        if (retained == null) return null;
+    private static Transaction retainedDeltaFor(Transaction incoming, List<Transaction> prior) {
         Transaction candidate = null;
-        for (Transaction old : retained) {
+        for (Transaction old : prior) {
             if (!sameDeltaEvent(incoming, old)) continue;
-            if (prior.stream().noneMatch(observed -> sameParse(old, observed))) continue;
             if (candidate != null && candidate.amount != old.amount) return null;
             candidate = old;
         }
