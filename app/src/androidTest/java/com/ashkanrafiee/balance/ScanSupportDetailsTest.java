@@ -56,6 +56,38 @@ public class ScanSupportDetailsTest {
         assertNull(ScanSupportDetails.report(context));
     }
 
+    @Test public void nestedFailureRetainsOnlyAllowlistedTechnicalContext() {
+        ScanFailure.begin();
+        try {
+            ScanFailure.at(ScanFailure.Operation.DOTTED_BEGIN_STAGE);
+            ScanFailure.begin();
+            try {
+                ScanFailure.at(ScanFailure.Operation.GENERATION_DB_OPEN);
+                ScanFailure.caught(new android.database.sqlite.SQLiteFullException("private"));
+                new Attempt(context, Pass.HISTORY).finish(new ScanOutcome(Status.SAVE_ERROR, 0));
+            } finally {
+                ScanFailure.clear();
+            }
+            ScanFailure.caught(new java.io.IOException("private SMS /data/private/123456",
+                new android.system.ErrnoException("private", android.system.OsConstants.EACCES)));
+            new Attempt(context, Pass.BALANCE).finish(new ScanOutcome(Status.SAVE_ERROR, 0));
+        } finally {
+            ScanFailure.clear();
+        }
+        new Attempt(context, Pass.BALANCE).finish(new ScanOutcome(Status.SUCCESS, 0));
+        String report = ScanSupportDetails.report(context);
+        assertTrue(report.contains("operation=GENERATION_DB_OPEN, causes=SQLiteFullException"));
+        assertTrue(report.contains("operation=DOTTED_BEGIN_STAGE, causes=IOException>ErrnoException:"
+            + android.system.OsConstants.EACCES));
+        assertTrue(report.contains("failure_build=" + ScanDiagnostics.appVersionCode(context)));
+        assertTrue(report.contains("failure_api=" + Build.VERSION.SDK_INT));
+        assertTrue(report.contains("Device:"));
+        assertFalse(report.contains("private"));
+        assertFalse(prefs.getAll().toString().contains("private"));
+        assertTrue(ScanDiagnostics.reportText(Collections.emptyList(), context)
+            .contains("operation=DOTTED_BEGIN_STAGE, causes=IOException>ErrnoException:"));
+    }
+
     @Test public void bankSmsReportsIncludeTheLatestResultsAndLastValidFailure() {
         List<ScanDiagnostics.Message> samples = Collections.singletonList(
             new ScanDiagnostics.Message("Selected sample", 0));
@@ -168,7 +200,9 @@ public class ScanSupportDetailsTest {
             "BALANCE,sensitive,FULL,WRITING_DATA",
             "BALANCE,SAVE_ERROR,sensitive,WRITING_DATA",
             "BALANCE,SAVE_ERROR,FULL,WRITING_DATA\nsensitive",
-            "BALANCE,SAVE_ERROR,FULL,WRITING_DATA,sensitive"
+            "BALANCE,SAVE_ERROR,FULL,WRITING_DATA,sensitive",
+            "BALANCE,SAVE_ERROR,FULL,WRITING_DATA,PRIVATE,IOException,36003,36,LOW",
+            "BALANCE,SAVE_ERROR,FULL,WRITING_DATA,DOTTED_RESOLVE,IOException>private,36003,36,LOW"
         };
         for (String value : malformed) {
             assertTrue(prefs.edit().putString("BALANCE", value).commit());

@@ -1,5 +1,7 @@
 package com.ashkanrafiee.balance;
 
+import com.ashkanrafiee.balance.ScanFailure.Operation;
+
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -660,7 +662,7 @@ final class MetadataStore {
      * Original rows remain intact even when two aliases carry different user-authored text. */
     static boolean copyNormalizedDottedKeys(Context context) throws Exception {
         return access(context, ALL, false, true, s -> {
-            ScanFailure.at("METADATA_NORMALIZE_DOTTED_KEYS");
+            ScanFailure.at(Operation.METADATA_NORMALIZE_DOTTED_KEYS);
             boolean[] changed = {false};
             visit(s, ALL, row -> {
                 String destination = DottedAccountMigration.metadataKey(row.key);
@@ -675,7 +677,7 @@ final class MetadataStore {
             throws Exception {
         if (aliases.isEmpty()) return false;
         return access(context, ALL, false, true, s -> {
-            ScanFailure.at("METADATA_COPY_DOTTED_KEYS");
+            ScanFailure.at(Operation.METADATA_COPY_DOTTED_KEYS);
             boolean changed = false;
             for (Map.Entry<String, String> alias : aliases.entrySet()) {
                 requireKey(alias.getKey());
@@ -730,7 +732,7 @@ final class MetadataStore {
 
     static void protectDottedTransactions(Context context, List<Transaction> transactions) throws Exception {
         access(context, ALL, false, true, session -> {
-            ScanFailure.at("METADATA_PROTECT_DOTTED_KEYS");
+            ScanFailure.at(Operation.METADATA_PROTECT_DOTTED_KEYS);
             List<String> keys = new ArrayList<>();
             for (Transaction transaction : transactions) {
                 keys.add(BalanceData.noteKey(transaction));
@@ -970,9 +972,9 @@ final class MetadataStore {
         synchronized (BalanceData.class) {
             // Resolve once per public operation. A stage context is intentionally returned as-is,
             // so restore merges cannot be redirected by a later manifest publication.
-            ScanFailure.at("METADATA_RESOLVE_GENERATION");
+            ScanFailure.at(Operation.METADATA_RESOLVE_GENERATION);
             context = DataGeneration.context(context);
-            ScanFailure.at("METADATA_READ_PREFS");
+            ScanFailure.at(Operation.METADATA_READ_PREFS);
             SharedPreferences prefs = context.getSharedPreferences(
                 BalanceData.PREFS_DATA, Context.MODE_PRIVATE);
             Map<Integer, String> legacy = new LinkedHashMap<>();
@@ -982,20 +984,20 @@ final class MetadataStore {
             boolean hasLegacy = false;
             for (String value : legacy.values()) hasLegacy |= value != null;
             T result;
-            ScanFailure.at("METADATA_DB_OPEN");
+            ScanFailure.at(Operation.METADATA_DB_OPEN);
             try (Helper helper = new Helper(context)) {
                 SQLiteDatabase db = helper.getWritableDatabase();
-                ScanFailure.at("METADATA_DB_BEGIN");
+                ScanFailure.at(Operation.METADATA_DB_BEGIN);
                 db.beginTransaction();
                 try {
-                    ScanFailure.at("METADATA_CHECK_OWNER");
+                    ScanFailure.at(Operation.METADATA_CHECK_OWNER);
                     String owner = meta(db, OWNER);
                     String token = prefs.getString(KEY_METADATA_STORE_TOKEN, null);
                     boolean owned = owner != null && (token == null || owner.equals(token));
                     if (owner != null && token != null && !owner.equals(token))
                         throw new IllegalStateException("metadata store ownership unavailable");
                     if (!owned && (write || hasLegacy)) {
-                        ScanFailure.at("METADATA_INIT_OWNER");
+                        ScanFailure.at(Operation.METADATA_INIT_OWNER);
                         db.delete(TABLE, null, null);
                         db.delete(META, null, null);
                         owner = UUID.randomUUID().toString();
@@ -1003,41 +1005,41 @@ final class MetadataStore {
                         new SecureRandom().nextBytes(secret);
                         try {
                             putMeta(db, OWNER, owner);
-                            ScanFailure.at("METADATA_CREATE_INDEX_KEY");
+                            ScanFailure.at(Operation.METADATA_CREATE_INDEX_KEY);
                             putMeta(db, INDEX_KEY, BalanceData.encryptStorePayload(
                                 Base64.encodeToString(secret, Base64.NO_WRAP)));
                         } finally {
                             java.util.Arrays.fill(secret, (byte) 0);
                         }
-                        ScanFailure.at("METADATA_CREATE_ROW_KEY");
+                        ScanFailure.at(Operation.METADATA_CREATE_ROW_KEY);
                         putMeta(db, ROW_KEY, EncryptedRowCodec.createWrappedKey());
                         putMeta(db, REVISION, UUID.randomUUID().toString());
-                        ScanFailure.at("METADATA_OWNER_PREFS_COMMIT");
+                        ScanFailure.at(Operation.METADATA_OWNER_PREFS_COMMIT);
                         if (!prefs.edit().putString(KEY_METADATA_STORE_TOKEN, owner).commit())
                             throw new Exception("metadata owner could not be persisted");
                         owned = true;
                     }
-                    ScanFailure.at("METADATA_OPEN_SESSION");
+                    ScanFailure.at(Operation.METADATA_OPEN_SESSION);
                     if (owned) ensureRowKey(db);
                     Session session = new Session(db, owned ? owner : null);
                     try {
                         if (owned && migrate) {
                             for (Map.Entry<Integer, String> entry : legacy.entrySet()) {
-                                ScanFailure.at("METADATA_CHECK_LEGACY_MARKER");
+                                ScanFailure.at(Operation.METADATA_CHECK_LEGACY_MARKER);
                                 String marker = migrationKey(entry.getKey());
                                 if (!legacyMarker(entry.getValue()).equals(meta(db, marker))) {
                                     if (entry.getValue() != null) {
-                                        ScanFailure.at("METADATA_IMPORT_LEGACY");
+                                        ScanFailure.at(Operation.METADATA_IMPORT_LEGACY);
                                         importLegacy(session, entry.getKey(), entry.getValue());
                                     }
-                                    ScanFailure.at("METADATA_WRITE_LEGACY_MARKER");
+                                    ScanFailure.at(Operation.METADATA_WRITE_LEGACY_MARKER);
                                     putMeta(db, marker, legacyMarker(entry.getValue()));
                                 }
                             }
                         }
-                        ScanFailure.at("METADATA_DB_WORK");
+                        ScanFailure.at(Operation.METADATA_DB_WORK);
                         result = work.run(session);
-                        ScanFailure.at("METADATA_DB_COMMIT");
+                        ScanFailure.at(Operation.METADATA_DB_COMMIT);
                         db.setTransactionSuccessful();
                     } finally {
                         session.close();
@@ -1047,7 +1049,7 @@ final class MetadataStore {
                 }
             }
             // A writer on the legacy API must not lose a value changed during migration cleanup.
-            ScanFailure.at("METADATA_PREFS_CLEANUP");
+            ScanFailure.at(Operation.METADATA_PREFS_CLEANUP);
             SharedPreferences.Editor cleanup = prefs.edit();
             boolean remove = false;
             for (Map.Entry<Integer, String> entry : legacy.entrySet()) {
@@ -1377,7 +1379,7 @@ final class MetadataStore {
         }
 
         @Override public void onCreate(SQLiteDatabase db) {
-            ScanFailure.at("METADATA_DB_CREATE_SCHEMA");
+            ScanFailure.at(Operation.METADATA_DB_CREATE_SCHEMA);
             db.execSQL("CREATE TABLE " + TABLE + " (id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + " kind INTEGER NOT NULL CHECK(kind BETWEEN 1 AND 5),"
                 + " lookup TEXT NOT NULL UNIQUE, payload TEXT NOT NULL)");
@@ -1386,7 +1388,7 @@ final class MetadataStore {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-            ScanFailure.at("METADATA_DB_UPGRADE_SCHEMA");
+            ScanFailure.at(Operation.METADATA_DB_UPGRADE_SCHEMA);
             if (oldVersion < 2) {
                 // SQLite cannot alter the old CHECK constraint in place. Copy every encrypted row
                 // before replacing only the table definition; the row payloads, lookup indexes and

@@ -1,5 +1,7 @@
 package com.ashkanrafiee.balance;
 
+import com.ashkanrafiee.balance.ScanFailure.Operation;
+
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -56,7 +58,7 @@ final class OnboardingScan {
             ScanFailure.begin();
             try {
                 ScanFailure.at(pass == ScanSupportDetails.Pass.BALANCE
-                    ? "ONBOARDING_PREPARE_BALANCES" : "ONBOARDING_PREPARE_HISTORY");
+                    ? Operation.ONBOARDING_PREPARE_BALANCES : Operation.ONBOARDING_PREPARE_HISTORY);
                 return work.call();
             } catch (Exception | Error failure) {
                 ScanFailure.caught(failure);

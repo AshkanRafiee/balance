@@ -1,5 +1,7 @@
 package com.ashkanrafiee.balance;
 
+import com.ashkanrafiee.balance.ScanFailure.Operation;
+
 import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
@@ -3411,28 +3413,28 @@ public class MainActivity extends Activity {
                 ScanSupportDetails.Stage preparationStage = ScanSupportDetails.Stage.PREPARING;
                 ScanFailure.begin();
                 try {
-                    ScanFailure.at("DASHBOARD_AWAIT_BALANCES");
+                    ScanFailure.at(Operation.DASHBOARD_AWAIT_BALANCES);
                     OnboardingScan.PreparedBalances prepared = preparation != null
                         && usePreparedBalances ? preparation.awaitBalances() : null;
                     boolean alreadyScanned = prepared != null && prepared.outcome.succeeded();
                     // A prepared dashboard snapshot can display while history holds the store.
                     // Finish both passes before doing anything that writes or resets the store.
-                    ScanFailure.at("DASHBOARD_AWAIT_HISTORY");
+                    ScanFailure.at(Operation.DASHBOARD_AWAIT_HISTORY);
                     if (!alreadyScanned && preparation != null) preparation.awaitHistory();
                     if (hard) {
                         preparationStage = ScanSupportDetails.Stage.WRITING_DATA;
-                        ScanFailure.at("DASHBOARD_RESET_PROGRESS");
+                        ScanFailure.at(Operation.DASHBOARD_RESET_PROGRESS);
                         if (refreshProgress != null)
                             refreshProgress.stage(R.string.reset_progress);
-                        ScanFailure.at("DASHBOARD_RESET");
+                        ScanFailure.at(Operation.DASHBOARD_RESET);
                         BalanceData.reset(app, alsoNotes);
                     }
                     preparationStage = ScanSupportDetails.Stage.READING_DATA;
-                    ScanFailure.at("DASHBOARD_READ_BALANCES");
+                    ScanFailure.at(Operation.DASHBOARD_READ_BALANCES);
                     LinkedHashMap<String, Bank> saved = alreadyScanned ? prepared.saved
                         : BalanceData.read(app);
                     if (hydrateInitial && !alreadyScanned) {
-                        ScanFailure.at("DASHBOARD_POST_SAVED");
+                        ScanFailure.at(Operation.DASHBOARD_POST_SAVED);
                         final LinkedHashMap<String, Bank> initial = new LinkedHashMap<>(saved);
                         post(() -> {
                             if (isFinishing() || isDestroyed()) return;
@@ -3455,25 +3457,25 @@ public class MainActivity extends Activity {
                     if (alreadyScanned) {
                         outcome = prepared.outcome;
                     } else {
-                        ScanFailure.at("DASHBOARD_WAIT_REFRESH");
+                        ScanFailure.at(Operation.DASHBOARD_WAIT_REFRESH);
                         java.util.concurrent.CountDownLatch started = refreshGateStarted;
                         java.util.concurrent.CountDownLatch release = refreshGateRelease;
                         if (started != null && release != null) {
                             started.countDown();
                             release.await();
                         }
-                        ScanFailure.at(reRead ? "DASHBOARD_REREAD" : "DASHBOARD_SCAN_BALANCES");
+                        ScanFailure.at(reRead ? Operation.DASHBOARD_REREAD : Operation.DASHBOARD_SCAN_BALANCES);
                         outcome = reRead
                             ? BalanceData.reReadBankMessages(app, saved, refreshProgress)
                             : BalanceData.scanSmsOutcome(app, saved, refreshProgress);
                     }
                     // Completion covers both projections promised by reset, not just balances.
                     if (hard && outcome.succeeded()) {
-                        ScanFailure.at("DASHBOARD_SCAN_HISTORY");
+                        ScanFailure.at(Operation.DASHBOARD_SCAN_HISTORY);
                         outcome = BalanceData.scanHistoryOutcome(app, refreshProgress)
                             .fromHistoryPass(outcome.changed);
                     }
-                    ScanFailure.at("DASHBOARD_POST_RESULT");
+                    ScanFailure.at(Operation.DASHBOARD_POST_RESULT);
                     final BalanceData.ScanOutcome finished = outcome;
                     post(() -> {
                         if (isFinishing() || isDestroyed()) return;
@@ -3502,7 +3504,7 @@ public class MainActivity extends Activity {
                     failure.finish(new BalanceData.ScanOutcome(BalanceData.ScanOutcome.Status.SAVE_ERROR, 0));
                     LinkedHashMap<String, Bank> fallback = new LinkedHashMap<>();
                     try {
-                        ScanFailure.at("DASHBOARD_READ_FALLBACK");
+                        ScanFailure.at(Operation.DASHBOARD_READ_FALLBACK);
                         fallback = BalanceData.read(app);
                     } catch (Exception unreadable) {
                         ScanFailure.caught(unreadable);

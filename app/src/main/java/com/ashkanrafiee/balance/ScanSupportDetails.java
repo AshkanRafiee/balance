@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 final class ScanSupportDetails {
     private static final String PREFS = "scan_support_details";
     private static final String LAST_FAILURE = "last_failure";
-    private static final int MAX_RECORD_LENGTH = 96;
+    private static final int MAX_RECORD_LENGTH = 512;
     private static final Pattern VERSION = Pattern.compile("[0-9]{1,4}(\\.[0-9]{1,4}){0,3}");
 
     enum Pass {
@@ -67,6 +67,7 @@ final class ScanSupportDetails {
                 };
                 String record = pass.name() + ',' + status.name() + ',' + mode.name()
                     + ',' + recordedStage.name();
+                if (isFailure(status)) record += ScanFailure.snapshot(context);
                 SharedPreferences.Editor editor = preferences(context).edit()
                     .putString(pass.name(), record);
                 if (isFailure(status)) editor.putString(LAST_FAILURE, record);
@@ -84,7 +85,7 @@ final class ScanSupportDetails {
         return "Balance scan details"
             + "\nApp version: " + version(ScanDiagnostics.appVersion(context))
             + "\nAndroid version: " + version(Build.VERSION.RELEASE) + " (API "
-            + Build.VERSION.SDK_INT + ")\n" + results;
+            + Build.VERSION.SDK_INT + ")\n" + ScanDiagnostics.deviceLine() + "\n" + results;
     }
 
     /** A snapshot of the latest results and last failure, without repeating version metadata. */
@@ -139,21 +140,24 @@ final class ScanSupportDetails {
         final Status status;
         final Mode mode;
         final Stage stage;
+        final String detail;
 
-        Result(Pass pass, Status status, Mode mode, Stage stage) {
+        Result(Pass pass, Status status, Mode mode, Stage stage, String detail) {
             this.pass = pass;
             this.status = status;
             this.mode = mode;
             this.stage = stage;
+            this.detail = detail;
         }
 
         static Result parse(Object value) {
             if (!(value instanceof String record) || record.length() > MAX_RECORD_LENGTH) return null;
             String[] fields = record.split(",", -1);
-            if (fields.length != 4) return null;
+            String detail = ScanFailure.describe(fields);
+            if (detail == null) return null;
             try {
                 return new Result(Pass.valueOf(fields[0]), Status.valueOf(fields[1]),
-                    Mode.valueOf(fields[2]), Stage.valueOf(fields[3]));
+                    Mode.valueOf(fields[2]), Stage.valueOf(fields[3]), detail);
             } catch (IllegalArgumentException ignored) {
                 return null;
             }
@@ -167,6 +171,7 @@ final class ScanSupportDetails {
                 out.append("result=").append(status.name());
             }
             out.append(", mode=").append(mode.name());
+            if (isFailure(status)) out.append(detail);
         }
     }
 }

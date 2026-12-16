@@ -210,11 +210,19 @@ final class ScanDiagnostics {
      *  footer, so the maintainer can reproduce the message layout without asking. Everything is
      *  read from the platform at report time; a field the system does not expose is simply
      *  omitted, and the Balance version reads {@code unknown} without a context. */
-    private static String deviceLine() {
-        return deviceLine(null);
+    static String deviceLine() {
+        return firmwareDetails().toString();
     }
 
     private static String deviceLine(Context context) {
+        StringBuilder out = firmwareDetails();
+        out.append('\n').append("Balance: ").append(appVersion(context));
+        int code = appVersionCode(context);
+        if (code > 0) out.append(" (").append(code).append(")");
+        return out.toString();
+    }
+
+    private static StringBuilder firmwareDetails() {
         StringBuilder out = new StringBuilder();
         String make = android.os.Build.MANUFACTURER == null ? "" : android.os.Build.MANUFACTURER.trim();
         String model = android.os.Build.MODEL == null ? "" : android.os.Build.MODEL.trim();
@@ -225,12 +233,9 @@ final class ScanDiagnostics {
             .append(android.os.Build.VERSION.SDK_INT).append(")");
         String display = android.os.Build.DISPLAY == null ? "" : android.os.Build.DISPLAY.trim();
         if (!display.isEmpty()) out.append(" \u00b7 build ").append(display);
-        out.append('\n').append("Balance: ").append(appVersion(context));
-        int code = appVersionCode(context);
-        if (code > 0) out.append(" (").append(code).append(")");
         String rom = romLine();
         if (rom != null) out.append('\n').append("ROM: ").append(rom);
-        return out.toString();
+        return out;
     }
 
     private static void appendReportFooter(StringBuilder out, Context context) {
