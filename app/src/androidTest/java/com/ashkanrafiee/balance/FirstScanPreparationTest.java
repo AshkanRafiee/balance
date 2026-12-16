@@ -83,6 +83,19 @@ public class FirstScanPreparationTest {
             assertTrue(report, report.contains("operation=DOTTED_"));
             assertTrue(report, report.contains("causes=IOException"));
             assertFalse(report.contains(unusableDirectory.getName()));
+            // An empty dashboard may already have opened commitments. PERSIST leaves a
+            // non-empty file even after SQLite has committed and closed the database.
+            assertTrue(CommitmentStore.readCommitments(app).isEmpty());
+            File database = app.getDatabasePath(CommitmentStore.DB_NAME);
+            try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase
+                    .openDatabase(database.getPath(), null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+                try (Cursor mode = db.rawQuery("PRAGMA journal_mode=PERSIST", null)) {
+                    assertTrue(mode.moveToFirst());
+                    assertEquals("persist", mode.getString(0));
+                }
+                db.execSQL("PRAGMA user_version=" + db.getVersion());
+            }
+            assertTrue(new File(database + "-journal").length() >= 28);
             assertTrue(BalanceData.scanSmsOutcome(new Inbox(false), balances, null).succeeded());
             assertEquals(1, queries[0]);
             assertEquals(2, balances.size());
