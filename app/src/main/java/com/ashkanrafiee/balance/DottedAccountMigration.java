@@ -102,8 +102,10 @@ final class DottedAccountMigration {
         Object owner = values.get(CommitmentStore.KEY_COMMITMENT_STORE_TOKEN);
         if (!values.isEmpty() && (values.size() != 1 || !(owner instanceof String)
                 || ((String) owner).isEmpty())) return false;
+        ScanFailure.at(Operation.DOTTED_CHECK_FILES);
         for (String file : entries(active.getFilesDir()))
             if (file.startsWith("transactions_page_v2_")) return false;
+        ScanFailure.at(Operation.DOTTED_CHECK_GENERATIONS);
         File noBackup = active.getNoBackupFilesDir();
         for (String name : entries(noBackup)) {
             if (name.equals("balance_transactions.present") || name.equals("balance_sources.present")

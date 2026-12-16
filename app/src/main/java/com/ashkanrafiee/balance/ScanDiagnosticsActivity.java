@@ -494,7 +494,7 @@ public final class ScanDiagnosticsActivity extends Activity {
         super.onResume();
         LockManager.cancelPendingLock();
         copyDetailsAction.setVisibility(
-            ScanSupportDetails.report(this) == null ? View.GONE : View.VISIBLE);
+            ScanSupportDetails.savedResults(this) == null ? View.GONE : View.VISIBLE);
         if (permissionCardShown
                 && checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
             startReading();

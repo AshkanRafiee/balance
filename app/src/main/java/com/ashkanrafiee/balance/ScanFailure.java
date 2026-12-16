@@ -33,7 +33,7 @@ final class ScanFailure {
 
     // Fixed platform names only. Vendor and app-specific classes can have arbitrary names.
     private static final Pattern TYPE = Pattern.compile(
-        "NONE|OTHER|SCRATCH|ErrnoException(:[0-9]{1,4})?|"
+        "NONE|OTHER|SCRATCH|ErrnoException(:[0-9]{1,4})?|KeyStoreException:[0-9]{1,4}|"
         + "SQLite(DatabaseCorrupt|DatabaseLocked|TableLocked|CantOpenDatabase|Full"
         + "|ReadOnlyDatabase|Constraint|Abort|BlobTooBig|AccessPerm|OutOfMemory|BindOrColumnIndexOutOfRange"
         + "|DatatypeMismatch|Done|Misuse)?Exception|SQLiteDiskIOException|"
@@ -56,6 +56,8 @@ final class ScanFailure {
                     : failure.getClass().getSimpleName();
                 if (failure instanceof ErrnoException e && e.errno > 0 && e.errno < 10000)
                     type = "ErrnoException:" + e.errno;
+                if (Build.VERSION.SDK_INT >= 33 && failure instanceof android.security.KeyStoreException e)
+                    type = "KeyStoreException:" + e.getNumericErrorCode();
                 causes.append(TYPE.matcher(type).matches() ? type : "OTHER");
             }
             current.causes = causes.toString();
@@ -74,17 +76,21 @@ final class ScanFailure {
         } catch (RuntimeException ignored) {
             // A storage failure is itself a likely reason for recording diagnostics.
         }
-        return "," + current.operation + "," + current.causes + ","
-            + ScanDiagnostics.appVersionCode(context) + "," + Build.VERSION.SDK_INT + "," + storage;
+        ScanFailure outer = current;
+        while (outer.parent != null) outer = outer.parent;
+        return "," + current.operation.name() + "," + current.causes + ","
+            + ScanDiagnostics.appVersionCode(context) + "," + Build.VERSION.SDK_INT + "," + storage
+            + "," + (outer == current ? "UNKNOWN" : outer.operation.name());
     }
 
     static String describe(String[] fields) {
         if (fields.length == 4) return "";
-        if (fields.length != 9
+        if (fields.length != 10
                 || !fields[6].matches("[0-9]{1,9}") || !fields[7].matches("[0-9]{1,3}")
                 || !fields[8].matches("LOW|NORMAL|UNKNOWN")) return null;
         try {
             Operation.valueOf(fields[4]);
+            Operation.valueOf(fields[9]);
         } catch (IllegalArgumentException unknown) {
             return null;
         }
@@ -93,7 +99,7 @@ final class ScanFailure {
         for (String type : causes) if (!TYPE.matcher(type).matches()) return null;
         return ", operation=" + fields[4] + ", causes=" + fields[5]
             + ", failure_build=" + fields[6] + ", failure_api=" + fields[7]
-            + ", free_space_64MiB=" + fields[8];
+            + ", free_space_64MiB=" + fields[8] + ", caller=" + fields[9];
     }
 
     enum Operation {
@@ -158,6 +164,8 @@ final class ScanFailure {
         DOTTED_CHECK_COMMITMENTS,
         DOTTED_CHECK_DATABASES,
         DOTTED_CHECK_EMPTY,
+        DOTTED_CHECK_FILES,
+        DOTTED_CHECK_GENERATIONS,
         DOTTED_CHECK_JOURNAL,
         DOTTED_FRESH_MARKER,
         DOTTED_HISTORY_BALANCE,

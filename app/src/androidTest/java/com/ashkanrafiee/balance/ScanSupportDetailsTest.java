@@ -77,6 +77,7 @@ public class ScanSupportDetailsTest {
         new Attempt(context, Pass.BALANCE).finish(new ScanOutcome(Status.SUCCESS, 0));
         String report = ScanSupportDetails.report(context);
         assertTrue(report.contains("operation=GENERATION_DB_OPEN, causes=SQLiteFullException"));
+        assertTrue(report.contains("caller=DOTTED_BEGIN_STAGE"));
         assertTrue(report.contains("operation=DOTTED_BEGIN_STAGE, causes=IOException>ErrnoException:"
             + android.system.OsConstants.EACCES));
         assertTrue(report.contains("failure_build=" + ScanDiagnostics.appVersionCode(context)));
@@ -201,8 +202,8 @@ public class ScanSupportDetailsTest {
             "BALANCE,SAVE_ERROR,sensitive,WRITING_DATA",
             "BALANCE,SAVE_ERROR,FULL,WRITING_DATA\nsensitive",
             "BALANCE,SAVE_ERROR,FULL,WRITING_DATA,sensitive",
-            "BALANCE,SAVE_ERROR,FULL,WRITING_DATA,PRIVATE,IOException,36003,36,LOW",
-            "BALANCE,SAVE_ERROR,FULL,WRITING_DATA,DOTTED_RESOLVE,IOException>private,36003,36,LOW"
+            "BALANCE,SAVE_ERROR,FULL,WRITING_DATA,PRIVATE,IOException,36003,36,LOW,UNKNOWN",
+            "BALANCE,SAVE_ERROR,FULL,WRITING_DATA,DOTTED_RESOLVE,IOException>private,36003,36,LOW,UNKNOWN"
         };
         for (String value : malformed) {
             assertTrue(prefs.edit().putString("BALANCE", value).commit());

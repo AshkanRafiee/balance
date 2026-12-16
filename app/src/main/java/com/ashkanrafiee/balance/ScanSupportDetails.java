@@ -2,7 +2,6 @@ package com.ashkanrafiee.balance;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Build;
 
 import com.ashkanrafiee.balance.BalanceData.ScanOutcome;
 import com.ashkanrafiee.balance.BalanceData.ScanOutcome.Status;
@@ -84,8 +83,7 @@ final class ScanSupportDetails {
         if (results == null) return null;
         return "Balance scan details"
             + "\nApp version: " + version(ScanDiagnostics.appVersion(context))
-            + "\nAndroid version: " + version(Build.VERSION.RELEASE) + " (API "
-            + Build.VERSION.SDK_INT + ")\n" + ScanDiagnostics.deviceLine() + "\n" + results;
+            + "\n" + ScanDiagnostics.deviceLine() + "\n" + results;
     }
 
     /** A snapshot of the latest results and last failure, without repeating version metadata. */
