@@ -321,7 +321,9 @@ final class DataGeneration {
             if (input instanceof GenerationContext && ((GenerationContext) input).stage)
                 throw new IllegalArgumentException("cannot stage from a staging context");
             Context root = rootContext(input);
+            ScanFailure.at("GENERATION_RESOLVE_ACTIVE");
             Context active = context(root);
+            ScanFailure.at("GENERATION_CREATE_STAGE");
             Stage stage = new Stage(root, active);
             try {
                 stage.copy();
@@ -561,17 +563,23 @@ final class DataGeneration {
                 checkMutable();
                 // commit() waits for any preceding apply() on this namespace and creates its
                 // preference file before the selector can point at this generation.
+                ScanFailure.at("GENERATION_PUBLISH_PREFS_COMMIT");
                 SharedPreferences prefs = context.getSharedPreferences(BalanceData.PREFS_DATA,
                     Context.MODE_PRIVATE);
                 if (!prefs.edit().putString(PREFS_GENERATION_KEY, generation).commit())
                     throw new IOException("generation preferences could not be committed");
+                ScanFailure.at("GENERATION_PUBLISH_PREFS_SYNC");
                 syncPreferenceFile(root, prefsName(generation));
                 checkpointAndSyncDatabases(context);
+                ScanFailure.at("GENERATION_PUBLISH_MARKER");
                 writeMarker(directory, marker("ready", generation,
                     context.getDatabasePath("unused").getParentFile()));
+                ScanFailure.at("GENERATION_PUBLISH_TREE_SYNC");
                 syncTree(directory);
+                ScanFailure.at("GENERATION_PUBLISH_PARENT_SYNC");
                 syncDirectory(generationsDirectory(root));
                 syncDirectory(root.getNoBackupFilesDir());
+                ScanFailure.at("GENERATION_PUBLISH_MANIFEST");
                 if (publishHook != null) publishHook.at(PublishPoint.BEFORE_MANIFEST);
                 publicationAttempted = true;
                 publishManifest(root, generation, publishHook);
@@ -585,6 +593,7 @@ final class DataGeneration {
                 checkOpen();
                 if (published) return true;
                 if (!publicationAttempted) return false;
+                ScanFailure.at("GENERATION_CONFIRM_MANIFEST");
                 Manifest selected = readManifest(root);
                 if (selected == null || !generation.equals(selected.generation)) return false;
                 syncManifest(root, publishHook);
@@ -603,12 +612,18 @@ final class DataGeneration {
         private void copy() throws Exception {
             copyDatabases();
             copyPreferences();
+            ScanFailure.at("GENERATION_COPY_LEGACY_FILES");
             copyLegacyFiles();
+            ScanFailure.at("GENERATION_COPY_PRESENCE");
             copyPresenceMarker();
+            ScanFailure.at("GENERATION_STAGE_MARKER");
             writeMarker(directory, marker("stage", generation,
                 context.getDatabasePath("unused").getParentFile()));
+            ScanFailure.at("GENERATION_STAGE_TREE_SYNC");
             syncTree(directory);
+            ScanFailure.at("GENERATION_STAGE_PREFS_SYNC");
             syncPreferenceFile(root, prefsName(generation));
+            ScanFailure.at("GENERATION_STAGE_PARENT_SYNC");
             syncDirectory(generationsDirectory(root));
             syncDirectory(root.getNoBackupFilesDir());
         }
@@ -616,6 +631,7 @@ final class DataGeneration {
         private void copyDatabases() throws Exception {
             File targetDirectory = context.getDatabasePath("unused").getParentFile();
             for (String name : DATABASES) {
+                ScanFailure.at("GENERATION_CHECK_SOURCE_DB");
                 File source = active.getDatabasePath(name);
                 File target = new File(targetDirectory, name);
                 deleteDatabaseFiles(target);
@@ -628,23 +644,29 @@ final class DataGeneration {
                 }
                 if (!source.isFile()) throw new IOException("invalid source database");
                 checkpoint(source);
+                ScanFailure.at("GENERATION_COPY_DB");
                 copyFile(source, target);
+                ScanFailure.at("GENERATION_COPY_DB_SYNC");
                 syncFile(target);
             }
+            ScanFailure.at("GENERATION_COPY_DB_DIR_SYNC");
             syncDirectory(targetDirectory);
         }
 
         private void copyPreferences() throws Exception {
+            ScanFailure.at("GENERATION_SOURCE_PREFS_FLUSH");
             SharedPreferences source = active.getSharedPreferences(BalanceData.PREFS_DATA,
                 Context.MODE_PRIVATE);
             // Flush pending apply() writes in the active namespace before taking its snapshot.
             if (!source.edit().commit()) throw new IOException("local preferences could not be committed");
+            ScanFailure.at("GENERATION_COPY_PREFS");
             SharedPreferences destination = context.getSharedPreferences(BalanceData.PREFS_DATA,
                 Context.MODE_PRIVATE);
             SharedPreferences.Editor editor = destination.edit().clear();
             for (Map.Entry<String, ?> entry : source.getAll().entrySet())
                 put(editor, entry.getKey(), entry.getValue());
             editor.putString(PREFS_GENERATION_KEY, generation);
+            ScanFailure.at("GENERATION_STAGE_PREFS_COMMIT");
             if (!editor.commit()) throw new IOException("generation preferences could not be copied");
         }
 
@@ -810,16 +832,19 @@ final class DataGeneration {
             if (!file.exists()) continue;
             checkpoint(file);
         }
+        ScanFailure.at("GENERATION_PUBLISH_DB_SYNC");
         syncTree(databaseDirectory);
     }
 
     private static void checkpoint(File file) throws Exception {
         SQLiteDatabase database = null;
         try {
+            ScanFailure.at("GENERATION_DB_OPEN");
             database = SQLiteDatabase.openDatabase(file.getPath(), null,
                 SQLiteDatabase.OPEN_READWRITE, db -> {
                     throw new SQLiteException("database is corrupt; preserved");
                 });
+            ScanFailure.at("GENERATION_DB_CHECKPOINT");
             try (android.database.Cursor cursor = database.rawQuery(
                     "PRAGMA wal_checkpoint(TRUNCATE)", null)) {
                 if (cursor.moveToFirst() && cursor.getInt(0) != 0)
@@ -830,18 +855,23 @@ final class DataGeneration {
         }
         // Never copy SHM/journal/WAL sidecars. A non-empty WAL after the final close means a
         // checkpoint/connection did not release all state, so copying the main file is unsafe.
+        ScanFailure.at("GENERATION_DB_VERIFY_WAL");
         File wal = new File(file.getPath() + "-wal");
         if (wal.exists() && wal.length() != 0)
             throw new IOException("database WAL was not completely checkpointed");
+        ScanFailure.at("GENERATION_DB_VERIFY_JOURNAL");
         File journal = new File(file.getPath() + "-journal");
         if (journal.exists() && journal.length() != 0)
             throw new IOException("database journal was not closed");
+        ScanFailure.at("GENERATION_DB_SYNC");
         syncFile(file);
+        ScanFailure.at("GENERATION_DB_CLEAN_SIDECARS");
         for (File sidecar : databaseFiles(file)) {
             if (sidecar.equals(file) || !sidecar.exists()) continue;
             if (!sidecar.delete() && sidecar.exists())
                 throw new IOException("database sidecar could not be removed");
         }
+        ScanFailure.at("GENERATION_DB_DIR_SYNC");
         syncDirectory(file.getParentFile());
     }
 
@@ -865,13 +895,16 @@ final class DataGeneration {
             byte[] bytes = new JSONObject().put("version", 1).put("generation", generation)
                 .toString().getBytes(StandardCharsets.UTF_8);
             output.write(bytes);
+            ScanFailure.at("GENERATION_MANIFEST_WRITE_SYNC");
             output.getFD().sync();
+            ScanFailure.at("GENERATION_MANIFEST_FINISH");
             atomic.finishWrite(output);
             output = null;
         } catch (Exception failure) {
             if (output != null) atomic.failWrite(output);
             throw failure;
         }
+        ScanFailure.at("GENERATION_MANIFEST_VERIFY");
         Manifest selected = readManifest(root);
         if (selected == null || !generation.equals(selected.generation))
             throw new IOException("generation selector was not published");
@@ -880,8 +913,10 @@ final class DataGeneration {
     }
 
     private static void syncManifest(Context root, PublishHook hook) throws Exception {
+        ScanFailure.at("GENERATION_MANIFEST_SYNC");
         if (hook != null) hook.at(PublishPoint.BEFORE_MANIFEST_SYNC);
         syncFile(manifestFile(root));
+        ScanFailure.at("GENERATION_MANIFEST_DIR_SYNC");
         syncDirectory(root.getNoBackupFilesDir());
         pruneOldGenerations(root);
     }
