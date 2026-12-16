@@ -2,10 +2,16 @@ package com.ashkanrafiee.balance;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.database.DatabaseUtils;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteException;
 
 import org.json.JSONObject;
 import org.json.JSONArray;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -62,13 +68,98 @@ final class DottedAccountMigration {
     /** Per-call failure seam; no global mutable hook survives a data reset. */
     static boolean ensure(Context context, DataGeneration.PublishHook hook) throws Exception {
         synchronized (BalanceData.class) {
-            if (DataGeneration.dataPrefs(context).getBoolean(KEY_COMPLETE, false)) return false;
+            ScanFailure.at("DOTTED_RESOLVE");
+            Context active = DataGeneration.context(context);
+            SharedPreferences prefs = active.getSharedPreferences(BalanceData.PREFS_DATA,
+                Context.MODE_PRIVATE);
+            if (prefs.getBoolean(KEY_COMPLETE, false)) return false;
+            ScanFailure.at("DOTTED_CHECK_EMPTY");
+            if (isFresh(active, prefs)) {
+                ScanFailure.at("DOTTED_FRESH_MARKER");
+                if (!prefs.edit().putBoolean(KEY_COMPLETE, true).commit()) {
+                    // Even a failed commit updates SharedPreferences' in-memory map.
+                    prefs.edit().remove(KEY_COMPLETE).commit();
+                    throw new Exception("account migration marker could not be saved");
+                }
+                return false;
+            }
+            ScanFailure.at("DOTTED_BEGIN_STAGE");
             try (DataGeneration.Stage stage = DataGeneration.beginStage(context)) {
                 stage.setPublishHookForTests(hook);
                 boolean changed = normalizeStage(stage.context());
+                ScanFailure.at("DOTTED_PUBLISH");
                 stage.publish();
                 return changed;
             }
+        }
+    }
+
+    /** Prove absence before writing directly. Any unknown data preference (including a generation
+     * selector), legacy page, receipt or orphan DB sidecar keeps the normal staged checks. */
+    static boolean isFresh(Context active, SharedPreferences prefs) throws IOException {
+        Map<String, ?> values = prefs.getAll();
+        Object owner = values.get(CommitmentStore.KEY_COMMITMENT_STORE_TOKEN);
+        if (!values.isEmpty() && (values.size() != 1 || !(owner instanceof String)
+                || ((String) owner).isEmpty())) return false;
+        for (String file : entries(active.getFilesDir()))
+            if (file.startsWith("transactions_page_v2_")) return false;
+        File noBackup = active.getNoBackupFilesDir();
+        for (String name : entries(noBackup)) {
+            if (name.equals("balance_transactions.present") || name.equals("balance_sources.present")
+                    || name.startsWith(DataGeneration.MANIFEST_NAME)) return false;
+            // Aborting a stage removes the child, not its parent.
+            if (name.equals(DataGeneration.GENERATIONS_DIRECTORY)
+                    && entries(new File(noBackup, name)).length != 0) return false;
+        }
+        ScanFailure.at("DOTTED_CHECK_DATABASES");
+        File commitments = active.getDatabasePath(CommitmentStore.DB_NAME);
+        if (commitments == null) throw new IOException("database path unavailable");
+        File directory = commitments.getParentFile();
+        for (String name : entries(directory)) {
+            if (name.startsWith(TransactionStore.DB_NAME) || name.startsWith(MetadataStore.DB_NAME)
+                    || name.startsWith(SourceStore.DB_NAME)) return false;
+            if (!name.startsWith(CommitmentStore.DB_NAME)) continue;
+            if (owner == null) return false;
+            if (name.equals(CommitmentStore.DB_NAME)) continue;
+            if (!name.equals(CommitmentStore.DB_NAME + "-journal")) return false;
+            ScanFailure.at("DOTTED_CHECK_JOURNAL");
+            if (!inactiveJournal(new File(directory, name))) return false;
+        }
+        if (owner == null) return true;
+        // The dashboard can initialize commitments before the first scan. Inspect only; never
+        // let the default SQLite corruption handler delete a suspect store during this probe.
+        if (!commitments.isFile()) return false;
+        ScanFailure.at("DOTTED_CHECK_COMMITMENTS");
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(commitments.getPath(), null,
+                SQLiteDatabase.OPEN_READONLY, ignored -> {
+                    throw new SQLiteException("commitment database is corrupt; preserved");
+                })) {
+            return DatabaseUtils.queryNumEntries(db, CommitmentStore.TABLE) == 0
+                && DatabaseUtils.queryNumEntries(db, CommitmentStore.SETTLEMENT_TABLE) == 0
+                && DatabaseUtils.queryNumEntries(db, "store_meta", "key='owner' AND value=?",
+                    new String[]{(String) owner}) == 1
+                && DatabaseUtils.queryNumEntries(db, "store_meta",
+                    "key LIKE 'deleted:%' OR key='legacy_digest'") == 0;
+        } catch (SQLiteException uncertain) {
+            return false;
+        }
+    }
+
+    private static String[] entries(File directory) throws IOException {
+        String[] names = directory == null ? null : directory.list();
+        if (names == null) throw new IOException("migration directory unavailable");
+        return names;
+    }
+
+    // SQLite PERSIST invalidates the 28-byte rollback header but retains the file and body.
+    private static boolean inactiveJournal(File journal) throws IOException {
+        if (!journal.isFile()) return false;
+        try (FileInputStream input = new FileInputStream(journal)) {
+            long size = input.getChannel().size();
+            if (size == 0) return true;
+            if (size < 28) return false;
+            for (int i = 0; i < 28; i++) if (input.read() != 0) return false;
+            return true;
         }
     }
 
@@ -76,17 +167,25 @@ final class DottedAccountMigration {
      * Old backups can reintroduce padded accounts and orphan metadata independently of scans. */
     static boolean normalizeStage(Context stage) throws Exception {
         synchronized (BalanceData.class) {
+            ScanFailure.at("DOTTED_STAGE_PREFS");
             boolean initial = !DataGeneration.dataPrefs(stage).getBoolean(KEY_COMPLETE, false);
+            ScanFailure.at("DOTTED_BALANCES");
             boolean changed = normalizeBalances(stage);
+            ScanFailure.at("DOTTED_TRANSACTIONS");
             changed |= TransactionStore.normalizeDottedAccounts(stage);
             // Old originals are archives after this first copy, not a standing instruction to
             // repopulate a note/tag the user later cleared. Restore handles selected incoming rows.
             if (initial) {
+                ScanFailure.at("DOTTED_METADATA");
                 changed |= MetadataStore.copyNormalizedDottedKeys(stage);
+                ScanFailure.at("DOTTED_RESIDUALS");
                 changed |= normalizeResiduals(stage);
             }
+            ScanFailure.at("DOTTED_RECENT_MOVEMENTS");
             changed |= normalizeCache(stage, BalanceData.KEY_RECENT_MOVEMENTS, true);
+            ScanFailure.at("DOTTED_HISTORY_BALANCE");
             changed |= normalizeCache(stage, BalanceData.KEY_HISTORY_LAST_BALANCE, false);
+            ScanFailure.at("DOTTED_STAGE_MARKER");
             SharedPreferences.Editor editor = DataGeneration.dataPrefs(stage).edit()
                 .putBoolean(KEY_COMPLETE, true);
             if (!editor.commit()) throw new Exception("account migration marker could not be saved");
