@@ -12,6 +12,7 @@ final class ScanFailure {
     private final ScanFailure parent;
     private Operation operation = Operation.UNKNOWN;
     private String causes = "NONE";
+    private String database = "";
 
     private ScanFailure(ScanFailure parent) { this.parent = parent; }
 
@@ -31,13 +32,32 @@ final class ScanFailure {
         }
     }
 
+    // Both loops checkpoint the same stores. Identify the failing copy without recording paths.
+    static void database(String name, boolean publishing) {
+        ScanFailure current = CURRENT.get();
+        if (current == null) return;
+        String store = switch (name) {
+            case TransactionStore.DB_NAME -> "TRANSACTIONS";
+            case SourceStore.DB_NAME -> "SOURCES";
+            case MetadataStore.DB_NAME -> "METADATA";
+            case CommitmentStore.DB_NAME -> "COMMITMENTS";
+            default -> "";
+        };
+        current.database = store.isEmpty() ? "" : (publishing ? ",PUBLISH_" : ",COPY_") + store;
+    }
+
+    static void databaseDone() {
+        ScanFailure current = CURRENT.get();
+        if (current != null) current.database = "";
+    }
+
     // Fixed platform names only. Vendor and app-specific classes can have arbitrary names.
     private static final Pattern TYPE = Pattern.compile(
         "NONE|OTHER|SCRATCH|ErrnoException(:[0-9]{1,4})?|KeyStoreException:[0-9]{1,4}|"
         + "SQLite(DatabaseCorrupt|DatabaseLocked|TableLocked|CantOpenDatabase|Full"
         + "|ReadOnlyDatabase|Constraint|Abort|BlobTooBig|AccessPerm|OutOfMemory|BindOrColumnIndexOutOfRange"
         + "|DatatypeMismatch|Done|Misuse)?Exception|SQLiteDiskIOException|"
-        + "(Security|FileNotFound|EOF|ClassCast|IllegalState|IllegalArgument|NullPointer"
+        + "(Security|FileNotFound|SyncFailed|EOF|ClassCast|IllegalState|IllegalArgument|NullPointer"
         + "|NumberFormat|IndexOutOfBounds|ArrayIndexOutOfBounds|Interrupted|Runtime|UnsupportedOperation"
         + "|Cancellation|OperationCanceled|CursorIndexOutOfBounds|CursorWindowAllocation|StaleData"
         + "|DeadObject|Remote|TransactionTooLarge|JSON|GeneralSecurity|KeyStore|UnrecoverableKey"
@@ -80,12 +100,14 @@ final class ScanFailure {
         while (outer.parent != null) outer = outer.parent;
         return "," + current.operation.name() + "," + current.causes + ","
             + ScanDiagnostics.appVersionCode(context) + "," + Build.VERSION.SDK_INT + "," + storage
-            + "," + (outer == current ? "UNKNOWN" : outer.operation.name());
+            + "," + (outer == current ? "UNKNOWN" : outer.operation.name()) + current.database;
     }
 
     static String describe(String[] fields) {
         if (fields.length == 4) return "";
-        if (fields.length != 10
+        if (fields.length == 11 && !fields[10].matches(
+                "(COPY|PUBLISH)_(TRANSACTIONS|SOURCES|METADATA|COMMITMENTS)")) return null;
+        if ((fields.length != 10 && fields.length != 11)
                 || !fields[6].matches("[0-9]{1,9}") || !fields[7].matches("[0-9]{1,3}")
                 || !fields[8].matches("LOW|NORMAL|UNKNOWN")) return null;
         try {
@@ -99,7 +121,8 @@ final class ScanFailure {
         for (String type : causes) if (!TYPE.matcher(type).matches()) return null;
         return ", operation=" + fields[4] + ", causes=" + fields[5]
             + ", failure_build=" + fields[6] + ", failure_api=" + fields[7]
-            + ", free_space_64MiB=" + fields[8] + ", caller=" + fields[9];
+            + ", free_space_64MiB=" + fields[8] + ", caller=" + fields[9]
+            + (fields.length == 11 ? ", database=" + fields[10] : "");
     }
 
     enum Operation {

@@ -189,6 +189,17 @@ public class DottedAccountFreshInstallTest {
             } catch (IOException expected) {
                 assertEquals("database journal was not closed", expected.getMessage());
             }
+            Context granted = new android.content.ContextWrapper(context) {
+                @Override public int checkSelfPermission(String permission) {
+                    return android.content.pm.PackageManager.PERMISSION_GRANTED;
+                }
+            };
+            assertEquals(BalanceData.ScanOutcome.Status.SAVE_ERROR,
+                BalanceData.scanSmsOutcome(granted, new java.util.LinkedHashMap<>(), null).status);
+            String report = ScanSupportDetails.report(context);
+            assertTrue(report, report.contains("operation=GENERATION_DB_VERIFY_JOURNAL, causes=IOException"));
+            assertTrue(report, report.contains("database=COPY_METADATA"));
+            assertFalse(report.contains(journal.getName()));
             assertFalse(DataGeneration.manifestFileForTests(context).exists());
             org.junit.Assert.assertArrayEquals(header, java.nio.file.Files.readAllBytes(journal.toPath()));
         } finally {

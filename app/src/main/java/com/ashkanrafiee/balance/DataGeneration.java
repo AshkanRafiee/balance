@@ -634,6 +634,7 @@ final class DataGeneration {
         private void copyDatabases() throws Exception {
             File targetDirectory = context.getDatabasePath("unused").getParentFile();
             for (String name : DATABASES) {
+                ScanFailure.database(name, false);
                 ScanFailure.at(Operation.GENERATION_CHECK_SOURCE_DB);
                 File source = active.getDatabasePath(name);
                 File target = new File(targetDirectory, name);
@@ -652,6 +653,7 @@ final class DataGeneration {
                 ScanFailure.at(Operation.GENERATION_COPY_DB_SYNC);
                 syncFile(target);
             }
+            ScanFailure.databaseDone();
             ScanFailure.at(Operation.GENERATION_COPY_DB_DIR_SYNC);
             syncDirectory(targetDirectory);
         }
@@ -831,10 +833,13 @@ final class DataGeneration {
     private static void checkpointAndSyncDatabases(Context generation) throws Exception {
         File databaseDirectory = generation.getDatabasePath("unused").getParentFile();
         for (String name : DATABASES) {
+            ScanFailure.database(name, true);
+            ScanFailure.at(Operation.GENERATION_PUBLISH_DB_SYNC);
             File file = new File(databaseDirectory, name);
             if (!file.exists()) continue;
             checkpoint(file);
         }
+        ScanFailure.databaseDone();
         ScanFailure.at(Operation.GENERATION_PUBLISH_DB_SYNC);
         syncTree(databaseDirectory);
     }
