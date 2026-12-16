@@ -87,6 +87,31 @@ public class DottedAccountFreshInstallTest {
         assertTrue(leftover.isDirectory());
     }
 
+    @Test public void stagedCopyPreservesRowsAfterSqlitePersistCommit() throws Exception {
+        File file = context.getDatabasePath(CommitmentStore.DB_NAME);
+        try (android.database.sqlite.SQLiteDatabase db =
+                android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null)) {
+            try (android.database.Cursor mode = db.rawQuery("PRAGMA journal_mode=PERSIST", null)) {
+                assertTrue(mode.moveToFirst());
+                assertEquals("persist", mode.getString(0));
+            }
+            db.execSQL("CREATE TABLE sample (value INTEGER)");
+            db.execSQL("INSERT INTO sample VALUES (42)");
+        }
+        File journal = new File(file + "-journal");
+        assertTrue(journal.length() >= 28);
+        assertTrue(DataGeneration.inactiveJournal(journal));
+        try (DataGeneration.Stage stage = DataGeneration.beginStage(context);
+                android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase
+                    .openDatabase(stage.context().getDatabasePath(CommitmentStore.DB_NAME).getPath(),
+                        null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
+            assertEquals(42, android.database.DatabaseUtils.longForQuery(db,
+                "SELECT value FROM sample", null));
+        } finally {
+            context.deleteDatabase(CommitmentStore.DB_NAME);
+        }
+    }
+
     @Test public void uncertainCommitmentJournalOrOwnershipDisallowsBypass() throws Exception {
         assertTrue(CommitmentStore.readCommitments(context).isEmpty());
         File journal = new File(context.getDatabasePath(CommitmentStore.DB_NAME) + "-journal");

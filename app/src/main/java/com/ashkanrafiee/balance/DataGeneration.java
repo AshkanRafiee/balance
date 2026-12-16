@@ -863,7 +863,7 @@ final class DataGeneration {
             throw new IOException("database WAL was not completely checkpointed");
         ScanFailure.at(Operation.GENERATION_DB_VERIFY_JOURNAL);
         File journal = new File(file.getPath() + "-journal");
-        if (journal.exists() && journal.length() != 0)
+        if (journal.exists() && !inactiveJournal(journal))
             throw new IOException("database journal was not closed");
         ScanFailure.at(Operation.GENERATION_DB_SYNC);
         syncFile(file);
@@ -875,6 +875,19 @@ final class DataGeneration {
         }
         ScanFailure.at(Operation.GENERATION_DB_DIR_SYNC);
         syncDirectory(file.getParentFile());
+    }
+
+    // SQLite PERSIST invalidates the 28-byte rollback header but retains the file and body.
+    // Only accept a completely zeroed header. Leave truncated or suspect journals untouched.
+    static boolean inactiveJournal(File journal) throws IOException {
+        if (!journal.isFile()) return false;
+        try (FileInputStream input = new FileInputStream(journal)) {
+            long size = input.getChannel().size();
+            if (size == 0) return true;
+            if (size < 28) return false;
+            for (int i = 0; i < 28; i++) if (input.read() != 0) return false;
+            return true;
+        }
     }
 
     private static File[] databaseFiles(File database) {

@@ -12,7 +12,6 @@ import org.json.JSONObject;
 import org.json.JSONArray;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -125,7 +124,7 @@ final class DottedAccountMigration {
             if (name.equals(CommitmentStore.DB_NAME)) continue;
             if (!name.equals(CommitmentStore.DB_NAME + "-journal")) return false;
             ScanFailure.at(Operation.DOTTED_CHECK_JOURNAL);
-            if (!inactiveJournal(new File(directory, name))) return false;
+            if (!DataGeneration.inactiveJournal(new File(directory, name))) return false;
         }
         if (owner == null) return true;
         // The dashboard can initialize commitments before the first scan. Inspect only; never
@@ -151,18 +150,6 @@ final class DottedAccountMigration {
         String[] names = directory == null ? null : directory.list();
         if (names == null) throw new IOException("migration directory unavailable");
         return names;
-    }
-
-    // SQLite PERSIST invalidates the 28-byte rollback header but retains the file and body.
-    private static boolean inactiveJournal(File journal) throws IOException {
-        if (!journal.isFile()) return false;
-        try (FileInputStream input = new FileInputStream(journal)) {
-            long size = input.getChannel().size();
-            if (size == 0) return true;
-            if (size < 28) return false;
-            for (int i = 0; i < 28; i++) if (input.read() != 0) return false;
-            return true;
-        }
     }
 
     /** Called inside restore's existing stage even if the local one-time marker is already set.
