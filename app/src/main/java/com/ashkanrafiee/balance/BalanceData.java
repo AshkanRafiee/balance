@@ -344,13 +344,17 @@ final class BalanceData {
     static String decryptStorePayload(String blob) throws Exception { return decrypt(blob); }
 
     static LinkedHashMap<String, Bank> read(Context context) {
+        ScanFailure.at("RESET_CHECK_PENDING");
         ensureResetComplete(context);
         LinkedHashMap<String, Bank> map = new LinkedHashMap<>();
         try {
+            ScanFailure.at("BALANCE_READ_STORE");
             String stored = DataGeneration.dataPrefs(context).getString(KEY_BALANCES, null);
             if (stored == null) return map;
             boolean legacy = stored.indexOf('{') == 0;
+            ScanFailure.at("BALANCE_DECRYPT");
             String json = legacy ? stored : decrypt(stored);
+            ScanFailure.at("BALANCE_PARSE_STORE");
             map = parse(json);
             if (legacy && !map.isEmpty()) write(context, map);
         } catch (Exception e) {
@@ -436,10 +440,13 @@ final class BalanceData {
     static boolean writeTransactions(Context context, List<Transaction> txs) {
         try {
             if (txs == null) return false;
+            ScanFailure.at("HISTORY_REPLACE_TRANSACTIONS");
             if (!TransactionStore.replace(context, txs)) return false;
+            ScanFailure.at("HISTORY_CLEAR_OLD_PAGES");
             clearPagedTransactions(context);
             return true;
         } catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "writeTransactions failed", e);
             return false;
         }
@@ -1081,21 +1088,29 @@ final class BalanceData {
     private static boolean write(Context context, LinkedHashMap<String, Bank> map,
             Bank expectedRemoval) {
         try {
+            ScanFailure.at("BALANCE_READ_EXISTING");
             String existing = DataGeneration.dataPrefs(context).getString(KEY_BALANCES, null);
+            ScanFailure.at("BALANCE_COMPARE_EXISTING");
             if (map.isEmpty() && existing != null) {
                 boolean legacy = existing.indexOf('{') == 0;
                 String json = legacy ? existing : decrypt(existing);
                 boolean alreadyEmpty = json.matches("[ \\t\\r\\n]*\\{[ \\t\\r\\n]*\\}[ \\t\\r\\n]*");
                 if (!alreadyEmpty && !isOnlyRetractedBalance(json, expectedRemoval)) {
+                    ScanFailure.at("BALANCE_REJECT_EMPTY");
                     Log.w(TAG, "refusing to persist empty balances over existing data");
                     return false;
                 }
                 if (alreadyEmpty && !legacy) return true;
             } else if (existing != null && balancesEqual(map, existing)) return true;
+            ScanFailure.at("BALANCE_SERIALIZE");
             String json = serialize(map);
+            ScanFailure.at("BALANCE_ENCRYPT");
+            String encrypted = encrypt(json);
+            ScanFailure.at("BALANCE_COMMIT");
             return DataGeneration.dataPrefs(context).edit()
-                .putString(KEY_BALANCES, encrypt(json)).commit();
+                .putString(KEY_BALANCES, encrypted).commit();
         } catch (Exception e) {
+            ScanFailure.caught(e);
             // Parser exceptions may embed plaintext financial values; never put them in logs.
             Log.w(TAG, "balance write failed");
             return false;
@@ -1148,16 +1163,19 @@ final class BalanceData {
      *  with everything else — keeping them would only leave entries nothing points at. */
     static void reset(Context context, boolean alsoNotes) {
         synchronized (BalanceData.class) {
+            ScanFailure.at("RESET_READ_MARKER");
             SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
             boolean effectiveAlsoNotes = alsoNotes
                 || (prefs.getBoolean(KEY_RESET_IN_PROGRESS, false)
                     && prefs.getBoolean(KEY_RESET_ALSO_NOTES, false));
+            ScanFailure.at("RESET_WRITE_MARKER");
             if (!prefs.edit().putBoolean(KEY_RESET_IN_PROGRESS, true)
                     .putBoolean(KEY_RESET_ALSO_NOTES, effectiveAlsoNotes).commit()) {
                 throw new IllegalStateException("reset marker could not be persisted");
             }
             completeReset(context, effectiveAlsoNotes);
         }
+        ScanFailure.at("RESET_REMINDERS");
         CommitmentReminders.afterReset(context);
     }
 
@@ -1195,6 +1213,7 @@ final class BalanceData {
     /** Retries cleanup before either scan reads its stores. A full history scan alone is not
      *  enough: it deliberately preserves deleted-message orphans, which a reset must discard. */
     private static boolean recoverReset(Context context) {
+        ScanFailure.at("RESET_RECOVER_MARKER");
         SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
         if (!prefs.getBoolean(KEY_RESET_IN_PROGRESS, false)) return false;
         boolean alsoNotes = prefs.getBoolean(KEY_RESET_ALSO_NOTES, false);
@@ -1202,6 +1221,7 @@ final class BalanceData {
             completeReset(context, alsoNotes);
             return true;
         } catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "interrupted reset cleanup failed; retrying on the next scan", e);
             return false;
         }
@@ -1209,36 +1229,44 @@ final class BalanceData {
 
     /** Performs the idempotent cleanup and clears the marker only after every step commits. */
     private static void completeReset(Context context, boolean alsoNotes) {
+        ScanFailure.at("RESET_HISTORY_WARMUP");
         HistoryWarmup.invalidate();
         try {
+            ScanFailure.at("RESET_EXPORT_STAGING");
             CsvExportStaging.sweepOrphans(context);
         } catch (java.io.IOException failure) {
             throw new IllegalStateException("CSV staging reset failed", failure);
         }
+        ScanFailure.at("RESET_PREPARE_GENERATION");
         DataGeneration.prepareReset(context, alsoNotes);
         try {
+            ScanFailure.at("RESET_COMMITMENTS");
             if (!CommitmentStore.clear(context))
                 throw new IllegalStateException("commitment reset returned false");
         } catch (Exception e) {
             throw new IllegalStateException("commitment reset failed", e);
         }
         try {
+            ScanFailure.at("RESET_TRANSACTIONS");
             TransactionStore.clear(context);
         } catch (Exception e) {
             throw new IllegalStateException("transaction reset failed", e);
         }
         try {
+            ScanFailure.at("RESET_METADATA");
             if (!MetadataStore.reset(context, alsoNotes))
                 throw new IllegalStateException("metadata reset returned false");
         } catch (Exception e) {
             throw new IllegalStateException("metadata reset failed", e);
         }
         try {
+            ScanFailure.at("RESET_SOURCES");
             SourceStore.clear(context);
         } catch (Exception e) {
             throw new IllegalStateException("source reset failed", e);
         }
         try {
+            ScanFailure.at("RESET_DATA_PREFS");
             android.content.SharedPreferences.Editor data =
                 DataGeneration.dataPrefs(context).edit()
                     .remove(KEY_BALANCES).remove(KEY_TRANSACTIONS)
@@ -1252,13 +1280,18 @@ final class BalanceData {
             data.remove(KEY_SOURCE_PENDING_BALANCE).remove(KEY_SOURCE_PENDING_HISTORY);
             data.remove(KEY_BLU_BALANCE_REPAIR_RETRY).remove(KEY_BLU_HISTORY_REPAIR_RETRY);
             data.remove(KEY_BLU_DEFERRED_HISTORY);
+            ScanFailure.at("RESET_COMMIT_DATA");
             if (!data.commit()) throw new IllegalStateException("data reset cleanup failed");
+            ScanFailure.at("RESET_TRANSACTION_PAGES");
             removeOldTransactionPagesForReset(context);
+            ScanFailure.at("RESET_ROLLBACK_GENERATIONS");
             DataGeneration.clearRollbackGenerations(context);
+            ScanFailure.at("RESET_LEGACY_DATA");
             DataGeneration.clearLegacyRootData(context);
         } catch (Exception e) {
             throw new IllegalStateException("data reset failed", e);
         }
+        ScanFailure.at("RESET_SCAN_PREFS");
         SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
         if (!prefs.edit()
             .remove(KEY_SCANNED_THROUGH)
@@ -1284,6 +1317,7 @@ final class BalanceData {
             .commit()) {
             // A failed commit may already change SharedPreferences' in-memory view. Keep scans in
             // recovery mode in this process too, as well as after a restart.
+            ScanFailure.at("RESET_RESTORE_MARKER");
             prefs.edit().putBoolean(KEY_RESET_IN_PROGRESS, true)
                 .putBoolean(KEY_RESET_ALSO_NOTES, alsoNotes).commit();
             throw new IllegalStateException("reset preference cleanup failed");
@@ -1657,35 +1691,50 @@ final class BalanceData {
 
     static synchronized ScanOutcome scanSmsOutcome(Context context,
             LinkedHashMap<String, Bank> saved, WorkProgress progress) {
+        DeferredFailure deferred = new DeferredFailure();
+        ScanFailure.begin();
         Attempt attempt = new Attempt(context, Pass.BALANCE);
+        ScanFailure.at("BALANCE_OPEN_SCRATCH");
         try (ScanMessageBodies bodies = new ScanMessageBodies(context)) {
-            return attempt.finish(scanSmsChecked(context, saved, progress, bodies, attempt));
+            return attempt.finish(scanSmsChecked(context, saved, progress, bodies, attempt, deferred));
         } catch (ScanMessageBodies.Failure e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "balance scan temporary storage failed", e);
             return attempt.finish(new ScanOutcome(ScanOutcome.Status.SCRATCH_ERROR, 0));
         } catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "balance scan could not complete", e);
             return attempt.finish(new ScanOutcome(attempt.failureStatus(), 0));
+        } finally {
+            deferred.restore();
+            ScanFailure.clear();
         }
     }
 
     private static ScanOutcome scanSmsChecked(Context context, LinkedHashMap<String, Bank> saved,
-            WorkProgress progress, ScanMessageBodies bodies, Attempt attempt) throws Exception {
+            WorkProgress progress, ScanMessageBodies bodies, Attempt attempt,
+            DeferredFailure deferred) throws Exception {
+        ScanFailure.at("BALANCE_CHECK_PERMISSION");
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
             return new ScanOutcome(ScanOutcome.Status.NO_ACCESS, 0);
+        ScanFailure.at("BALANCE_CHECK_RESET");
         boolean resetWasPending = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
             .getBoolean(KEY_RESET_IN_PROGRESS, false);
         if (resetWasPending && !recoverReset(context))
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         boolean accountsMigrated;
+        ScanFailure.at("BALANCE_MIGRATE_ACCOUNTS");
         try { accountsMigrated = DottedAccountMigration.ensure(context); }
         catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "account migration failed", e);
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         }
+        ScanFailure.at("BALANCE_READING_PROGRESS");
         if (progress != null) progress.stage(R.string.scan_stage_reading);
         attempt.stage(Stage.READING_DATA);
         LinkedHashMap<String, Bank> current = read(context);
+        ScanFailure.at("BALANCE_READ_CHECKPOINT");
         SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
         long watermark = prefs.getLong(KEY_SCANNED_THROUGH, 0);
         long cursorDate = prefs.getLong(KEY_SCANNED_RAW_THROUGH, watermark);
@@ -1699,6 +1748,7 @@ final class BalanceData {
         // rescan, which re-reads the whole inbox and re-pins the watermark under the current clock.
         long now = System.currentTimeMillis();
         boolean rulesChanged = prefs.getInt(KEY_RULES_VERSION, -1) != rulesVersion;
+        ScanFailure.at("BALANCE_CHECK_RETRIES");
         boolean full = resetWasPending || watermark == 0 || watermark > now || rulesChanged
             || campaignRepairDue(context, KEY_BLU_BALANCE_REPAIR_RETRY, now)
             || retrySourceEvidence(context, KEY_SOURCE_PENDING_BALANCE,
@@ -1729,6 +1779,7 @@ final class BalanceData {
         List<SourceEvidence> sourceRows = new ArrayList<>();
         boolean scanSucceeded = true;
         attempt.stage(Stage.READING_INBOX);
+        ScanFailure.at("BALANCE_QUERY_INBOX");
         try (Cursor cursor = context.getContentResolver().query(
             Telephony.Sms.Inbox.CONTENT_URI,
             new String[]{Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE,
@@ -1737,7 +1788,10 @@ final class BalanceData {
             if (cursor == null) {
                 scanSucceeded = false;
             } else {
-                while (cursor.moveToNext()) {
+                while (true) {
+                    ScanFailure.at("INBOX_MOVE_CURSOR");
+                    if (!cursor.moveToNext()) break;
+                    ScanFailure.at("BALANCE_READ_ROW");
                     long rawArrival = cursor.getLong(2);
                     long rowId = cursor.getLong(3);
                     long arrival = Math.min(rawArrival, now);
@@ -1751,18 +1805,24 @@ final class BalanceData {
                         newestId = rowId;
                     }
                     String sender = cursor.getString(0);
+                    ScanFailure.at("BALANCE_RESOLVE_SENDER");
                     String bank = BankRules.resolve(sender);
                     if (bank == null) continue;
+                    ScanFailure.at("BALANCE_READ_BODY");
                     String body = cursor.getString(1);
                     // Keep the provider's stable timestamp for evidence identity. The clamped
                     // value above remains the scan watermark/event-time input, so a future-dated
                     // SMS cannot create a new physical source row on every later scan.
+                    ScanFailure.at("BALANCE_STAGE_BODY");
                     SourceEvidence evidence = new SourceEvidence(sender, bodies.stage(body), rawArrival);
                     sourceRows.add(evidence);
+                    ScanFailure.at("BALANCE_EXTRACT_AMOUNT");
                     long value = extract(bank, body);
                     if (value < 0) continue;
+                    ScanFailure.at("BALANCE_PARSE_DATE");
                     long eventDate = MessageDate.eventTime(body, arrival, BankRules.calendar(bank));
                     evidence.balanceBank = bank;
+                    ScanFailure.at("BALANCE_PARSE_ACCOUNT");
                     evidence.balanceAccount = BankRules.extractAccount(bank, body);
                     evidence.balanceDate = eventDate;
                     evidence.balance = value;
@@ -1774,6 +1834,7 @@ final class BalanceData {
         } catch (ScanMessageBodies.Failure e) {
             throw e;
         } catch (Exception e) {
+            ScanFailure.caught(e);
             scanSucceeded = false;
             Log.w(TAG, "scan failed", e);
         }
@@ -1784,11 +1845,13 @@ final class BalanceData {
         boolean campaignLookupFailed = false;
         if (full) {
             try {
+                ScanFailure.at("BALANCE_REPAIR_CAMPAIGN");
                 retractedCampaignBalance = retractBluCampaignBalance(
                     context, current, rowsByKey, sourceRows, now);
             } catch (ScanMessageBodies.Failure e) {
                 throw e;
             } catch (Exception e) {
+                deferred.capture(e);
                 campaignLookupFailed = true;
                 Log.w(TAG, "Blu balance campaign evidence unavailable");
             }
@@ -1796,9 +1859,11 @@ final class BalanceData {
         // Wepod only recently gained account keys. Its newest SMS may already be gone from the
         // inbox, so upgrade a source-proven retained snapshot before the legacy-slot cleanup can
         // replace it with an older message (possibly belonging to a different account).
+        ScanFailure.at("BALANCE_MIGRATE_RETAINED");
         if (full)
             matched += Math.max(0, migrateRetainedAccountBalance(
                 context, current, sourceRows, now, "Wepod", false));
+        ScanFailure.at("BALANCE_CHECK_MIGRATION");
         boolean retryZamin = prefs.getBoolean(KEY_ZAMIN_BALANCE_RETRY, false);
         int zaminMigration = full || retryZamin
             ? migrateRetainedAccountBalance(context, current, sourceRows, now, "Zamin", rulesChanged) : 0;
@@ -1808,6 +1873,7 @@ final class BalanceData {
         // kept next to — and summed with — the new per-account slots. Banks with no account-bearing
         // message in the inbox keep their plain slot untouched, and composite keys are never removed
         // here because they are not names of banks.
+        ScanFailure.at("BALANCE_SPLIT_ACCOUNTS");
         if (full) {
             Set<String> splitBanks = new HashSet<>();
             for (String k : rowsByKey.keySet()) {
@@ -1820,12 +1886,14 @@ final class BalanceData {
             if (!splitBanks.isEmpty()) current.keySet().removeIf(splitBanks::contains);
         }
 
+        ScanFailure.at("BALANCE_SOURCE_REPLACEMENTS");
         Map<SourceEvidence, String> balanceReplacements = full
             ? balanceSourceReplacements(context, current, sourceRows) : java.util.Collections.emptyMap();
         attempt.stage(Stage.RECONCILING);
         Map<String, Bank> balanceSnapshots = full ? new HashMap<>(current) : java.util.Collections.emptyMap();
         // An empty full scan cannot rebuild the shared window. Keep it available for History,
         // even when there are no saved Balance cards. Incremental scans can still migrate it.
+        ScanFailure.at("BALANCE_READ_WINDOW");
         boolean hasBalanceRows = !rowsByKey.isEmpty();
         boolean updateWindow = hasBalanceRows || (!full && windowNeedsMigration(context));
         Map<String, List<Reconcile.Entry>> windows = full ? new HashMap<>()
@@ -1838,9 +1906,12 @@ final class BalanceData {
             // balance chain, so a fee and its transfer that the bank sent in the wrong order are seen
             // in their true order instead of by arrival time.
             Map<String, String> sigSender = new HashMap<>();
+            ScanFailure.at("BALANCE_MERGE_WINDOW");
             List<Reconcile.Entry> merged = mergedForWindow(windows.get(key), rows, sigSender, bank);
+            ScanFailure.at("BALANCE_RECONCILE");
             List<Reconcile.Entry> chain = reconcile(merged);
 
+            ScanFailure.at("BALANCE_SELECT_LATEST");
             Object[] newestArr = newestRow(rows);
             Reconcile.Entry chosen = null;
             String chosenSender = null;
@@ -1871,6 +1942,7 @@ final class BalanceData {
                         && (Long) newestArr[2] == chosen.date);
                 if ("Zamin".equals(bank) && existing != null && existing.account != null
                         && chosen.date == existing.date && chosen.balance != existing.amount) {
+                    ScanFailure.at("BALANCE_VERIFY_ARRIVAL");
                     changed = zaminBalanceArrivedLater(context, existing, key, chosen, sourceRows);
                 }
                 // A rules reparse may correct the same physical source to an earlier date or a
@@ -1907,21 +1979,26 @@ final class BalanceData {
                         accountOfKey(key)));
                 }
             }
+            ScanFailure.at("BALANCE_PRUNE_WINDOW");
             windows.put(key, pruneSortedWindow(merged));
         }
         if (retractedCampaignBalance != null && !current.containsKey("Blu")) matched++;
+        ScanFailure.at("BALANCE_CHECK_SCRATCH");
         bodies.check();
         attempt.stage(Stage.VERIFYING_SOURCE);
         boolean sourceOk = captureSources(context, sourceRows, BankRules.VERSION,
-            KEY_SOURCE_PENDING_BALANCE, KEY_SOURCE_FAILURE_BALANCE);
+            KEY_SOURCE_PENDING_BALANCE, KEY_SOURCE_FAILURE_BALANCE, deferred);
         boolean campaignRepairPending = campaignLookupFailed && current.get("Blu") == previousBlu;
+        ScanFailure.at("BALANCE_SOURCE_RETRY");
         boolean holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_BALANCE, sourceOk)
             || (zaminMigration < 0 && rowsByKey.containsKey("Zamin"));
         boolean emptyFullScan = full && !hasBalanceRows && !current.isEmpty();
         sourceRows.clear();
         rowsByKey.clear();
+        ScanFailure.at("BALANCE_CLOSE_SCRATCH");
         bodies.close();
         attempt.stage(Stage.WRITING_DATA);
+        ScanFailure.at("BALANCE_SAVING_PROGRESS");
         if (progress != null) progress.stage(R.string.scan_stage_saving);
         if (!write(context, current, retractedCampaignBalance)
                 || (full && !hasBalanceRows && !encryptLegacyScanCache(context, KEY_RECENT_MOVEMENTS))
@@ -1931,6 +2008,7 @@ final class BalanceData {
                 now, campaignRepairPending)) return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         // A saved-source migration can retry without rescanning the inbox. Its failures must
         // not create a pending inbox identity for a message that is no longer there.
+        ScanFailure.at("BALANCE_SAVE_MIGRATION_RETRY");
         if (zaminMigration < 0 && !retryZamin) {
             if (!prefs.edit().putBoolean(KEY_ZAMIN_BALANCE_RETRY, true).commit())
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
@@ -1942,6 +2020,7 @@ final class BalanceData {
         // stale (the messages they came from are gone, or the SMS store is not available yet) and
         // the rebuild must be retried on the next open instead of being marked as done.
         if (!emptyFullScan) {
+            ScanFailure.at("BALANCE_SAVE_CHECKPOINT");
             SharedPreferences.Editor editor = prefs.edit().putInt(KEY_RULES_VERSION, rulesVersion);
             boolean cursorAdvanced = !holdWatermark
                 && (newestRaw > cursorDate
@@ -1954,8 +2033,12 @@ final class BalanceData {
             if (holdWatermark) editor.remove(KEY_RULES_VERSION);
             if (!editor.commit()) return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         }
+        ScanFailure.at("BALANCE_COPY_RESULT");
         saved.clear();
         saved.putAll(current);
+        if (!sourceOk) ScanFailure.at("BALANCE_SOURCES_PENDING");
+        else if (campaignRepairPending) ScanFailure.at("BALANCE_REPAIR_CAMPAIGN");
+        if (!sourceOk || campaignRepairPending) deferred.restore();
         return new ScanOutcome(sourceOk && !campaignRepairPending ? ScanOutcome.Status.SUCCESS
             : ScanOutcome.Status.SOURCE_ERROR, matched);
     }
@@ -1992,6 +2075,7 @@ final class BalanceData {
 
     private static boolean recordCampaignRepairRetry(Context context, String key, long now,
             boolean pending) {
+        ScanFailure.at("SAVE_CAMPAIGN_RETRY");
         SharedPreferences prefs = DataGeneration.dataPrefs(context);
         if (pending)
             return prefs.edit().putLong(key, now + SOURCE_RECOVERY_INTERVAL_MS).commit();
@@ -2820,6 +2904,7 @@ final class BalanceData {
      *  replay. Once readable, retry at most every five minutes; explicit re-read still retries now. */
     private static boolean retrySourceEvidence(Context context, String pendingKey,
             String failureKey, String retryKey) {
+        ScanFailure.at("SOURCE_CHECK_RETRY");
         SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
         try {
             if (pendingSources(context, pendingKey, failureKey).isEmpty()) return false;
@@ -2829,10 +2914,12 @@ final class BalanceData {
         long now = System.currentTimeMillis();
         if (prefs.getLong(retryKey, 0) > now) return false;
         try {
+            ScanFailure.at("SOURCE_PROBE_STORE");
             SourceStore.runInTransaction(context, editor -> null);
         } catch (Exception e) {
             return false;
         }
+        ScanFailure.at("SOURCE_SAVE_RETRY");
         if (!prefs.edit().putLong(retryKey, now + SOURCE_RECOVERY_INTERVAL_MS).commit())
             throw new IllegalStateException("source recovery checkpoint could not be saved");
         return true;
@@ -2875,21 +2962,42 @@ final class BalanceData {
     }
 
     private static boolean saveDeferredBluHistory(Context context, Set<String> pending) {
+        ScanFailure.at("HISTORY_SAVE_DEFERRED");
         SharedPreferences.Editor editor = DataGeneration.dataPrefs(context).edit();
         if (pending.isEmpty()) return editor.remove(KEY_BLU_DEFERRED_HISTORY).commit();
         try {
             return editor.putString(KEY_BLU_DEFERRED_HISTORY,
                 encrypt(new JSONArray(pending).toString())).commit();
         } catch (Exception e) {
+            ScanFailure.caught(e);
             return false;
+        }
+    }
+
+    /** A recoverable failure can precede many successful writes. Keep its sanitized details
+     *  in the parent scope while core work continues, so a fatal write error can take priority. */
+    private static final class DeferredFailure {
+        private boolean saved;
+
+        void capture(Exception e) {
+            if (saved) return;
+            ScanFailure.caught(e);
+            ScanFailure.begin();
+            saved = true;
+        }
+
+        void restore() {
+            if (saved) ScanFailure.clear();
+            saved = false;
         }
     }
 
     /** Best-effort source writes, but durable incomplete status even when core cursors advance. */
     private static boolean captureSources(Context context, List<SourceEvidence> sources,
-            int parserRevision, String pendingKey, String failureKey) {
+            int parserRevision, String pendingKey, String failureKey, DeferredFailure deferred) {
         final Set<String> pending;
         try {
+            ScanFailure.at("SOURCE_READ_PENDING");
             pending = pendingSources(context, pendingKey, failureKey);
         } catch (Exception e) {
             throw new IllegalStateException("pending source evidence could not be read", e);
@@ -2897,11 +3005,13 @@ final class BalanceData {
         if (sources != null && !sources.isEmpty()) {
             java.util.BitSet skipped = null;
             try {
+                ScanFailure.at("SOURCE_BEGIN_BATCH");
                 skipped = SourceStore.runInTransaction(context, editor -> {
                     java.util.BitSet uncaptured = new java.util.BitSet();
                     int index = 0;
                     for (SourceEvidence evidence : sources) {
                         int row = index++;
+                        ScanFailure.at("SOURCE_CAPTURE_MESSAGE");
                         SourceStore.Source source = editor.capture(evidence.sender, evidence.body(),
                             evidence.arrival, BankRules.VERSION);
                         if (source == null) {
@@ -2909,19 +3019,25 @@ final class BalanceData {
                             continue;
                         }
                         if (evidence.balance != null) {
+                            ScanFailure.at("SOURCE_OBSERVE_BALANCE");
                             editor.observeBalance(source, parserRevision, evidence.balanceBank,
                                 evidence.balanceAccount, evidence.balanceDate, evidence.balance);
                         }
-                        if (evidence.transaction != null)
+                        if (evidence.transaction != null) {
+                            ScanFailure.at("SOURCE_OBSERVE_TRANSACTION");
                             editor.observeTransaction(source, parserRevision, evidence.transaction);
+                        }
                     }
+                    ScanFailure.at("SOURCE_COMMIT_BATCH");
                     return uncaptured;
                 });
             } catch (ScanMessageBodies.Failure e) {
                 throw e;
             } catch (Exception e) {
+                deferred.capture(e);
                 Log.w(TAG, "source batch capture failed; continuing core scan", e);
             }
+            ScanFailure.at("SOURCE_RECONCILE_PENDING");
             if (skipped == null) {
                 // The store failed the batch; include every row, even those visited before failure.
                 for (SourceEvidence evidence : sources) pending.add(sourceRecoveryIdentity(evidence));
@@ -2939,6 +3055,7 @@ final class BalanceData {
             }
         }
         try {
+            ScanFailure.at("SOURCE_SAVE_PENDING");
             SharedPreferences data = DataGeneration.dataPrefs(context);
             if (!pending.isEmpty() || data.contains(pendingKey)) {
                 JSONArray array = new JSONArray();
@@ -2984,33 +3101,46 @@ final class BalanceData {
     }
 
     static synchronized ScanOutcome scanHistoryOutcome(Context context, WorkProgress progress) {
+        DeferredFailure deferred = new DeferredFailure();
+        ScanFailure.begin();
         Attempt attempt = new Attempt(context, Pass.HISTORY);
+        ScanFailure.at("HISTORY_OPEN_SCRATCH");
         try (ScanMessageBodies bodies = new ScanMessageBodies(context)) {
-            return attempt.finish(scanHistoryChecked(context, progress, bodies, attempt));
+            return attempt.finish(scanHistoryChecked(context, progress, bodies, attempt, deferred));
         } catch (ScanMessageBodies.Failure e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "history scan temporary storage failed", e);
             return attempt.finish(new ScanOutcome(ScanOutcome.Status.SCRATCH_ERROR, 0));
         } catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "history scan could not complete", e);
             return attempt.finish(new ScanOutcome(attempt.failureStatus(), 0));
+        } finally {
+            deferred.restore();
+            ScanFailure.clear();
         }
     }
 
     private static ScanOutcome scanHistoryChecked(Context context, WorkProgress progress,
-            ScanMessageBodies bodies, Attempt attempt) {
+            ScanMessageBodies bodies, Attempt attempt, DeferredFailure deferred) {
+        ScanFailure.at("HISTORY_CHECK_PERMISSION");
         if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
             return new ScanOutcome(ScanOutcome.Status.NO_ACCESS, 0);
         if (HISTORY_SCANNING) return new ScanOutcome(ScanOutcome.Status.BUSY, 0);
+        ScanFailure.at("HISTORY_CHECK_RESET");
         boolean resetWasPending = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
             .getBoolean(KEY_RESET_IN_PROGRESS, false);
         if (resetWasPending && !recoverReset(context))
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         boolean accountsMigrated;
+        ScanFailure.at("HISTORY_MIGRATE_ACCOUNTS");
         try { accountsMigrated = DottedAccountMigration.ensure(context); }
         catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "account migration failed", e);
             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         }
+        ScanFailure.at("HISTORY_READING_PROGRESS");
         if (progress != null) progress.stage(R.string.scan_stage_reading);
         HISTORY_SCANNING = true;
         boolean completed = false;
@@ -3028,8 +3158,10 @@ final class BalanceData {
         boolean sourcesSaved = true;
         try {
             List<Transaction> stored = null;
+            ScanFailure.at("HISTORY_READ_DEFERRED");
             Set<String> deferredBlu = readDeferredBluHistory(context);
             Set<String> completedBlu = new HashSet<>();
+            ScanFailure.at("HISTORY_READ_CHECKPOINT");
             SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
             long hwm = prefs.getLong(KEY_HISTORY_THROUGH, 0);
             long cursorDate = prefs.getLong(KEY_HISTORY_RAW_THROUGH, hwm);
@@ -3041,6 +3173,7 @@ final class BalanceData {
             int rulesVersion = historyRulesVersion();
             boolean historyUpgradePending = prefs.getInt(KEY_HISTORY_RULES_VERSION, -1) != rulesVersion
                 || prefs.getInt(KEY_HISTORY_SCHEMA, -1) != HISTORY_SCHEMA;
+            ScanFailure.at("HISTORY_CHECK_RETRIES");
             boolean full = resetWasPending || hwm == 0 || hwm > now
                 || historyUpgradePending
                 || campaignRepairDue(context, KEY_BLU_HISTORY_REPAIR_RETRY, now)
@@ -3088,6 +3221,7 @@ final class BalanceData {
             boolean deferEmptyHistoryUpgrade = false;
             SharedPreferences.Editor emptyHistoryBluSeed = null;
             attempt.stage(Stage.READING_INBOX);
+            ScanFailure.at("HISTORY_QUERY_INBOX");
             try (Cursor cursor = context.getContentResolver().query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 new String[]{Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE,
@@ -3100,7 +3234,9 @@ final class BalanceData {
                 List<Object[]> rows = new ArrayList<>();
                 List<SourceEvidence> sourceRows = new ArrayList<>();
                 boolean hasUsableInboxBalance = false;
-                while (cursor.moveToNext()) {
+                while (true) {
+                    ScanFailure.at("INBOX_MOVE_CURSOR");
+                    if (!cursor.moveToNext()) break;
                     // Two clocks, deliberately. `arrival` is when the phone received the message and
                     // is the only one that can say whether this row is new to us, so it alone feeds
                     // `newest` and therefore the incremental watermark. The date the movement carries
@@ -3108,6 +3244,7 @@ final class BalanceData {
                     // and dates the stored transaction — otherwise a message that arrived three weeks
                     // late is filed three weeks late, and the period it belongs to is left looking
                     // short of money the app is already holding.
+                    ScanFailure.at("HISTORY_READ_ROW");
                     long rawArrival = cursor.getLong(2);
                     long rowId = cursor.getLong(3);
                     long arrival = Math.min(rawArrival, now);
@@ -3118,27 +3255,34 @@ final class BalanceData {
                         newestId = rowId;
                     }
                     String sender = cursor.getString(0);
+                    ScanFailure.at("HISTORY_RESOLVE_SENDER");
                     String bank = BankRules.resolve(sender);
                     if (bank == null) continue;
+                    ScanFailure.at("HISTORY_READ_BODY");
                     String body = cursor.getString(1);
+                    ScanFailure.at("HISTORY_STAGE_BODY");
                     SourceEvidence evidence = new SourceEvidence(sender, bodies.stage(body), rawArrival);
                     sourceRows.add(evidence);
                     // Retain unsupported products for diagnostics, but do not let them split a
                     // supported account's adjacent reconciliation rows or influence its delta seed.
+                    ScanFailure.at("HISTORY_FILTER_MESSAGE");
                     if (!BankRules.acceptsBalance(bank, body)) continue;
                     if (full && !hasUsableInboxBalance && extract(body) >= 0)
                         hasUsableInboxBalance = true;
+                    ScanFailure.at("HISTORY_PARSE_DATE");
                     rows.add(new Object[]{bank, sender, evidence.bodyRef,
                         MessageDate.eventTime(body, arrival, BankRules.calendar(bank)), evidence});
                 }
                 BluHistoryRepair bluRepair = new BluHistoryRepair();
                 attempt.stage(Stage.READING_DATA);
                 if (full) {
+                    ScanFailure.at("HISTORY_READ_TRANSACTIONS");
                     stored = readTransactions(context);
                     // Notices are archived, but without a usable inbox balance the full pass
                     // cannot rebuild the caches.
                     // Defer parser upgrades independently of the bounded source retry.
                     if (!hasUsableInboxBalance) {
+                        ScanFailure.at("HISTORY_CHECK_EMPTY_CACHE");
                         SharedPreferences data = DataGeneration.dataPrefs(context);
                         preserveEmptyHistoryCaches = !stored.isEmpty()
                             || prefs.contains(KEY_HISTORY_THROUGH)
@@ -3157,6 +3301,7 @@ final class BalanceData {
                         }
                         // Persist the need for another full scan before a successful archive or
                         // source retry can clear the marker that triggered this one.
+                        ScanFailure.at("HISTORY_DEFER_UPGRADE");
                         if (deferEmptyHistoryUpgrade && (prefs.contains(KEY_HISTORY_RULES_VERSION)
                                 || prefs.contains(KEY_HISTORY_SCHEMA))
                                 && !prefs.edit().remove(KEY_HISTORY_RULES_VERSION)
@@ -3167,21 +3312,25 @@ final class BalanceData {
                     }
                     try {
                         attempt.stage(Stage.VERIFYING_SOURCE);
+                        ScanFailure.at("HISTORY_REPAIR_CAMPAIGN");
                         bluRepair = repairBluCampaignHistory(context, stored, sourceRows, rows,
                             deferredBlu, now, bodies, historyUpgradePending);
                         completedBlu.addAll(bluRepair.completedDeferred);
                     } catch (ScanMessageBodies.Failure e) {
                         throw e;
                     } catch (Exception e) {
+                        deferred.capture(e);
                         campaignEvidenceReadable = false;
                         Log.w(TAG, "Blu history campaign evidence unavailable");
                     }
+                    ScanFailure.at("HISTORY_CHECK_SCRATCH");
                     bodies.check();
                     historyRepaired = bluRepair.removed || !bluRepair.correctedDates.isEmpty();
                     if (preserveEmptyHistoryCaches && !bluRepair.seeds.isEmpty()) {
                         attempt.stage(Stage.READING_DATA);
                         // An archive repair may update Blu's seed without rebuilding other banks'
                         // seeds or the recent window. An older seed may replace a proven false one.
+                        ScanFailure.at("HISTORY_READ_REPAIR_SEED");
                         SharedPreferences data = DataGeneration.dataPrefs(context);
                         try {
                             String raw = data.getString(KEY_HISTORY_LAST_BALANCE, null);
@@ -3199,10 +3348,12 @@ final class BalanceData {
                                         || seed.getValue() != BLU_CAMPAIGN_FALSE_BALANCE))) {
                                 seeds.put("Blu", new JSONObject().put("b", seed.getValue())
                                     .put("d", seed.getKey()));
+                                ScanFailure.at("HISTORY_ENCRYPT_REPAIR_SEED");
                                 emptyHistoryBluSeed = data.edit().putString(KEY_HISTORY_LAST_BALANCE,
                                     encrypt(seeds.toString()));
                             }
                         } catch (Exception e) {
+                            ScanFailure.caught(e);
                             failed = true;
                             Log.w(TAG, "Blu history seed repair could not be prepared");
                             return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
@@ -3212,8 +3363,10 @@ final class BalanceData {
                 if (rows.isEmpty()) {
                     attempt.stage(Stage.VERIFYING_SOURCE);
                     sourcesSaved = captureSources(context, sourceRows, rulesVersion,
-                        KEY_SOURCE_PENDING_HISTORY, KEY_SOURCE_FAILURE_HISTORY);
+                        KEY_SOURCE_PENDING_HISTORY, KEY_SOURCE_FAILURE_HISTORY, deferred);
+                    ScanFailure.at("HISTORY_CLOSE_SCRATCH");
                     bodies.close();
+                    ScanFailure.at("HISTORY_SOURCE_RETRY");
                     holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_HISTORY,
                         sourcesSaved);
                 }
@@ -3222,20 +3375,27 @@ final class BalanceData {
                     // Most no-new-message refreshes have no queued metadata at all. Checking the
                     // encrypted preference presence first keeps them from reading the whole
                     // transaction store twice just to discover there is nothing to drain.
+                    ScanFailure.at("HISTORY_CHECK_MIGRATIONS");
                     if (hasPendingMetadataMigrations(context,
                             KEY_PENDING_TRANSACTION_METADATA_MIGRATIONS)
                             || hasPendingMetadataMigrations(context,
                                 KEY_PENDING_RESIDUAL_NOTE_MIGRATIONS)) {
+                        ScanFailure.at("HISTORY_READ_TRANSACTIONS");
                         if (stored == null) stored = readTransactions(context);
+                        ScanFailure.at("HISTORY_MIGRATE_METADATA");
                         textChanged |= completePendingTransactionMetadataMigrations(context, stored);
+                        ScanFailure.at("HISTORY_MIGRATE_NOTES");
                         textChanged |= completePendingResidualNoteMigrations(context, stored);
                     }
-                    textChanged |= refreshPendingMerchants(context, prefs);
+                    ScanFailure.at("HISTORY_RETRY_MERCHANTS");
+                    textChanged |= refreshPendingMerchants(context, prefs, deferred);
                     attempt.stage(Stage.WRITING_DATA);
                     if (full) {
                         Map<String, Long> balances = new HashMap<>();
                         Map<String, Long> dates = new HashMap<>();
+                        ScanFailure.at("HISTORY_RESTORE_SEED");
                         bluRepair.restoreSeed(balances, dates);
+                        ScanFailure.at("HISTORY_SAVE_REPAIR_SEED");
                         if ((emptyHistoryBluSeed != null && !emptyHistoryBluSeed.commit())
                                 || (bluRepair.removed && !writeTransactions(context, stored))
                                 || (!preserveEmptyHistoryCaches
@@ -3250,6 +3410,7 @@ final class BalanceData {
                         }
                     }
                     completed = true;
+                    ScanFailure.at("HISTORY_SAVE_EMPTY_CHECKPOINT");
                     SharedPreferences.Editor emptyEditor = prefs.edit();
                     boolean advanceCheckpoint = !holdWatermark && !deferEmptyHistoryUpgrade;
                     if (advanceCheckpoint && full) {
@@ -3265,19 +3426,25 @@ final class BalanceData {
                     }
                     if (!emptyEditor.commit())
                         return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
-                    return historyCompletion(context, sourcesSaved && campaignEvidenceReadable, 0);
+                    return historyCompletion(context, sourcesSaved && campaignEvidenceReadable, 0, deferred);
                 }
                 attempt.stage(Stage.READING_DATA);
+                ScanFailure.at("HISTORY_READ_TRANSACTIONS");
                 if (stored == null) stored = readTransactions(context);
                 Map<String, Map<Long, NavigableSet<Long>>> missingBalanceDates = new HashMap<>();
                 attempt.stage(Stage.VERIFYING_SOURCE);
+                ScanFailure.at("HISTORY_READ_PRIOR_PARSES");
                 Map<String, List<Transaction>> priorParses = full && !stored.isEmpty()
                     ? priorTransactionParses(context, sourceRows, stored, missingBalanceDates, now)
                     : java.util.Collections.emptyMap();
+                ScanFailure.at("HISTORY_CHECK_SCRATCH");
                 bodies.check();
                 attempt.stage(Stage.READING_DATA);
+                ScanFailure.at("HISTORY_MIGRATE_METADATA");
                 textChanged |= completePendingTransactionMetadataMigrations(context, stored);
+                ScanFailure.at("HISTORY_MIGRATE_NOTES");
                 textChanged |= completePendingResidualNoteMigrations(context, stored);
+                ScanFailure.at("HISTORY_READ_NOTES");
                 Map<String, String> notes = readNotes(context);
                 Set<String> residualNoteKeys = new LinkedHashSet<>();
                 for (String key : notes.keySet()) {
@@ -3287,7 +3454,9 @@ final class BalanceData {
                 // provenance read just because the feature exists.
                 if (!residualNoteKeys.isEmpty()) {
                     Map<String, Residual> residualsByKey = new LinkedHashMap<>();
+                    ScanFailure.at("HISTORY_READ_NOTE_PROVENANCE");
                     residualsByKey.putAll(readResidualNoteProvenance(context));
+                    ScanFailure.at("HISTORY_MATCH_RESIDUALS");
                     for (Residual residual : Residual.between(stored))
                         residualsByKey.put(residualNoteKey(residual), residual);
                     for (String key : residualNoteKeys) {
@@ -3299,6 +3468,7 @@ final class BalanceData {
                 // An ordinary one-message refresh can search the validated ledger once per
                 // lookup rather than allocating three history-sized indexes.
                 attempt.stage(Stage.RECONCILING);
+                ScanFailure.at("HISTORY_INDEX_MOVEMENTS");
                 boolean singleIncrementalRow = !full && rows.size() == 1;
                 if (!full && !singleIncrementalRow) {
                     for (Transaction t : stored) {
@@ -3309,8 +3479,11 @@ final class BalanceData {
                 // Oldest first, so the balance-delta fallback chain below follows time. On a full scan
                 // the chain starts from the oldest kept message; on an incremental scan it is seeded
                 // from the last balance persisted by the previous scan.
+                ScanFailure.at("HISTORY_SORT_MESSAGES");
                 rows.sort((a, b) -> Long.compare((Long) a[3], (Long) b[3]));
+                ScanFailure.at("HISTORY_LOAD_SEEDS");
                 lastBalance = full ? new HashMap<>() : loadLastBalances(context);
+                ScanFailure.at("HISTORY_LOAD_SEED_DATES");
                 lastBalanceDates = full ? new HashMap<>() : loadLastBalanceDates(context);
                 if (!full) {
                     // Pre-date-cache installations can recover a conservative lower bound from
@@ -3325,6 +3498,7 @@ final class BalanceData {
                     }
                     lastBalanceDates.putAll(recoveredDates);
                 }
+                ScanFailure.at("HISTORY_INDEX_REPLAYS");
                 Map<String, List<Transaction>> replayByContent = new HashMap<>();
                 if (!full && !singleIncrementalRow) for (Transaction old : stored) {
                     if (old.content != null)
@@ -3334,10 +3508,12 @@ final class BalanceData {
                 // Group this scan's rows by bank, merge each bank's movements into its recent-window,
                 // and reconcile the balance chains, so a fee and its transfer that arrived in the wrong
                 // order are processed (and stored) in their true order instead of by arrival time.
+                ScanFailure.at("HISTORY_GROUP_MESSAGES");
                 Map<String, List<Object[]>> rowsByBank = new LinkedHashMap<>();
                 for (Object[] row : rows) {
                     rowsByBank.computeIfAbsent(rowCompositeKey(row), k -> new ArrayList<>()).add(row);
                 }
+                ScanFailure.at("HISTORY_READ_WINDOW");
                 windows = full ? new HashMap<>() : loadRecentMovements(context);
                 Map<String, Map<String, Integer>> chainPosByBank = new LinkedHashMap<>();
                 Map<String, List<Reconcile.Entry>> chainByBank = new LinkedHashMap<>();
@@ -3345,8 +3521,10 @@ final class BalanceData {
                     String key = e.getKey();
                     // History rows carry [bank, sender, body, date]; the window merger reads them as
                     // [sender, body, date] (the layout scanSms builds), so rebind before merging.
+                    ScanFailure.at("HISTORY_MERGE_WINDOW");
                     List<Reconcile.Entry> merged = mergedForWindow(windows.get(key),
                         senderBodyDate(e.getValue()), null, bankOfKey(e.getKey()));
+                    ScanFailure.at("HISTORY_RECONCILE");
                     List<Reconcile.Entry> chain = reconcile(merged);
                     if (chain != null && !chain.isEmpty()) {
                         chainByBank.put(key, chain);
@@ -3361,6 +3539,7 @@ final class BalanceData {
                 }
                 // Reorder the date-sorted rows so that adjacent same-bank movements known to a unique
                 // chain appear in their true order. Everything else keeps its current relative order.
+                ScanFailure.at("HISTORY_REORDER_CHAINS");
                 rows = reorderByChains(rows, chainPosByBank);
 
                 attempt.stage(Stage.PROCESSING_MESSAGES);
@@ -3370,6 +3549,7 @@ final class BalanceData {
                 Map<String, Map<Long, NavigableSet<Long>>> visibleBalanceDates = null;
                 Map<String, Object[]> newSeedRows = new HashMap<>();
                 Map<String, NavigableMap<Long, List<Transaction>>> retainedMovementsByDate = null;
+                ScanFailure.at("HISTORY_CHECK_DEFERRED");
                 boolean matchOldAccountless = full && stored.stream().anyMatch(old -> old.account == null);
                 boolean deferBluDeltas = !campaignEvidenceReadable
                     || (!full && DataGeneration.dataPrefs(context).contains(KEY_BLU_HISTORY_REPAIR_RETRY));
@@ -3378,8 +3558,10 @@ final class BalanceData {
                     Object[] row = rows.get(rowIndex);
                     String bank = (String) row[0];
                     String sender = (String) row[1];
+                    ScanFailure.at("HISTORY_READ_SCRATCH");
                     String body = ScanMessageBodies.read(row[2]);
                     long date = (Long) row[3];
+                    ScanFailure.at("HISTORY_RESOLVE_ACCOUNT");
                     String key = rowCompositeKey(row);
                     long balanceDate = date;
                     List<Reconcile.Entry> rowChain = chainByBank.get(key);
@@ -3396,19 +3578,21 @@ final class BalanceData {
                     Long seedDate = lastBalanceDates.get(key);
                     boolean canDelta = last != null && (seedDate == null || date >= seedDate);
                     SourceEvidence evidence = (SourceEvidence) row[4];
+                    ScanFailure.at("HISTORY_CHECK_REPLAY");
                     String repairEvent = (!bluRepair.reparsed.isEmpty() || !bluRepair.distinctDeliveries.isEmpty())
                             && "Blu".equals(bank)
                         ? bluRepairEventKey(sender, body, date) : null;
                     boolean override = bluRepair.reparsed.containsKey(repairEvent);
                     String pendingBlu = "Blu".equals(key) && !deferredBlu.isEmpty()
                         ? sourceRecoveryIdentity(evidence) : null;
-                    boolean deferred = !override && "Blu".equals(key)
+                    boolean deferredMovement = !override && "Blu".equals(key)
                         && (deferBluDeltas || (pendingBlu != null && deferredBlu.contains(pendingBlu)))
                         && extractTransaction(body) == null;
+                    ScanFailure.at("HISTORY_PARSE_MOVEMENT");
                     Transaction t = override ? bluRepair.reparsed.get(repairEvent)
-                        : deferred ? null : parseMovement(bank, sender, body, date,
+                        : deferredMovement ? null : parseMovement(bank, sender, body, date,
                             canDelta, last != null ? last : 0);
-                    if (deferred) {
+                    if (deferredMovement) {
                         long stated = extract(bank, body);
                         if (stated >= 0 && parseMovement(bank, sender, body, date, true,
                                 stated == 0 ? 1 : 0) != null)
@@ -3416,10 +3600,11 @@ final class BalanceData {
                     } else if (pendingBlu != null && (override || t != null)) {
                         completedBlu.add(pendingBlu);
                     }
-                    if (t == null && !override && !deferred) {
+                    if (t == null && !override && !deferredMovement) {
                         // A previously committed delta movement can parse to zero against its own
                         // saved balance on retry. Recover that exact source's retained movement so
                         // reasons/channels and source observations can still complete.
+                        ScanFailure.at("HISTORY_MATCH_REPLAY");
                         String replayContent = contentHash(sender, body);
                         List<Transaction> replay = singleIncrementalRow && replayContent != null
                             ? stored : replayByContent.get(replayContent);
@@ -3431,6 +3616,7 @@ final class BalanceData {
                             }
                         }
                     }
+                    ScanFailure.at("HISTORY_MATCH_PRIOR_PARSE");
                     List<Transaction> prior = t != null && !priorParses.isEmpty()
                         ? priorParses.get(physicalMessageKey(sender, body, evidence.arrival)) : null;
                     boolean newSeed = false;
@@ -3493,6 +3679,7 @@ final class BalanceData {
                         // Keep short-window redeliveries local-first, but always finish metadata and
                         // balance processing. A retry after the transaction commit must repair the
                         // remaining stores rather than skipping them with the duplicate row.
+                        ScanFailure.at("HISTORY_DEDUPLICATE");
                         String legacyKey = legacyEntryKey(t);
                         Transaction duplicate = singleIncrementalRow
                             ? findStoredDuplicate(stored, t, legacyKey) : findMovement(seenMovements, t);
@@ -3531,10 +3718,12 @@ final class BalanceData {
                         // reason is only ever stored against a movement the history really holds; it
                         // is collected under the note key and written beside the notes, so a user note
                         // is never what lands in this map.
+                        ScanFailure.at("HISTORY_EXTRACT_REASON");
                         String reason = BankRules.extractReason(bank, body);
                         if (reason != null) detectedReasons.put(noteKey(t), reason);
                         // The channel the bank stated, off the same message and under the same rules:
                         // recorded only where the movement above was kept, in a store of its own.
+                        ScanFailure.at("HISTORY_EXTRACT_CHANNEL");
                         String channel = BankRules.extractChannel(bank, body);
                         if (channel != null) detectedChannels.put(noteKey(t), channel);
                         if (keep) {
@@ -3552,6 +3741,7 @@ final class BalanceData {
                     // Remember the last stated balance per bank so the next movement can be measured
                     // against it, across scans. OTP messages and balance-less prompts return -1 here
                     // and leave the chain untouched.
+                    ScanFailure.at("HISTORY_UPDATE_SEED");
                     long bal = extract(bank, body);
                     if (bal >= 0 && (seedDate == null || balanceDate >= seedDate)) {
                         lastBalance.put(key, bal);
@@ -3579,10 +3769,12 @@ final class BalanceData {
                 }
                 attempt.stage(Stage.VERIFYING_SOURCE);
                 boolean sourcesCaptured = captureSources(context, sourceRows, rulesVersion,
-                    KEY_SOURCE_PENDING_HISTORY, KEY_SOURCE_FAILURE_HISTORY);
+                    KEY_SOURCE_PENDING_HISTORY, KEY_SOURCE_FAILURE_HISTORY, deferred);
                 sourceRows.clear();
+                ScanFailure.at("HISTORY_CLOSE_SCRATCH");
                 bodies.close();
                 sourcesSaved = sourcesCaptured;
+                ScanFailure.at("HISTORY_SOURCE_RETRY");
                 holdWatermark = holdForSourceRetry(prefs, KEY_SOURCE_FAILURE_HISTORY, sourcesCaptured);
                 attempt.stage(Stage.RECONCILING);
                 // Chain banks: keep the balance chain end correct when the true-newest movement was not
@@ -3590,6 +3782,7 @@ final class BalanceData {
                 // chain members relative to their already-stored siblings when part of the pair was
                 // recorded earlier (split scans). A full re-scan additionally reorders any stored
                 // entries the arrival order previously put back-to-front.
+                ScanFailure.at("HISTORY_PLACE_CHAINS");
                 for (Map.Entry<String, List<Reconcile.Entry>> e : chainByBank.entrySet()) {
                     String key = e.getKey();
                     List<Reconcile.Entry> chain = e.getValue();
@@ -3625,6 +3818,7 @@ final class BalanceData {
                         placed.addAll(bySig.values());
                     }
                 }
+                ScanFailure.at("HISTORY_RETAIN_SEEDS");
                 if (full) retainUnseenHistorySeeds(context, lastBalance, lastBalanceDates);
                 // Full re-scan: the inbox is authoritative under the current rules, so rebuild the stored history
                 // from this scan's parses and keep every stored entry that no fresh parse can claim.
@@ -3640,6 +3834,7 @@ final class BalanceData {
                 // Incremental scan: append the remaining fresh transactions newest-first, preserving
                 // the append order earlier versions produced. Chain placements above already wrote
                 // their entries at the correct position relative to their stored siblings.
+                ScanFailure.at("HISTORY_REBUILD");
                 if (full && stored.isEmpty()) {
                     // There is no old parse to reconcile on a first scan. Keep the normal order
                     // and chain placement without building indexes for an empty merge partner.
@@ -3677,6 +3872,7 @@ final class BalanceData {
                         }
                     }
                     if (weakClaims.size() < stored.size()) {
+                        ScanFailure.at("HISTORY_MATCH_REPARSES");
                         Map<Transaction, Transaction> fallbackReplacements = unambiguousReparseReplacements(
                             stored, fresh, weakClaims, new HashSet<>(metadataReplacements.values()));
                         identityClaimed.addAll(fallbackReplacements.keySet());
@@ -3701,6 +3897,7 @@ final class BalanceData {
                     // era could distinguish (this also covers stored legacy sig-less entries).
                     Set<Transaction> accountTwins = new HashSet<>();
                     Map<Transaction, Transaction> twinOf = new HashMap<>();
+                    ScanFailure.at("HISTORY_MATCH_ACCOUNTS");
                     if (!freeByFresh.isEmpty()) {
                         Map<String, Transaction> byContent = new HashMap<>();
                         Map<String, Transaction> byDigest = new HashMap<>();
@@ -3739,6 +3936,7 @@ final class BalanceData {
                     // claim takes the same-moment sibling whose amount matches first — the strongest
                     // thing a legacy sig-less entry could distinguish.
                     Map<String, java.util.ArrayDeque<Transaction>> budgetPool = new HashMap<>();
+                    ScanFailure.at("HISTORY_RETAIN_UNSEEN");
                     if (!budget.isEmpty()) {
                         Set<Transaction> pairedFresh = new HashSet<>(metadataReplacements.values());
                         pairedFresh.addAll(twinOf.values());
@@ -3799,6 +3997,7 @@ final class BalanceData {
                         }
                         rebuilt.add(t);
                     }
+                    ScanFailure.at("HISTORY_REORDER_STORED");
                     reorderStoredByChains(rebuilt, chainPosByBank);
                     stored = rebuilt;
                     transactionsChanged = true;
@@ -3810,6 +4009,7 @@ final class BalanceData {
                         }
                     }
                 } else {
+                    ScanFailure.at("HISTORY_MERGE_NEW");
                     appendOnly = placed.isEmpty();
                     for (int i = fresh.size() - 1; i >= 0; i--) {
                         if (placed.contains(fresh.get(i))) continue;
@@ -3819,41 +4019,51 @@ final class BalanceData {
                     if (!notedResiduals.isEmpty()) residualCandidates.addAll(fresh);
                 }
                 attempt.stage(Stage.WRITING_DATA);
-                if (!stageTransactionMetadataMigrations(context, metadataReplacements, stored, full))
-                    throw new Exception("transaction metadata migration could not be staged");
+                ScanFailure.at("HISTORY_STAGE_METADATA");
+                if (!stageTransactionMetadataMigrations(context, metadataReplacements, stored, full)) {
+                    failed = true;
+                    return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
+                }
                 // Authorization messages are not movements. Once the final stored transaction list
                 // is known, attach only uniquely matched merchant evidence from the encrypted source
                 // store. This also handles an OTP and its confirmation arriving in separate scans.
                 attempt.stage(Stage.VERIFYING_SOURCE);
+                ScanFailure.at("HISTORY_DETECT_MERCHANTS");
                 merchantEvidenceReadable = sourcesCaptured;
                 if (merchantEvidenceReadable)
                     merchantEvidenceReadable = detectAuthorizationMerchants(context, stored,
-                        detectedMerchants, ambiguousMerchants);
+                        detectedMerchants, ambiguousMerchants, deferred);
                 if (!ambiguousMerchants.isEmpty())
                     detectedMerchants.keySet().removeAll(ambiguousMerchants);
                 // Hold a retry marker until the merchant metadata write has also succeeded. A
                 // source read or metadata-store failure after this point must not be lost merely
                 // because the movement rows themselves were saved.
+                ScanFailure.at("HISTORY_MARK_MERCHANT_RETRY");
                 prefs.edit().putBoolean(KEY_MERCHANT_EVIDENCE_PENDING, true).apply();
                 completed = true;
             } catch (ScanMessageBodies.Failure e) {
                 failed = true;
                 throw e;
             } catch (Exception e) {
+                ScanFailure.caught(e);
                 failed = true;
                 Log.w(TAG, "history scan failed", e);
             }
             if (!completed) return new ScanOutcome(attempt.failureStatus(), added);
             attempt.stage(Stage.WRITING_DATA);
+            ScanFailure.at("HISTORY_SAVING_PROGRESS");
             if (progress != null) progress.stage(R.string.scan_stage_saving);
+            ScanFailure.at("HISTORY_RESOLVE_NOTES");
             Map<String, String> residualAliases = notedResiduals.isEmpty()
                 ? new LinkedHashMap<>()
                 : resolvedResidualNoteAliases(notedResiduals, stored, residualCandidates);
+            ScanFailure.at("HISTORY_STAGE_NOTES");
             if (!residualAliases.isEmpty() && !stageResidualNoteMigrations(context, residualAliases)) {
                 failed = true;
                 completed = false;
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
             }
+            ScanFailure.at("HISTORY_SAVE_REPAIR_SEED");
             if (emptyHistoryBluSeed != null && !emptyHistoryBluSeed.commit()) {
                 failed = true;
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
@@ -3862,10 +4072,12 @@ final class BalanceData {
             if (transactionsChanged) {
                 if (appendOnly) {
                     try {
+                        ScanFailure.at("HISTORY_APPEND_TRANSACTIONS");
                         List<Transaction> appended = new ArrayList<>(fresh);
                         java.util.Collections.reverse(appended);
                         TransactionStore.append(context, appended);
                     } catch (Exception e) {
+                        ScanFailure.caught(e);
                         Log.w(TAG, "transaction append failed", e);
                         transactionsSaved = false;
                     }
@@ -3876,7 +4088,9 @@ final class BalanceData {
                 completed = false;
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
             }
+            ScanFailure.at("HISTORY_MIGRATE_METADATA");
             textChanged |= completePendingTransactionMetadataMigrations(context, stored);
+            ScanFailure.at("HISTORY_MIGRATE_NOTES");
             textChanged |= completePendingResidualNoteMigrations(context, stored);
             if (!preserveEmptyHistoryCaches && windows != null
                     && !saveRecentMovements(context, windows)) {
@@ -3894,19 +4108,25 @@ final class BalanceData {
                 failed = true;
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
             }
+            ScanFailure.at("HISTORY_REMOVE_MERCHANTS");
             boolean merchantsCleared = removeMerchants(context, ambiguousMerchants);
             // The reasons and channels land after the transactions they belong to, so the stores never
             // hold one for a movement that was not written.
+            ScanFailure.at("HISTORY_MERGE_REASONS");
             boolean reasonsChanged = mergeReasons(context, detectedReasons);
+            ScanFailure.at("HISTORY_MERGE_CHANNELS");
             boolean channelsChanged = mergeChannels(context, detectedChannels);
+            ScanFailure.at("HISTORY_SAVE_MERCHANTS");
             boolean replacedMerchants = replaceDetectedMerchants(context, detectedMerchants);
             boolean merchantsChanged = merchantsCleared || replacedMerchants;
+            ScanFailure.at("HISTORY_CLEAR_MERCHANT_RETRY");
             if (merchantEvidenceReadable)
                 prefs.edit().remove(KEY_MERCHANT_EVIDENCE_PENDING).apply();
             // Reasons and channels are only ever recorded beside a movement the scan kept, so when
             // nothing was placed both merges are no-ops; the flags below still guard the gate
             // against that coupling ever changing.
             textChanged |= reasonsChanged || channelsChanged || merchantsChanged;
+            ScanFailure.at("HISTORY_PREPARE_CHECKPOINT");
             SharedPreferences.Editor editor = prefs.edit();
             // Only commit the rules version and watermark when the scan finished cleanly: marking a
             // full rebuild as done (or advancing past rows that failed) would skip the correction
@@ -3923,14 +4143,25 @@ final class BalanceData {
                 editor.putLong(KEY_HISTORY_RAW_THROUGH, newestRaw)
                     .putLong(KEY_HISTORY_ID, newestId);
             }
-            if ((full && !recordCampaignRepairRetry(context, KEY_BLU_HISTORY_REPAIR_RETRY,
-                    now, !campaignEvidenceReadable)) || !editor.commit())
+            if (full && !recordCampaignRepairRetry(context, KEY_BLU_HISTORY_REPAIR_RETRY,
+                    now, !campaignEvidenceReadable))
+                return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
+            ScanFailure.at("HISTORY_SAVE_CHECKPOINT");
+            if (!editor.commit())
                 return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
             return historyCompletion(context,
-                sourcesSaved && merchantEvidenceReadable && campaignEvidenceReadable, added);
+                sourcesSaved && merchantEvidenceReadable && campaignEvidenceReadable, added, deferred);
         } finally {
             HISTORY_SCANNING = false;
-            if (added != 0 || failed || textChanged || historyRepaired) notifyHistoryChanged();
+            if (added != 0 || failed || textChanged || historyRepaired) {
+                // Listeners may read the store before the outer attempt records its result.
+                ScanFailure.begin();
+                try {
+                    notifyHistoryChanged();
+                } finally {
+                    ScanFailure.clear();
+                }
+            }
         }
     }
 
@@ -3956,13 +4187,23 @@ final class BalanceData {
         });
     }
 
-    private static ScanOutcome historyCompletion(Context context, boolean sourcesSaved, int added) {
-        if (!sourcesSaved) return new ScanOutcome(ScanOutcome.Status.SOURCE_ERROR, added);
-        boolean pending = hasPendingMetadataMigrations(context,
-            KEY_PENDING_TRANSACTION_METADATA_MIGRATIONS)
-            || hasPendingMetadataMigrations(context, KEY_PENDING_RESIDUAL_NOTE_MIGRATIONS)
-            || context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
-                .getBoolean(KEY_MERCHANT_EVIDENCE_PENDING, false);
+    private static ScanOutcome historyCompletion(Context context, boolean sourcesSaved, int added,
+            DeferredFailure deferred) {
+        if (!sourcesSaved) {
+            ScanFailure.at("HISTORY_SOURCES_PENDING");
+            deferred.restore();
+            return new ScanOutcome(ScanOutcome.Status.SOURCE_ERROR, added);
+        }
+        ScanFailure.at("HISTORY_PENDING_METADATA");
+        if (hasPendingMetadataMigrations(context, KEY_PENDING_TRANSACTION_METADATA_MIGRATIONS))
+            return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
+        ScanFailure.at("HISTORY_PENDING_NOTES");
+        if (hasPendingMetadataMigrations(context, KEY_PENDING_RESIDUAL_NOTE_MIGRATIONS))
+            return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, added);
+        ScanFailure.at("HISTORY_PENDING_MERCHANTS");
+        boolean pending = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
+            .getBoolean(KEY_MERCHANT_EVIDENCE_PENDING, false);
+        if (pending) deferred.restore();
         return new ScanOutcome(pending ? ScanOutcome.Status.SAVE_ERROR
             : ScanOutcome.Status.SUCCESS, added);
     }
@@ -3973,13 +4214,24 @@ final class BalanceData {
             LinkedHashMap<String, Bank> saved, WorkProgress progress) {
         Attempt preparation = new Attempt(context, Pass.BALANCE);
         preparation.mode(true);
-        if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
-            return preparation.finish(new ScanOutcome(ScanOutcome.Status.NO_ACCESS, 0));
-        preparation.stage(Stage.WRITING_DATA);
-        if (!context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE).edit()
-                .remove(KEY_RULES_VERSION).remove(KEY_HISTORY_RULES_VERSION)
-                .remove(KEY_HISTORY_SCHEMA).commit())
+        ScanFailure.begin();
+        try {
+            ScanFailure.at("REREAD_CHECK_PERMISSION");
+            if (context.checkSelfPermission(Manifest.permission.READ_SMS)
+                    != PackageManager.PERMISSION_GRANTED)
+                return preparation.finish(new ScanOutcome(ScanOutcome.Status.NO_ACCESS, 0));
+            preparation.stage(Stage.WRITING_DATA);
+            ScanFailure.at("REREAD_CLEAR_CHECKPOINTS");
+            if (!context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE).edit()
+                    .remove(KEY_RULES_VERSION).remove(KEY_HISTORY_RULES_VERSION)
+                    .remove(KEY_HISTORY_SCHEMA).commit())
+                return preparation.finish(new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0));
+        } catch (RuntimeException e) {
+            ScanFailure.caught(e);
             return preparation.finish(new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0));
+        } finally {
+            ScanFailure.clear();
+        }
         ScanOutcome balances = scanSmsOutcome(context, saved, progress);
         if (!balances.succeeded()) return balances;
         return scanHistoryOutcome(context, progress).fromHistoryPass(balances.changed);
@@ -4192,8 +4444,10 @@ final class BalanceData {
             // A keep-notes reset or metadata-only restore can leave legacy annotations with no old
             // transaction row to supply a replacement. Reattach only keys with one event candidate.
             Set<String> metadataKeys = new HashSet<>();
+            ScanFailure.at("HISTORY_READ_LEGACY_METADATA");
             try { MetadataStore.forEach(context, 256, row -> metadataKeys.add(row.key)); }
             catch (Exception e) {
+                ScanFailure.caught(e);
                 Log.w(TAG, "legacy metadata lookup failed", e);
                 return false;
             }
@@ -4214,6 +4468,7 @@ final class BalanceData {
         // A legacy content key may have annotated several recurring events. Keep it intact and
         // unattached rather than moving the user's annotation to an arbitrary event.
         aliases.keySet().removeAll(ambiguous);
+        ScanFailure.at("HISTORY_STAGE_METADATA");
         return stagePendingMetadataMigrations(context,
             KEY_PENDING_TRANSACTION_METADATA_MIGRATIONS, aliases, "transaction metadata");
     }
@@ -4228,6 +4483,7 @@ final class BalanceData {
             return DataGeneration.dataPrefs(context).edit()
                 .putString(preferenceKey, encrypt(json)).commit();
         } catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, label + " staging failed", e);
             return false;
         }
@@ -4298,6 +4554,7 @@ final class BalanceData {
             if (residual) removeResidualNoteProvenance(context, ready.keySet());
             return changed;
         } catch (Exception e) {
+            ScanFailure.caught(e);
             // Leave the encrypted queue intact. The next scan retries after the transaction store
             // is readable; neither the source note nor the destination note is discarded here.
             Log.w(TAG, label + " migration failed", e);
@@ -4330,6 +4587,7 @@ final class BalanceData {
             }
             return valid;
         } catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "pending metadata migration read failed", e);
             return new LinkedHashMap<>();
         }
@@ -4350,19 +4608,24 @@ final class BalanceData {
     /** Retries a previously failed source-evidence enrichment pass even when no new inbox rows
      * exist. This prevents a transient encrypted-store read failure from losing a merchant forever
      * when the history watermark has already advanced. */
-    private static boolean refreshPendingMerchants(Context context, SharedPreferences prefs) {
+    private static boolean refreshPendingMerchants(Context context, SharedPreferences prefs,
+            DeferredFailure deferred) {
         if (!prefs.getBoolean(KEY_MERCHANT_EVIDENCE_PENDING, false)) return false;
         try {
+            ScanFailure.at("HISTORY_READ_TRANSACTIONS");
             List<Transaction> stored = readTransactions(context);
             Map<String, String> detected = new LinkedHashMap<>();
             Set<String> ambiguous = new HashSet<>();
-            if (!detectAuthorizationMerchants(context, stored, detected, ambiguous)) return false;
+            ScanFailure.at("HISTORY_RETRY_DETECTION");
+            if (!detectAuthorizationMerchants(context, stored, detected, ambiguous, deferred)) return false;
             detected.keySet().removeAll(ambiguous);
+            ScanFailure.at("HISTORY_RETRY_MERCHANT_SAVE");
             boolean changed = removeMerchants(context, ambiguous);
             changed |= replaceDetectedMerchants(context, detected);
             prefs.edit().remove(KEY_MERCHANT_EVIDENCE_PENDING).apply();
             return changed;
         } catch (Exception e) {
+            deferred.capture(e);
             Log.w(TAG, "pending merchant enrichment failed; will retry", e);
             return false;
         }
@@ -4372,7 +4635,7 @@ final class BalanceData {
      * withdrawals already present in history. Ambiguous transactions or conflicting merchants are
      * intentionally discarded rather than guessed. */
     private static boolean detectAuthorizationMerchants(Context context, List<Transaction> stored,
-            Map<String, String> out, Set<String> ambiguous) {
+            Map<String, String> out, Set<String> ambiguous, DeferredFailure deferred) {
         if (stored == null || stored.isEmpty() || out == null) return true;
         Map<String, Set<String>> candidates = new LinkedHashMap<>();
         List<AuthorizationEvidence> authorizations = new ArrayList<>();
@@ -4396,6 +4659,7 @@ final class BalanceData {
                         ignored -> new ArrayList<>())
                     .add(new SettlementEvidence(source.arrivalTime, transaction)));
         } catch (Exception e) {
+            deferred.capture(e);
             // A source-store failure must not crash or block the core history scan. It does mean the
             // complete evidence set is unavailable, so defer merchant attachment rather than risk a
             // false singleton match from only the current batch.
@@ -5435,6 +5699,8 @@ final class BalanceData {
 
     /** An empty rebuild preserves legacy cache contents exactly, including any dated seeds. */
     private static boolean encryptLegacyScanCache(Context context, String key) {
+        ScanFailure.at(KEY_RECENT_MOVEMENTS.equals(key)
+            ? "ENCRYPT_LEGACY_MOVEMENTS" : "ENCRYPT_LEGACY_SEEDS");
         try {
             SharedPreferences data = DataGeneration.dataPrefs(context);
             String raw = data.getString(key, null);
@@ -5444,6 +5710,7 @@ final class BalanceData {
             // A non-text cache has no plaintext financial record to migrate.
             return true;
         } catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "Legacy scan cache could not be encrypted");
             return false;
         }
@@ -5482,6 +5749,7 @@ final class BalanceData {
     /** Persists the recent-movements window, encrypted like the rest of the data store. */
     private static boolean saveRecentMovements(Context context, Map<String, List<Reconcile.Entry>> map) {
         try {
+            ScanFailure.at("SAVE_RECENT_MOVEMENTS");
             if (map.isEmpty()) {
                 return DataGeneration.dataPrefs(context).edit()
                     .remove(KEY_RECENT_MOVEMENTS).commit();
@@ -5499,6 +5767,7 @@ final class BalanceData {
             return DataGeneration.dataPrefs(context).edit()
                 .putString(KEY_RECENT_MOVEMENTS, encrypt(obj.toString())).commit();
         } catch (Exception e) {
+            ScanFailure.caught(e);
             Log.w(TAG, "saveRecentMovements failed", e);
             return false;
         }
@@ -5547,6 +5816,7 @@ final class BalanceData {
             Map<String, Long> dates) {
         try {
             JSONObject obj = new JSONObject();
+            ScanFailure.at("HISTORY_SAVE_SEEDS");
             for (Map.Entry<String, Long> e : map.entrySet()) {
                 Long date = dates.get(e.getKey());
                 obj.put(e.getKey(), date == null ? e.getValue().longValue()
@@ -5559,6 +5829,7 @@ final class BalanceData {
             return DataGeneration.dataPrefs(context).edit()
                 .putString(KEY_HISTORY_LAST_BALANCE, encrypt(obj.toString())).commit();
         } catch (Exception ex) {
+            ScanFailure.caught(ex);
             Log.w(TAG, "saveLastBalances failed", ex);
             return false;
         }

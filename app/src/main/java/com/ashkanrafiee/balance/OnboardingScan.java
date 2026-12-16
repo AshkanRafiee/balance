@@ -9,6 +9,7 @@ import android.provider.Telephony;
 import android.util.Log;
 
 import java.util.LinkedHashMap;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,14 +39,34 @@ final class OnboardingScan {
             Log.w("Balance", "could not observe SMS during onboarding", e);
         }
         observing = registered;
-        balances = new FutureTask<>(() -> {
+        balances = preparation(ScanSupportDetails.Pass.BALANCE, () -> {
             int before = inboxChanges.get();
             LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
             BalanceData.ScanOutcome outcome = BalanceData.scanSmsOutcome(app, saved, null);
             return new PreparedBalances(before, saved, outcome);
         });
-        history = new FutureTask<>(() ->
+        history = preparation(ScanSupportDetails.Pass.HISTORY, () ->
             BalanceData.scanHistoryOutcome(app, historyProgress).succeeded());
+    }
+
+    // Record unexpected task failures once on the worker, even if nobody awaits the result.
+    // Normal scan outcomes are already recorded by the individual passes.
+    private <T> FutureTask<T> preparation(ScanSupportDetails.Pass pass, Callable<T> work) {
+        return new FutureTask<>(() -> {
+            ScanFailure.begin();
+            try {
+                ScanFailure.at(pass == ScanSupportDetails.Pass.BALANCE
+                    ? "ONBOARDING_PREPARE_BALANCES" : "ONBOARDING_PREPARE_HISTORY");
+                return work.call();
+            } catch (Exception | Error failure) {
+                ScanFailure.caught(failure);
+                new ScanSupportDetails.Attempt(app, pass).finish(
+                    new BalanceData.ScanOutcome(BalanceData.ScanOutcome.Status.SAVE_ERROR, 0));
+                throw failure;
+            } finally {
+                ScanFailure.clear();
+            }
+        });
     }
 
     static void start(Context context) { start(context, null); }
