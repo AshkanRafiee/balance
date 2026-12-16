@@ -899,6 +899,15 @@ final class MetadataStore {
         }
     }
 
+    /** Root stores have no generation inventory. Never recreate a missing owned notes DB. */
+    static void requireOwnedStorePresent(Context resolved) {
+        if (!resolved.getSharedPreferences(BalanceData.PREFS_DATA, Context.MODE_PRIVATE)
+                .contains(KEY_METADATA_STORE_TOKEN)) return;
+        java.io.File file = resolved.getDatabasePath(DB_NAME);
+        if (!file.isFile() || file.length() == 0)
+            throw new IllegalStateException("metadata database is missing or empty");
+    }
+
     /** Keeps notes/tags by default and always discards re-detectable reasons/channels. */
     static boolean reset(Context context, boolean alsoNotes) throws Exception {
         // Reset is an explicit destructive operation. It must remain possible when a preference
@@ -985,6 +994,7 @@ final class MetadataStore {
             for (String value : legacy.values()) hasLegacy |= value != null;
             T result;
             ScanFailure.at(Operation.METADATA_DB_OPEN);
+            requireOwnedStorePresent(context);
             try (Helper helper = new Helper(context)) {
                 SQLiteDatabase db = helper.getWritableDatabase();
                 ScanFailure.at(Operation.METADATA_DB_BEGIN);

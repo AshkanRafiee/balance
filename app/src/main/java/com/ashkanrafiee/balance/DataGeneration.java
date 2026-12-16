@@ -260,6 +260,7 @@ final class DataGeneration {
                     }
                 }
             }
+            if (!alsoNotes) MetadataStore.requireOwnedStorePresent(context(input));
         }
     }
 

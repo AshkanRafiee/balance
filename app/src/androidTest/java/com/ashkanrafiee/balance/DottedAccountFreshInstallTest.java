@@ -62,6 +62,24 @@ public class DottedAccountFreshInstallTest {
         assertEquals(revision, CommitmentStore.revision(context));
     }
 
+    @Test public void missingOwnedNotesCannotBecomeAnEmptyBackupOrKeepNotesReset() throws Exception {
+        assertInPlace();
+        assertTrue(MetadataStore.setNote(context, "example", "preserve"));
+        assertTrue(context.deleteDatabase(MetadataStore.DB_NAME));
+        try {
+            MetadataStore.forEach(context, MetadataStore.NOTES, 256, row -> fail("missing store"));
+            fail("backup must not silently omit missing notes");
+        } catch (IllegalStateException expected) {
+            assertFalse(context.getDatabasePath(MetadataStore.DB_NAME).exists());
+        }
+        try {
+            BalanceData.reset(context, false);
+            fail("keep-notes reset must not recreate missing notes");
+        } catch (IllegalStateException expected) {
+            assertFalse(context.getDatabasePath(MetadataStore.DB_NAME).exists());
+        }
+    }
+
     @Test public void retryAfterAbortAllowsEmptyParentAndInactivePersistJournal() throws Exception {
         assertTrue(new File(context.getNoBackupFilesDir(), DataGeneration.GENERATIONS_DIRECTORY)
             .mkdir());
