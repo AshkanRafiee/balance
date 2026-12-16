@@ -1,0 +1,3 @@
+- Bank SMS reports now include the latest balance and history checks alongside the last saved failure, even after a successful retry.
+- Scan details help pinpoint what failed with the operation, error type, available Android error codes and device information. You can copy these details without sharing messages or financial data.
+- Fresh installs skip an unnecessary step for moving data from older versions.
