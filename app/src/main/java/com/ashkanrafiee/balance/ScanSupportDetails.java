@@ -69,8 +69,13 @@ final class ScanSupportDetails {
                 if (isFailure(status)) record += ScanFailure.snapshot(context);
                 SharedPreferences.Editor editor = preferences(context).edit()
                     .putString(pass.name(), record);
-                if (isFailure(status)) editor.putString(LAST_FAILURE, record);
-                editor.apply();
+                if (isFailure(status)) {
+                    // Scan workers can exit immediately after an error. Flush both records
+                    // together so a process stop doesn't erase the only failure evidence.
+                    editor.putString(LAST_FAILURE, record).commit();
+                } else {
+                    editor.apply();
+                }
             } catch (RuntimeException ignored) {
                 // Support details must never change the scan outcome.
             }
