@@ -640,6 +640,13 @@ final class CommitmentStore {
             SharedPreferences prefs = context.getSharedPreferences(BalanceData.PREFS_DATA,
                 Context.MODE_PRIVATE);
             String legacy = prefs.getString(BalanceData.KEY_COMMITMENTS, null);
+            // Root stores have no generation inventory. An owned database must already exist;
+            // otherwise opening it here would silently export an empty set of commitments.
+            if (prefs.contains(KEY_COMMITMENT_STORE_TOKEN)) {
+                java.io.File database = context.getDatabasePath(DB_NAME);
+                if (!database.isFile() || database.length() == 0)
+                    throw new IllegalStateException("commitment database is missing or empty");
+            }
             String owner;
             T result;
             try (Helper helper = new Helper(context)) {

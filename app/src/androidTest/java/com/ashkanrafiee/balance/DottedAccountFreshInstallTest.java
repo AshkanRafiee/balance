@@ -80,6 +80,28 @@ public class DottedAccountFreshInstallTest {
         }
     }
 
+    @Test public void missingOrTruncatedOwnedCommitmentsCannotBecomeAnEmptyBackup() throws Exception {
+        assertTrue(CommitmentStore.readCommitments(context).isEmpty());
+        assertInPlace();
+        Commitment bill = Commitment.create("Example", -100L, Commitment.ONCE,
+            Commitment.startOfDay(System.currentTimeMillis()), null, false, 0);
+        assertTrue(CommitmentStore.writeCommitments(context, java.util.Collections.singletonList(bill)));
+        File database = context.getDatabasePath(CommitmentStore.DB_NAME);
+        assertTrue(context.deleteDatabase(CommitmentStore.DB_NAME));
+        for (boolean truncated : new boolean[]{false, true}) {
+            if (truncated) assertTrue(database.createNewFile());
+            try {
+                CommitmentStore.export(context, new java.io.StringWriter());
+                fail("backup must not silently omit missing commitments");
+            } catch (IllegalStateException expected) {
+                assertEquals(truncated, database.exists());
+                assertEquals(0, database.length());
+            }
+        }
+        BalanceData.reset(context, false);
+        assertTrue(CommitmentStore.readCommitments(context).isEmpty());
+    }
+
     @Test public void retryAfterAbortAllowsEmptyParentAndInactivePersistJournal() throws Exception {
         assertTrue(new File(context.getNoBackupFilesDir(), DataGeneration.GENERATIONS_DIRECTORY)
             .mkdir());
