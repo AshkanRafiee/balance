@@ -26,7 +26,7 @@ Stay in control:
 - Safely re-read messages without clearing saved data; check exclusions when newly recognized accounts appear
 - A separate full reset deletes bank balances, bank history and commitments after two confirmations. Cash entries are kept; deleting notes and tags is optional. Back up first: scanning cannot recover deleted SMS
 - Password-encrypted backups, including retained bank-message samples, and selective restore on the same or a newer app version
-- Report lets you copy scan failure details without sharing messages or financial data. You can also choose message samples to copy or email; review them before sharing.
+- In Report, copy the latest scan results, last saved failure and device information without sharing messages or financial data. Bank SMS reports also include the samples you select; review them before copying or emailing.
 
 Balance does not upload your data. Report, sharing, CSV export and backup hand selected data only to the app or location you choose.
 

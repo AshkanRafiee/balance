@@ -134,14 +134,14 @@ Balance cannot control what those destinations do with it.
    It does not recover missing SMS. If the check cannot finish, the dashboard
     shows whether the balance or history check was incomplete.
 3. Open **Report** from the dashboard footer. **Copy scan details** includes
-   the latest checks and most recent failure, plus the app and Android versions.
-   It does not include messages, senders, accounts or amounts and is available
-   on its own. Before copying or emailing a bank SMS report, review the
-    selected samples. The copied report or email draft includes the latest
-    Balance and History scan results and, if available, the most recent saved
-    scan failure. These details may be unrelated to the selected samples and
-    add no SMS or financial data beyond those samples. One-time password values
-    are removed from the samples.
+   the latest Balance and History checks and the last saved failure, even after
+   a successful retry. Details can include the operation that failed, the error
+   type, Android error codes, your device model and the Android and app versions.
+   No messages, senders, accounts or amounts are included.
+
+   Bank SMS reports include these details **and the samples you select**.
+   The scan results may be unrelated to those samples. One-time passwords are
+   removed, but review the samples before copying or emailing the report.
    [More about reporting a parsing problem](../CONTRIBUTING.md#see-what-balance-skipped-right-in-the-app).
 
 ### Only reset if you want to rebuild from the inbox

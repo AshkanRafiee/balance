@@ -56,7 +56,7 @@ Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can k
 
 ## Help Balance grow
 
-If a scan fails, use **Report → Copy scan details** to share what stopped without sharing SMS or financial data. For a message that isn't recognized, review any samples before sharing or [opening an issue](https://github.com/AshkanRafiee/balance/issues). See [help and contributing](CONTRIBUTING.md) for more guidance.
+Use **Report → Copy scan details** to share the latest checks, last saved failure and device information without sharing SMS or financial data. Bank SMS reports also include the samples you select. Review them before sharing or [opening an issue](https://github.com/AshkanRafiee/balance/issues). See [help and contributing](CONTRIBUTING.md) for more guidance.
 
 ## Donate
 
