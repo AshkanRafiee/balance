@@ -152,6 +152,29 @@ public class DottedAccountFreshInstallTest {
         assertFalse(DottedAccountMigration.isFresh(context, prefs));
     }
 
+    @Test public void suspectJournalBlocksStagingWithoutDeletingNotesOrJournal() throws Exception {
+        assertTrue(MetadataStore.setNote(context, "example", "retained"));
+        File journal = new File(context.getDatabasePath(MetadataStore.DB_NAME) + "-journal");
+        byte[] header = new byte[28];
+        header[27] = 1;
+        try {
+            try (FileOutputStream output = new FileOutputStream(journal)) {
+                output.write(header);
+            }
+            try (DataGeneration.Stage stage = DataGeneration.beginStage(context)) {
+                stage.publish();
+                fail("unexpected publication with suspect journal");
+            } catch (IOException expected) {
+                assertEquals("database journal was not closed", expected.getMessage());
+            }
+            assertFalse(DataGeneration.manifestFileForTests(context).exists());
+            org.junit.Assert.assertArrayEquals(header, java.nio.file.Files.readAllBytes(journal.toPath()));
+        } finally {
+            journal.delete();
+        }
+        assertEquals("retained", MetadataStore.getNote(context, "example"));
+    }
+
     private void assertInPlace() throws Exception {
         assertFalse(DottedAccountMigration.ensure(context, point -> fail("unexpected publish")));
         assertTrue(prefs.getBoolean(DottedAccountMigration.KEY_COMPLETE, false));
