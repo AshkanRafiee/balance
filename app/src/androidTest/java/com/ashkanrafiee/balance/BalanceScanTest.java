@@ -828,6 +828,10 @@ public class BalanceScanTest {
             "[\"Wepod|newer\",\"Wepod|older\",\"Wepod|tie\",\"Wepod|only\"]").commit());
         markBeforePasargadUpgrade(T + 3);
         assertTrue(BalanceData.isExcluded(ctx, "Wepod|newer"));
+        assertFalse(BalanceData.isExcluded(ctx, "Pasargad|older"));
+        assertEquals(4, BalanceWidgetProvider.widgetBalances(ctx).size());
+        BalanceData.toggleExcluded(ctx, "Melli");
+        BalanceData.toggleExcluded(ctx, "Melli");
         for (int pass = 0; pass < 2; pass++) {
             assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
             assertEquals(4, saved.size());

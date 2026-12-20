@@ -3184,7 +3184,7 @@ public class MainActivity extends Activity {
             excluded.addAll(BalanceData.getExcluded(context));
             banks.clear();
             banks.putAll(savedBanks);
-            BalanceData.limitZaminBalancesForDisplay(banks, excluded);
+            BalanceData.prepareBalancesForDisplay(banks, excluded);
         }
 
         /** Recomputes whether the stale-data strip belongs on screen and keeps the scroll position

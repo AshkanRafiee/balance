@@ -268,7 +268,7 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
             // scan's monitor, and read balances first in case they trigger reset recovery.
             Map<String, Bank> balances = BalanceData.read(context);
             Set<String> excluded = BalanceData.getExcluded(context);
-            BalanceData.limitZaminBalancesForDisplay(balances, excluded);
+            BalanceData.prepareBalancesForDisplay(balances, excluded);
             Bank cash = CashStore.visibleBalance(context);
             if (cash != null && cash.date != 0) balances.put(CashStore.KEY, cash);
             return new WidgetSnapshot(balances, excluded);

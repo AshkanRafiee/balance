@@ -16,6 +16,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
 
 @RunWith(AndroidJUnit4.class)
 public class WepodMigrationUpgradeTest {
@@ -24,6 +25,32 @@ public class WepodMigrationUpgradeTest {
     @Before @After public void clearStores() throws Exception {
         BalanceData.reset(context, true);
         DataGeneration.clearForTests(context);
+    }
+
+    @Test public void failedPublishPreservesPreferencesAndRetryUsesWinningOwner() throws Exception {
+        LinkedHashMap<String, Bank> slots = new LinkedHashMap<>();
+        for (String id : new String[]{"one", "two"}) {
+            slots.put("Wepod|" + id, new Bank("Wepod", 100, id.equals("one") ? 1 : 3, "5000114", id));
+            slots.put("Pasargad|" + id, new Bank("Pasargad", 0, 2, "B.Pasargad", id));
+        }
+        assertTrue(BalanceData.write(context, slots));
+        String old = "[\"Wepod|one\",\"Wepod|two\"]";
+        android.content.SharedPreferences prefs = context.getSharedPreferences(BalanceData.PREFS_PREF, 0);
+        assertTrue(prefs.edit().putString(BalanceData.KEY_EXCLUDED, old).commit());
+        assertTrue(DataGeneration.dataPrefs(context).edit().remove(DottedAccountMigration.KEY_COMPLETE).commit());
+        try {
+            DottedAccountMigration.ensure(context, point -> {
+                if (point == DataGeneration.PublishPoint.BEFORE_MANIFEST)
+                    throw new java.io.IOException("abort");
+            });
+            org.junit.Assert.fail("expected publication failure");
+        } catch (java.io.IOException expected) { }
+        assertEquals(old, prefs.getString(BalanceData.KEY_EXCLUDED, null));
+        assertEquals(4, BalanceData.read(context).size());
+        assertTrue(DottedAccountMigration.ensure(context));
+        assertEquals(Collections.singleton("Pasargad|two"), BalanceData.getExcluded(context));
+        BalanceData.toggleExcluded(context, "Pasargad|two");
+        assertTrue(BalanceData.getExcluded(context).isEmpty());
     }
 
     @Test public void whitespaceUpgradeCopiesLiveKindsWithoutRevivingClearedNotes() throws Exception {
