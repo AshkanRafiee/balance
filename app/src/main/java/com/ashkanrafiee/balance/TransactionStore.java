@@ -202,17 +202,12 @@ final class TransactionStore {
                 }
                 // Close the read cursor before modifying rows; old ordinals need not be contiguous.
                 List<Transaction> repaired = new ArrayList<>();
-                for (Transaction old : batch)
-                    if (!same(old.account, DottedAccountMigration.account(old.bank, old.account)))
-                        repaired.add(old);
-                if (!repaired.isEmpty()) MetadataStore.protectDottedTransactions(context, repaired);
                 for (int i = 0; i < batch.size(); i++) {
                     Transaction old = batch.get(i);
-                    String account = DottedAccountMigration.account(old.bank, old.account);
-                    if (same(account, old.account)) continue;
+                    Transaction canonical = DottedAccountMigration.transaction(old);
+                    if (canonical == old) continue;
+                    repaired.add(old);
                     long ordinal = ordinals.get(i);
-                    Transaction canonical = new Transaction(old.bank, account, old.date,
-                        old.amount, old.balance, old.sig, old.content);
                     ContentValues values = s.indexes(canonical);
                     values.put("payload", s.rows.encrypt(BalanceData.serializeTransactions(
                         Collections.singletonList(canonical)), rowIdentity(ordinal)));
@@ -221,6 +216,7 @@ final class TransactionStore {
                         throw new Exception("account migration row disappeared");
                     changed = true;
                 }
+                if (!repaired.isEmpty()) MetadataStore.protectDottedTransactions(context, repaired);
                 if (batch.size() < DEFAULT_PAGE_SIZE || after == Long.MAX_VALUE) break;
             }
             if (changed) s.touch();
@@ -304,7 +300,7 @@ final class TransactionStore {
                     added[0]++;
                 }
                 Transaction survivor = existing == null ? incoming : existing;
-                if (!same(original.account, incoming.account)) {
+                if (original != incoming) {
                     collectRepairedAliases(repaired, ambiguousRepaired, original, survivor);
                 } else if (existing != null) {
                     // Ordinary parser migrations retain their established destination-first policy.
@@ -363,7 +359,7 @@ final class TransactionStore {
                 Transaction incoming = DottedAccountMigration.transaction(original);
                 Transaction existing = s.find(incoming);
                 if (existing == null) return;
-                if (!same(original.account, incoming.account)) {
+                if (original != incoming) {
                     collectRepairedAliases(repaired, ambiguousRepaired, original, existing);
                     return;
                 }

@@ -21,10 +21,11 @@ import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Repairs only the trailing whitespace formerly captured by the four-part account matcher.
+/** Repairs dotted account whitespace and folds identified Wepod slots into Pasargad.
  * Raw sources and their historical observations are deliberately not rewritten. */
 final class DottedAccountMigration {
-    static final String KEY_COMPLETE = "dotted_account_whitespace_v1";
+    private static final String KEY_WHITESPACE_COMPLETE = "dotted_account_whitespace_v1";
+    static final String KEY_COMPLETE = "pasargad_account_identity_v2";
     private static final Pattern ACCOUNT = Pattern.compile(
         "([0-9]{1,4}\\.[0-9]{1,6}\\.[0-9]{6,12}\\.[0-9]{1,3})[ \\t\\n\\x0B\\f\\r]*");
 
@@ -36,10 +37,12 @@ final class DottedAccountMigration {
         return match.matches() ? match.group(1) : value;
     }
 
+    /** Returns the same instance when neither part of the identity needs repair. */
     static Transaction transaction(Transaction old) {
         String canonical = account(old.bank, old.account);
-        return Objects.equals(canonical, old.account) ? old
-            : new Transaction(old.bank, canonical, old.date, old.amount, old.balance,
+        String bank = BankIdentity.bank(old.bank, canonical);
+        return Objects.equals(bank, old.bank) && Objects.equals(canonical, old.account) ? old
+            : new Transaction(bank, canonical, old.date, old.amount, old.balance,
                 old.sig, old.content);
     }
 
@@ -47,18 +50,25 @@ final class DottedAccountMigration {
     static String storageKey(String key) {
         int separator = key.indexOf('|');
         if (separator < 0) return key;
-        return BalanceData.storageKey(key.substring(0, separator),
-            account(key.substring(0, separator), key.substring(separator + 1)));
+        String bank = key.substring(0, separator);
+        String canonical = account(bank, key.substring(separator + 1));
+        return BalanceData.storageKey(BankIdentity.bank(bank, canonical), canonical);
     }
 
     /** Sigless metadata may survive even after its transaction was removed by reset(false). */
     static String metadataKey(String key) {
+        return metadataKey(key, false);
+    }
+
+    static String metadataKey(String key, boolean whitespaceComplete) {
         String[] fields = key.split("\\|", -1);
         if (fields.length != 4 || !fields[1].matches("-?[0-9]+")
                 || !fields[2].matches("-?[0-9]+")) return key;
         String canonical = account(fields[0], fields[3]);
-        if (Objects.equals(canonical, fields[3])) return key;
-        return fields[0] + "|" + fields[1] + "|" + fields[2] + "|" + canonical;
+        if (whitespaceComplete && !canonical.equals(fields[3])) return key;
+        String bank = BankIdentity.bank(fields[0], canonical);
+        if (Objects.equals(bank, fields[0]) && Objects.equals(canonical, fields[3])) return key;
+        return bank + "|" + fields[1] + "|" + fields[2] + "|" + canonical;
     }
 
     /** Worker scan lifecycle hook. The marker makes subsequent calls constant-time. */
@@ -167,10 +177,14 @@ final class DottedAccountMigration {
             // Old originals are archives after this first copy, not a standing instruction to
             // repopulate a note/tag the user later cleared. Restore handles selected incoming rows.
             if (initial) {
+                // On an upgrade from v1, padded originals are archives. Only the unpadded
+                // Wepod annotations are live, and the user may have cleared those since v1.
+                boolean whitespaceComplete = DataGeneration.dataPrefs(stage)
+                    .getBoolean(KEY_WHITESPACE_COMPLETE, false);
                 ScanFailure.at(Operation.DOTTED_METADATA);
-                changed |= MetadataStore.copyNormalizedDottedKeys(stage);
+                changed |= MetadataStore.copyNormalizedDottedKeys(stage, whitespaceComplete);
                 ScanFailure.at(Operation.DOTTED_RESIDUALS);
-                changed |= normalizeResiduals(stage);
+                changed |= normalizeResiduals(stage, whitespaceComplete);
             }
             ScanFailure.at(Operation.DOTTED_RECENT_MOVEMENTS);
             changed |= normalizeCache(stage, BalanceData.KEY_RECENT_MOVEMENTS, true);
@@ -229,17 +243,24 @@ final class DottedAccountMigration {
     /** Only invoked for selected incoming note provenance, never for unrelated restore sections. */
     static boolean importResidual(Context context, Residual original, Boolean incomingArchive)
             throws Exception {
-        String canonicalAccount = account(original.bank, original.account);
-        if (Objects.equals(original.account, canonicalAccount)) return false;
-        Residual canonical = new Residual(original.bank, canonicalAccount, original.fromDate,
-            original.toDate, original.amount, original.movements);
-        boolean changed = BalanceData.mergeResidualNoteProvenance(context, canonical);
-        return MetadataStore.copyImportedDottedNote(context, BalanceData.noteKey(original),
-            BalanceData.noteKey(canonical), incomingArchive == null) | changed;
+        Residual canonical = residual(original);
+        if (canonical == original) return false;
+        // Provenance is accepted only when its destination note already exists.
+        boolean changed = MetadataStore.copyImportedDottedNote(context, BalanceData.noteKey(original),
+            BalanceData.noteKey(canonical), incomingArchive == null);
+        return BalanceData.mergeResidualNoteProvenance(context, canonical) | changed;
+    }
+
+    private static Residual residual(Residual old) {
+        String canonical = account(old.bank, old.account);
+        String bank = BankIdentity.bank(old.bank, canonical);
+        return Objects.equals(bank, old.bank) && Objects.equals(canonical, old.account) ? old
+            : new Residual(bank, canonical, old.fromDate, old.toDate, old.amount, old.movements);
     }
 
     private static boolean normalizeBalances(Context context) throws Exception {
         LinkedHashMap<String, Bank> previous = BalanceData.read(context);
+        BalanceData.stageWepodExclusions(context, previous);
         LinkedHashMap<String, Bank> normalized = new LinkedHashMap<>();
         ArrayList<String> keys = new ArrayList<>(previous.keySet());
         // Canonical spelling wins equal timestamps, then lexical original spelling. Never sum.
@@ -254,7 +275,8 @@ final class DottedAccountMigration {
             String canonicalKey = storageKey(key);
             String canonicalAccount = account(old.name, old.account);
             changed |= !key.equals(canonicalKey) || !Objects.equals(old.account, canonicalAccount);
-            Bank candidate = new Bank(old.name, old.amount, old.date, old.sender, canonicalAccount);
+            Bank candidate = new Bank(BalanceData.bankOfKey(canonicalKey), old.amount, old.date,
+                old.sender, canonicalAccount);
             Bank existing = normalized.get(canonicalKey);
             if (existing == null || candidate.date > existing.date) normalized.put(canonicalKey, candidate);
         }
@@ -263,7 +285,7 @@ final class DottedAccountMigration {
         return changed;
     }
 
-    private static boolean normalizeResiduals(Context context) throws Exception {
+    private static boolean normalizeResiduals(Context context, boolean whitespaceComplete) throws Exception {
         SharedPreferences prefs = DataGeneration.dataPrefs(context);
         String stored = prefs.getString(BalanceData.KEY_RESIDUAL_NOTE_PROVENANCE, null);
         if (stored == null) return false;
@@ -280,18 +302,17 @@ final class DottedAccountMigration {
             String bank = object.getString("bank");
             String oldAccount = object.has("account") && !object.isNull("account")
                 ? object.getString("account") : null;
-            String canonicalAccount = account(bank, oldAccount);
-            if (Objects.equals(oldAccount, canonicalAccount)) continue;
             Residual old = new Residual(bank, oldAccount, object.getLong("from"),
                 object.getLong("to"), object.getLong("amount"), object.getInt("movements"));
+            Residual canonical = residual(old);
+            if (canonical == old) continue;
+            if (whitespaceComplete && !Objects.equals(oldAccount, canonical.account)) continue;
             if (!key.equals(BalanceData.noteKey(old)))
                 throw new Exception("residual provenance identity mismatch");
-            Residual canonical = new Residual(bank, canonicalAccount, old.fromDate, old.toDate,
-                old.amount, old.movements);
             String destination = BalanceData.noteKey(canonical);
             aliases.put(key, destination);
             if (!encoded.has(destination)) {
-                object.put("account", canonicalAccount);
+                object.put("bank", canonical.bank).put("account", canonical.account);
                 encoded.put(destination, object.toString());
                 changed = true;
             }

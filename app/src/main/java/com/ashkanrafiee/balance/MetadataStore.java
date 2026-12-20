@@ -660,12 +660,12 @@ final class MetadataStore {
 
     /** Additive account repair, including sigless annotations whose transaction is already gone.
      * Original rows remain intact even when two aliases carry different user-authored text. */
-    static boolean copyNormalizedDottedKeys(Context context) throws Exception {
+    static boolean copyNormalizedDottedKeys(Context context, boolean whitespaceComplete) throws Exception {
         return access(context, ALL, false, true, s -> {
             ScanFailure.at(Operation.METADATA_NORMALIZE_DOTTED_KEYS);
             boolean[] changed = {false};
             visit(s, ALL, row -> {
-                String destination = DottedAccountMigration.metadataKey(row.key);
+                String destination = DottedAccountMigration.metadataKey(row.key, whitespaceComplete);
                 if (!destination.equals(row.key))
                     changed[0] |= copyDottedRow(s, row, destination, false);
             });
