@@ -1063,12 +1063,16 @@ public class HistoryScanTest {
         assertEquals(1, BalanceData.scanHistory(ctx));
         List<Transaction> history = BalanceData.readTransactions(ctx);
         assertEquals(2, history.size());
-        Transaction delta = history.get(0);
-        assertEquals("Pasargad", delta.bank);
-        assertEquals(account, delta.account);
-        assertEquals(T + 2000, delta.date);
-        assertEquals(-100, delta.amount);
-        assertEquals(Long.valueOf(800), delta.balance);
+        // Incremental storage appends batches; check both events independently of UI ordering.
+        java.util.Map<Long, Long> balances = new java.util.HashMap<>();
+        for (Transaction row : history) {
+            assertEquals("Pasargad", row.bank);
+            assertEquals(account, row.account);
+            assertEquals(-100, row.amount);
+            balances.put(row.date, row.balance);
+        }
+        assertEquals(Long.valueOf(900), balances.get(T));
+        assertEquals(Long.valueOf(800), balances.get(T + 2000));
     }
 
     @Test public void retryAfterHistoryCommitRepairsOlderSeedBeforeNextDelta() throws Exception {
