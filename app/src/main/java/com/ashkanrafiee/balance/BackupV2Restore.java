@@ -1482,6 +1482,7 @@ final class BackupV2Restore {
             BackupManager.RestoreResult result) throws Exception {
         LinkedHashMap<String, Bank> current = BalanceData.read(context);
         LinkedHashMap<String, Bank> merged = new LinkedHashMap<>(current);
+        java.util.Set<String> importedWepod = new java.util.HashSet<>();
         stage.forEach(BALANCE, payload -> {
             JSONObject row = new JSONObject(payload);
             // Validate the original identity on input, then merge both the slot and its value
@@ -1495,9 +1496,14 @@ final class BackupV2Restore {
             Bank incoming = new Bank(name, row.getLong("amount"), row.getLong("date"),
                 row.getString("sender"), account);
             Bank old = merged.get(key);
-            // Later rows do not replace a newer row. Equal dates keep the first occurrence, making
-            // duplicate backup keys deterministic while still selecting the newest record.
-            if (old == null || incoming.date > old.date) merged.put(key, incoming);
+            // A local tie stays local. Between two imported aliases prefer Pasargad, as on upgrade.
+            boolean wepod = row.getString("key").startsWith("Wepod|");
+            if (old == null || incoming.date > old.date
+                    || (incoming.date == old.date && !wepod && importedWepod.contains(key))) {
+                merged.put(key, incoming);
+                if (wepod) importedWepod.add(key);
+                else importedWepod.remove(key);
+            }
         });
 
         for (java.util.Map.Entry<String, Bank> entry : merged.entrySet()) {

@@ -654,15 +654,18 @@ public class BackupRestoreTest {
         writeLegacyBackup(backup, "{\"payloadFormat\":1,\"balances\":{"
             + "\"Wepod|123\":{\"amount\":30,\"date\":" + (T + 2) + ",\"sender\":\"wp\"},"
             + "\"Pasargad|123\":{\"amount\":40,\"date\":" + (T + 1) + ",\"sender\":\"p\"},"
+            + "\"Wepod|456\":{\"amount\":90,\"date\":" + T + ",\"sender\":\"wp\"},"
+            + "\"Pasargad|456\":{\"amount\":0,\"date\":" + T + ",\"sender\":\"p\"},"
             + "\"Wepod\":{\"amount\":50,\"date\":" + (T + 3) + ",\"sender\":\"wp\"}}}",
             PASSWORD);
 
         Uri uri = Uri.fromFile(backup);
         BackupManager.RestoreResult result = BackupManager.restore(ctx, uri, PASSWORD);
         assertEquals(1, result.updated);
-        assertEquals(1, result.added);
+        assertEquals(2, result.added);
         LinkedHashMap<String, Bank> balances = BalanceData.read(ctx);
-        assertEquals(3, balances.size());
+        assertEquals(4, balances.size());
+        assertEquals(0, balances.get("Pasargad|456").amount);
         Bank identified = balances.get("Pasargad|123");
         assertEquals("Pasargad", identified.name);
         assertEquals("123", identified.account);
