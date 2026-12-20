@@ -752,7 +752,7 @@ public class BalanceScanTest {
         assertTrue(BalanceData.isExcluded(excluded, key));
     }
 
-    @Test public void wepodDottedAccounts_fullScanSeparatesBalancesAndRemovesLegacySlot() throws Exception {
+    @Test public void wepodDottedAccounts_fullScanSeparatesBalancesAndKeepsUnprovenSlot() throws Exception {
         LinkedHashMap<String, Bank> legacy = new LinkedHashMap<>();
         legacy.put("Wepod", new Bank("Wepod", 42L, T, "+985000114", null));
         assertTrue(BalanceData.write(ctx, legacy));
@@ -768,10 +768,11 @@ public class BalanceScanTest {
         assertEquals(2, BalanceData.scanSms(ctx, saved));
 
         LinkedHashMap<String, Bank> after = BalanceData.read(ctx);
-        assertEquals(2, after.size());
-        assertNull(after.get("Wepod"));
-        Bank first = after.get("Wepod|123.456.78901234.5");
-        Bank second = after.get("Wepod|123.456.78901235.6");
+        assertEquals(3, after.size());
+        assertEquals(42L, after.get("Wepod").amount);
+        assertNull(after.get("Wepod").account);
+        Bank first = after.get("Pasargad|123.456.78901234.5");
+        Bank second = after.get("Pasargad|123.456.78901235.6");
         assertNotNull(first);
         assertNotNull(second);
         assertEquals(171_289L, first.amount);
@@ -784,6 +785,60 @@ public class BalanceScanTest {
 
     private static String dottedBalance(String accountLine, String statedDate, long balance) {
         return accountLine + "\n" + statedDate + "\n\u0645\u0627\u0646\u062F\u0647: " + balance;
+    }
+
+    private void markBeforePasargadUpgrade(long through) {
+        assertTrue(DataGeneration.dataPrefs(ctx).edit().remove(DottedAccountMigration.KEY_COMPLETE)
+            .putBoolean("dotted_account_whitespace_v1", true).commit());
+        assertTrue(prefs().edit().putLong(BalanceData.KEY_SCANNED_THROUGH, through)
+            .putInt(BalanceData.KEY_RULES_VERSION, BankRules.VERSION - 1).commit());
+    }
+
+    @Test public void mixedSenderUpgrade_replaysBelowWatermarkAndKeepsNewestZero() throws Exception {
+        String account = "123.456.78901234.5";
+        long date = persian(1405, 6, 30, 9, 14);
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        saved.put("Wepod|" + account, new Bank("Wepod", 900, date, "+985000114", account));
+        assertTrue(BalanceData.write(ctx, saved));
+        seed("B.Pasargad", dottedBalance(account, "06/30_09:15", 800), date + 60_000);
+        seed("+985000114", dottedBalance(account, "06/30_09:16", 0), date + 120_000);
+        markBeforePasargadUpgrade(date + 180_000);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertEquals(1, saved.size());
+        Bank newest = saved.get("Pasargad|" + account);
+        assertEquals("Pasargad", newest.name);
+        assertEquals(0, newest.amount);
+        assertEquals(date + 120_000, newest.date);
+        assertEquals("+985000114", newest.sender);
+        assertEquals(0, BalanceData.read(ctx).get("Pasargad|" + account).amount);
+        assertEquals(0, BalanceData.scanSms(ctx, saved));
+    }
+
+    @Test public void emptyInboxUpgrade_keepsWinningSnapshotAndItsExclusion() throws Exception {
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        for (String id : new String[]{"newer", "older", "tie", "only"}) {
+            long date = T + ("newer".equals(id) ? 2 : "tie".equals(id) ? 1 : 0);
+            saved.put("Wepod|" + id, new Bank("Wepod", 0, date, "+985000114", id));
+            if (!"only".equals(id))
+                saved.put("Pasargad|" + id, new Bank("Pasargad", 900, T + 1, "B.Pasargad", id));
+        }
+        assertTrue(BalanceData.write(ctx, saved));
+        // Store the pre-upgrade spellings; the current setter would canonicalize them.
+        assertTrue(prefs().edit().putString(BalanceData.KEY_EXCLUDED,
+            "[\"Wepod|newer\",\"Wepod|older\",\"Wepod|tie\",\"Wepod|only\"]").commit());
+        markBeforePasargadUpgrade(T + 3);
+        assertTrue(BalanceData.isExcluded(ctx, "Wepod|newer"));
+        for (int pass = 0; pass < 2; pass++) {
+            assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+            assertEquals(4, saved.size());
+            assertEquals(0, saved.get("Pasargad|newer").amount);
+            assertEquals(900, saved.get("Pasargad|older").amount);
+            assertEquals(900, saved.get("Pasargad|tie").amount);
+            assertEquals(0, saved.get("Pasargad|only").amount);
+            assertEquals(saved.keySet(), BalanceData.read(ctx).keySet());
+            assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(
+                "Pasargad|newer", "Pasargad|only")), BalanceData.getExcluded(ctx));
+        }
     }
 
     private SourceStore.Source retainPlainWepod(String body, long arrival, long date, long balance)
@@ -812,13 +867,13 @@ public class BalanceScanTest {
         assertEquals(1, BalanceData.scanSms(ctx, saved));
         assertEquals(1, saved.size());
         assertNull(saved.get("Wepod"));
-        Bank retained = saved.get("Wepod|" + account);
+        Bank retained = saved.get("Pasargad|" + account);
         assertNotNull(retained);
         assertEquals(171_289L, retained.amount);
         assertEquals(date, retained.date);
         assertEquals(account, retained.account);
         assertEquals("+985000114", retained.sender);
-        assertEquals(date, BalanceData.read(ctx).get("Wepod|" + account).date);
+        assertEquals(date, BalanceData.read(ctx).get("Pasargad|" + account).date);
 
         assertEquals(2L, SourceStore.sourceCount(ctx));
         assertEquals(4L, SourceStore.balanceObservationCount(ctx));
@@ -835,14 +890,16 @@ public class BalanceScanTest {
         assertEquals(date, observations.get(0).date);
         assertEquals(171_289L, observations.get(0).balance);
         assertNull(observations.get(1).account);
+        assertEquals("Wepod", observations.get(1).bank);
+        assertEquals("Pasargad", observations.get(2).bank);
         assertEquals(account, observations.get(2).account);
         assertEquals(date, observations.get(2).date);
 
         assertTrue(prefs().edit().remove(BalanceData.KEY_RULES_VERSION).commit());
         assertEquals(0, BalanceData.scanSms(ctx, saved));
         assertEquals(1, BalanceData.read(ctx).size());
-        assertEquals(171_289L, saved.get("Wepod|" + account).amount);
-        assertEquals(date, saved.get("Wepod|" + account).date);
+        assertEquals(171_289L, saved.get("Pasargad|" + account).amount);
+        assertEquals(date, saved.get("Pasargad|" + account).date);
         assertEquals(2L, SourceStore.sourceCount(ctx));
         assertEquals(4L, SourceStore.balanceObservationCount(ctx));
     }
@@ -860,9 +917,9 @@ public class BalanceScanTest {
         assertEquals(2, BalanceData.scanSms(ctx, saved));
         assertEquals(2, saved.size());
         assertNull(saved.get("Wepod"));
-        assertEquals(171_289L, saved.get("Wepod|" + retainedAccount).amount);
-        assertEquals(date, saved.get("Wepod|" + retainedAccount).date);
-        assertEquals(51_289L, saved.get("Wepod|" + inboxAccount).amount);
+        assertEquals(171_289L, saved.get("Pasargad|" + retainedAccount).amount);
+        assertEquals(date, saved.get("Pasargad|" + retainedAccount).date);
+        assertEquals(51_289L, saved.get("Pasargad|" + inboxAccount).amount);
         long total = 0;
         for (Bank bank : BalanceData.read(ctx).values()) total += bank.amount;
         assertEquals("the proven plain snapshot must not also be summed", 222_578L, total);
@@ -870,7 +927,7 @@ public class BalanceScanTest {
         assertTrue(prefs().edit().remove(BalanceData.KEY_RULES_VERSION).commit());
         assertEquals(0, BalanceData.scanSms(ctx, saved));
         assertEquals(2, saved.size());
-        assertEquals(171_289L, saved.get("Wepod|" + retainedAccount).amount);
+        assertEquals(171_289L, saved.get("Pasargad|" + retainedAccount).amount);
     }
 
     @Test public void wepodRetainedPlain_neverRegressesNewerCompositeSnapshot() throws Exception {
@@ -882,20 +939,21 @@ public class BalanceScanTest {
         long newerDate = persian(1405, 6, 31, 10, 0);
         existing.put("Wepod|" + account, new Bank("Wepod", 271_289L, newerDate, "Wepod", account));
         assertTrue(BalanceData.write(ctx, existing));
+        markBeforePasargadUpgrade(newerDate);
         seed("+985000114", dottedBalance(account, "06/29_21:06", 51_289L),
             persian(1405, 6, 29, 21, 7));
 
         LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
-        assertEquals(1, BalanceData.scanSms(ctx, saved));
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
         assertEquals(1, saved.size());
         assertNull(saved.get("Wepod"));
-        assertEquals(271_289L, saved.get("Wepod|" + account).amount);
-        assertEquals(newerDate, saved.get("Wepod|" + account).date);
-        assertEquals("Wepod", saved.get("Wepod|" + account).sender);
-        assertEquals(newerDate, BalanceData.read(ctx).get("Wepod|" + account).date);
+        assertEquals(271_289L, saved.get("Pasargad|" + account).amount);
+        assertEquals(newerDate, saved.get("Pasargad|" + account).date);
+        assertEquals("Wepod", saved.get("Pasargad|" + account).sender);
+        assertEquals(newerDate, BalanceData.read(ctx).get("Pasargad|" + account).date);
     }
 
-    @Test public void wepodRetainedPlain_ambiguousSourcesKeepExistingInboxFallback() throws Exception {
+    @Test public void wepodRetainedPlain_ambiguousSourcesKeepPlainSlotAlongsideInboxAccount() throws Exception {
         String account = "123.456.78901234.5";
         String other = "123.456.78901235.6";
         long date = persian(1405, 6, 30, 9, 14);
@@ -909,10 +967,12 @@ public class BalanceScanTest {
 
         LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
         assertEquals(1, BalanceData.scanSms(ctx, saved));
-        assertEquals(1, saved.size());
-        assertNull(saved.get("Wepod"));
-        assertNull(saved.get("Wepod|" + other));
-        assertEquals(51_289L, saved.get("Wepod|" + account).amount);
+        assertEquals(2, saved.size());
+        assertEquals(171_289L, saved.get("Wepod").amount);
+        assertEquals(date, saved.get("Wepod").date);
+        assertNull(saved.get("Wepod").account);
+        assertNull(saved.get("Pasargad|" + other));
+        assertEquals(51_289L, saved.get("Pasargad|" + account).amount);
         assertEquals("no guessed account observation for either competing source", 3L,
             SourceStore.balanceObservationCount(ctx));
     }
@@ -957,7 +1017,7 @@ public class BalanceScanTest {
         assertEquals(1L, SourceStore.balanceObservationCount(ctx));
     }
 
-    @Test public void dottedAccountWhitespaceVariants_keepOneBalanceSlotPerBank() throws Exception {
+    @Test public void dottedAccountWhitespaceVariants_keepOneBalanceAcrossSenders() throws Exception {
         String account = "123.456.78901234.5";
         String plain = dottedBalance(account, "06/29_21:06", 51_289L);
         String spaced = dottedBalance("\n" + account + " \t\n\n", "06/30_09:14", 171_289L);
@@ -970,22 +1030,17 @@ public class BalanceScanTest {
         BalanceData.setExcluded(ctx, java.util.Collections.singleton("Pasargad|" + account));
 
         LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
-        assertEquals(2, BalanceData.scanSms(ctx, saved));
-        assertEquals(2, saved.size());
+        assertEquals(1, BalanceData.scanSms(ctx, saved));
+        assertEquals(1, saved.size());
         assertNull(saved.get("Wepod"));
         assertNull(saved.get("Pasargad"));
-        long total = 0;
-        for (String bank : new String[]{"Wepod", "Pasargad"}) {
-            Bank balance = saved.get(bank + "|" + account);
-            assertNotNull(balance);
-            assertEquals(account, balance.account);
-            assertEquals(171_289L, balance.amount);
-            total += balance.amount;
-        }
-        assertEquals(342_578L, total);
+        Bank balance = saved.get("Pasargad|" + account);
+        assertNotNull(balance);
+        assertEquals(account, balance.account);
+        assertEquals(171_289L, balance.amount);
         assertEquals(java.util.Collections.singleton("Pasargad|" + account), BalanceData.getExcluded(ctx));
         assertEquals(0, BalanceData.scanSms(ctx, saved));
-        assertEquals(2, BalanceData.read(ctx).size());
+        assertEquals(1, BalanceData.read(ctx).size());
     }
 
     @Test public void saderatAccountLabel_singleAccountEntry() throws Exception {
