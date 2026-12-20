@@ -866,7 +866,7 @@ public class BalanceScanTest {
         BalanceData.setExcluded(ctx, java.util.Collections.singleton("Wepod"));
         SourceStore.Source old = SourceStore.capture(ctx, "B.Pasargad",
             dottedBalance(account, "06/30_09:14", 800), date + 1_000, 0);
-        SourceStore.observeBalance(ctx, old, 0, "Pasargad", account, date, 800);
+        SourceStore.observeBalance(ctx, old, 0, "Pasargad", account, date, 800L);
         assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
         assertEquals(1, saved.size());
         assertEquals(0, saved.get("Pasargad|" + account).amount);
