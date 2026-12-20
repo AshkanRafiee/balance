@@ -1071,6 +1071,24 @@ public class HistoryScanTest {
         assertEquals(Long.valueOf(800), delta.balance);
     }
 
+    @Test public void retryAfterHistoryCommitRepairsOlderSeedBeforeNextDelta() throws Exception {
+        String account = "123.456.78901234.5";
+        long arrival = at(2026, 10, 29, 19, 0);
+        seed("5000114", account + "\n-100\n08/07_18:57\nمانده: 900", arrival);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        String body = account + "\n-200\n08/07_18:59\nمانده: 700";
+        seed("B.Pasargad", body, arrival + 1000);
+        // Simulate process death after the ledger commit, before seed and cursor publication.
+        List<Transaction> committed = new java.util.ArrayList<>(BalanceData.readTransactions(ctx));
+        committed.add(0, BalanceData.parseMovement("Pasargad", "B.Pasargad", body,
+            at(2026, 10, 29, 18, 59), false, 0));
+        assertTrue(BalanceData.writeTransactions(ctx, committed));
+        assertEquals(0, BalanceData.scanHistory(ctx));
+        seed("5000114", account + "\nبرداشت انجام شد\nمانده:600", arrival + 2000);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        assertEquals(2, amountsOf(BalanceData.readTransactions(ctx), -100L));
+    }
+
     @Test public void delayedWepodCopyCannotRewindSameMinuteBalanceOrHistorySeed() throws Exception {
         String account = "123.456.78901234.5";
         String first = account + "\n-100\n08/07_18:59\nمانده: 900";

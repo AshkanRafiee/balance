@@ -3735,6 +3735,7 @@ final class BalanceData {
                     List<Transaction> prior = t != null && !priorParses.isEmpty()
                         ? priorParses.get(physicalMessageKey(sender, body, evidence.arrival)) : null;
                     boolean newSeed = false;
+                    boolean replayAtSeed = false;
                     if (t != null) {
                         if (!override && containsDifferentDelta(t, prior) && extractTransaction(body) == null) {
                             Transaction priorDelta = retainedDeltaFor(t, prior);
@@ -3817,12 +3818,10 @@ final class BalanceData {
                                     || matchesStatedMovement(legacy, t)))
                                 duplicate = legacy;
                         }
-                        if (duplicate != null && "Pasargad".equals(bank) && t.account != null
-                                && t.sig != null && t.sig.contains(":d:")) {
-                            // The original already advanced this account's seed. A delayed copy
-                            // must not roll it back over a later movement in the same minute.
-                            continue;
-                        }
+                        // A replay cannot rewind a later same-minute seed. If the last scan
+                        // committed the movement but crashed before saving its seed, repair it.
+                        replayAtSeed = duplicate != null && seedDate != null && date <= seedDate
+                            && PasargadDeliveries.eligible(t);
                         boolean keep = duplicate == null;
                         if (duplicate != null) t = duplicate;
                         // Remember the account-free fingerprint of every fresh account-bearing parse.
@@ -3866,7 +3865,7 @@ final class BalanceData {
                     // and leave the chain untouched.
                     ScanFailure.at(Operation.HISTORY_UPDATE_SEED);
                     long bal = extract(bank, body);
-                    if (bal >= 0 && (seedDate == null || balanceDate >= seedDate)) {
+                    if (!replayAtSeed && bal >= 0 && (seedDate == null || balanceDate >= seedDate)) {
                         lastBalance.put(key, bal);
                         lastBalanceDates.put(key, balanceDate);
                         if (newSeed) newSeedRows.put(key, row);
