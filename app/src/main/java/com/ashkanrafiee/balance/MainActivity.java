@@ -3433,6 +3433,9 @@ public class MainActivity extends Activity {
                     ScanFailure.at(Operation.DASHBOARD_READ_BALANCES);
                     LinkedHashMap<String, Bank> saved = alreadyScanned ? prepared.saved
                         : BalanceData.read(app);
+                    // Finish any one-time exclusion lookup on this worker before posting the
+                    // saved dashboard. The scan below may hold the generation lock for seconds.
+                    if (!alreadyScanned) BalanceData.prepareExclusions(app);
                     if (hydrateInitial && !alreadyScanned) {
                         ScanFailure.at(Operation.DASHBOARD_POST_SAVED);
                         final LinkedHashMap<String, Bank> initial = new LinkedHashMap<>(saved);

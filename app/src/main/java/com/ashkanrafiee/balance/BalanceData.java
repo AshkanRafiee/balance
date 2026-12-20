@@ -1387,6 +1387,12 @@ final class BalanceData {
 
     private static final Object EXCLUSIONS_LOCK = new Object();
 
+    static void prepareExclusions(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
+        if (prefs.contains(KEY_EXCLUDED) && !prefs.getBoolean(KEY_EXCLUSIONS_MERGED, false))
+            getExcluded(context);
+    }
+
     /** Resolve the generation before taking EXCLUSIONS_LOCK; scans acquire them in that order. */
     private static Set<String> exclusionLosers(Context context) throws Exception {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
