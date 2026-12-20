@@ -93,6 +93,7 @@ public class DottedAccountMigrationTest {
         for (String bank : Arrays.asList("Resalat", "Gardeshgari", "Mellat", "wepod"))
             assertEquals(PADDED, DottedAccountMigration.account(bank, PADDED));
         assertEquals("Wepod", DottedAccountMigration.storageKey("Wepod"));
+        assertEquals("Pasargad|legacy-id", DottedAccountMigration.storageKey("Wepod|legacy-id"));
     }
 
     @Test public void newestBalanceWinsAcrossAliasesAndTiePrefersCanonicalWithoutSumming()
@@ -108,32 +109,56 @@ public class DottedAccountMigrationTest {
         assertTrue(BalanceData.write(context, balances));
         assertTrue(DottedAccountMigration.ensure(context));
         Map<String, Bank> after = BalanceData.read(context);
-        assertEquals(4, after.size());
-        for (String bank : Arrays.asList("Pasargad", "Wepod")) {
-            Bank retained = after.get(BalanceData.storageKey(bank, ACCOUNT));
-            assertNotNull(retained);
-            assertEquals(800, retained.amount);
-            assertEquals(T + 20, retained.date);
-            assertEquals(ACCOUNT, retained.account);
-            assertFalse(after.containsKey(BalanceData.storageKey(bank, PADDED)));
-        }
+        assertEquals(3, after.size());
+        Bank retained = after.get("Pasargad|" + ACCOUNT);
+        assertNotNull(retained);
+        assertEquals("Pasargad", retained.name);
+        assertEquals(800, retained.amount);
+        assertEquals(T + 20, retained.date);
+        assertEquals(ACCOUNT, retained.account);
         assertEquals(777, after.get("Wepod").amount);
         assertNotNull(after.get(BalanceData.storageKey("Mellat", PADDED)));
 
         try (DataGeneration.Stage stage = DataGeneration.beginStage(context)) {
             LinkedHashMap<String, Bank> tied = new LinkedHashMap<>();
+            put(tied, "Wepod", ACCOUNT, 600, T);
             put(tied, "Pasargad", PADDED, 500, T);
             put(tied, "Pasargad", ACCOUNT, 200, T);
+            put(tied, "Pasargad", "legacy-id", 300, T);
+            put(tied, "Wepod", "legacy-id", 700, T);
             assertTrue(BalanceData.write(stage.context(), tied));
             assertTrue(DottedAccountMigration.normalizeStage(stage.context()));
             stage.publish();
         }
-        assertEquals(200, BalanceData.read(context).get("Pasargad|" + ACCOUNT).amount);
+        after = BalanceData.read(context);
+        assertEquals(2, after.size());
+        assertEquals(200, after.get("Pasargad|" + ACCOUNT).amount);
+        assertEquals(300, after.get("Pasargad|legacy-id").amount);
         List<String> generations = DataGeneration.generationNamesForTests(context);
         String revision = TransactionStore.revision(context);
         assertFalse(DottedAccountMigration.ensure(context));
         assertEquals(generations, DataGeneration.generationNamesForTests(context));
         assertEquals(revision, TransactionStore.revision(context));
+    }
+
+    @Test public void whitespaceUpgradeMovesLiveWepodNotesWithoutRevivingClearedArchives()
+            throws Exception {
+        assertTrue(DataGeneration.dataPrefs(context).edit()
+            .putBoolean("dotted_account_whitespace_v1", true).commit());
+        Transaction archived = tx("Wepod", PADDED, T, null, null);
+        Transaction cleared = tx("Wepod", ACCOUNT, T, null, null);
+        Transaction live = tx("Wepod", "legacy-id", T + 1, null, null);
+        assertTrue(TransactionStore.replace(context, Arrays.asList(cleared, live)));
+        MetadataStore.setNote(context, archived, "old words");
+        MetadataStore.setNote(context, live, "current words");
+        assertTrue(DottedAccountMigration.ensure(context));
+        assertEquals("old words", BalanceData.getNote(context, archived));
+        assertNull(BalanceData.getNote(context, tx("Pasargad", ACCOUNT, T, null, null)));
+        assertEquals("current words", BalanceData.getNote(context,
+            tx("Pasargad", "legacy-id", T + 1, null, null)));
+        for (Transaction row : BalanceData.readTransactions(context))
+            assertEquals("Pasargad", row.bank);
+        assertFalse(DottedAccountMigration.ensure(context));
     }
 
     @Test public void retainedHistoryKeepsDistinctEventsSignaturesContentsAndAllMetadata()
@@ -142,8 +167,10 @@ public class DottedAccountMigrationTest {
         for (String bank : Arrays.asList("Pasargad", "Wepod")) {
             Transaction first = tx(bank, PADDED, T, "e2:first-" + bank, "content-first-" + bank);
             Transaction second = tx(bank, PADDED, T, "e2:second-" + bank, "content-second-" + bank);
-            Transaction legacy = tx(bank, PADDED, T + 1, null, null);
-            Transaction contentOnly = tx(bank, PADDED, T + 2, null, "legacy-content-" + bank);
+            // Unsigned rows use bank/account/date/amount as their annotation key.
+            long legacyDate = T + ("Wepod".equals(bank) ? 3 : 1);
+            Transaction legacy = tx(bank, PADDED, legacyDate, null, null);
+            Transaction contentOnly = tx(bank, PADDED, legacyDate + 1, null, "legacy-content-" + bank);
             history.addAll(Arrays.asList(first, second, legacy, contentOnly));
             for (Transaction row : Arrays.asList(first, second, legacy, contentOnly)) {
                 MetadataStore.setNote(context, row, "note-" + history.indexOf(row));
@@ -161,7 +188,7 @@ public class DottedAccountMigrationTest {
             Transaction before = history.get(i);
             Transaction migrated = after.get(i);
             assertEquals(ACCOUNT, migrated.account);
-            assertEquals(before.bank, migrated.bank);
+            assertEquals("Pasargad", migrated.bank);
             assertEquals(before.date, migrated.date);
             assertEquals(before.amount, migrated.amount);
             assertEquals(before.balance, migrated.balance);
@@ -179,7 +206,7 @@ public class DottedAccountMigrationTest {
     @Test public void conflictsOrphanAnnotationsAndResidualProvenanceAreRetained() throws Exception {
         for (String bank : Arrays.asList("Pasargad", "Wepod")) {
             Transaction old = tx(bank, PADDED, T, null, null);
-            Transaction canonical = tx(bank, ACCOUNT, T, null, null);
+            Transaction canonical = tx("Pasargad", ACCOUNT, T, null, null);
             MetadataStore.setNote(context, old, "old conflicting words");
             MetadataStore.setNote(context, canonical, "canonical words");
             MetadataStore.setTags(context, old, Arrays.asList("Old", "Shared"));
@@ -188,7 +215,7 @@ public class DottedAccountMigrationTest {
             MetadataStore.setNote(context, before.noteKey(), "gap annotation");
             assertTrue(BalanceData.mergeResidualNoteProvenance(context, before));
             Residual conflict = new Residual(bank, PADDED, T + 30, T + 60, -100, 2);
-            Residual destination = new Residual(bank, ACCOUNT, T + 30, T + 60, -100, 2);
+            Residual destination = new Residual("Pasargad", ACCOUNT, T + 30, T + 60, -100, 2);
             MetadataStore.setNote(context, conflict.noteKey(), "original gap words");
             MetadataStore.setNote(context, destination.noteKey(), "new gap words");
             assertTrue(BalanceData.mergeResidualNoteProvenance(context, conflict));
@@ -197,13 +224,13 @@ public class DottedAccountMigrationTest {
         assertTrue(DottedAccountMigration.ensure(context));
         for (String bank : Arrays.asList("Pasargad", "Wepod")) {
             Transaction old = tx(bank, PADDED, T, null, null);
-            Transaction canonical = tx(bank, ACCOUNT, T, null, null);
+            Transaction canonical = tx("Pasargad", ACCOUNT, T, null, null);
             assertEquals("old conflicting words", BalanceData.getNote(context, old));
             assertEquals("canonical words", BalanceData.getNote(context, canonical));
             assertEquals(Arrays.asList("New", "shared", "Old"), BalanceData.getTags(context, canonical));
             assertEquals(Arrays.asList("Old", "Shared"), BalanceData.getTags(context, old));
             Residual before = new Residual(bank, PADDED, T, T + 20, -500, 1);
-            Residual after = new Residual(bank, ACCOUNT, T, T + 20, -500, 1);
+            Residual after = new Residual("Pasargad", ACCOUNT, T, T + 20, -500, 1);
             assertEquals("gap annotation", BalanceData.getNote(context, before));
             assertEquals("gap annotation", BalanceData.getNote(context, after));
             Map<String, Residual> provenance = BalanceData.readResidualNoteProvenance(context);
@@ -212,7 +239,7 @@ public class DottedAccountMigrationTest {
             assertEquals(-500, provenance.get(after.noteKey()).amount);
             assertEquals(1, provenance.get(after.noteKey()).movements);
             Residual conflict = new Residual(bank, PADDED, T + 30, T + 60, -100, 2);
-            Residual destination = new Residual(bank, ACCOUNT, T + 30, T + 60, -100, 2);
+            Residual destination = new Residual("Pasargad", ACCOUNT, T + 30, T + 60, -100, 2);
             assertEquals("original gap words", BalanceData.getNote(context, conflict));
             assertEquals("new gap words", BalanceData.getNote(context, destination));
             assertTrue(provenance.containsKey(conflict.noteKey()));
@@ -242,8 +269,11 @@ public class DottedAccountMigrationTest {
             assertEquals(1, transactions.size());
             assertEquals(1, balances.size());
             assertEquals(PADDED, transactions.get(0).transaction.account);
-            assertEquals("original-" + source.bank, transactions.get(0).transaction.sig);
-            assertEquals("body-" + source.bank, transactions.get(0).transaction.content);
+            String originalBank = "Wepod".equals(source.sender) ? "Wepod" : "Pasargad";
+            assertEquals(originalBank, transactions.get(0).transaction.bank);
+            assertEquals(originalBank, balances.get(0).bank);
+            assertEquals("original-" + originalBank, transactions.get(0).transaction.sig);
+            assertEquals("body-" + originalBank, transactions.get(0).transaction.content);
             assertEquals(PADDED, balances.get(0).account);
             assertEquals(1, balances.get(0).parserRevision);
         });
@@ -255,7 +285,7 @@ public class DottedAccountMigrationTest {
             "Pasargad|" + ACCOUNT, "Wepod|" + PADDED, "Wepod", "Mellat|" + PADDED));
         context.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE).edit()
             .putString(BalanceData.KEY_EXCLUDED, old.toString()).commit();
-        assertEquals(new HashSet<>(Arrays.asList("Pasargad|" + ACCOUNT, "Wepod|" + ACCOUNT,
+        assertEquals(new HashSet<>(Arrays.asList("Pasargad|" + ACCOUNT,
             "Wepod", "Mellat|" + PADDED)), BalanceData.getExcluded(context));
         BalanceData.toggleExcluded(context, "Wepod|" + ACCOUNT);
         assertFalse(BalanceData.isExcluded(context, "Wepod|" + ACCOUNT));
@@ -263,7 +293,7 @@ public class DottedAccountMigrationTest {
         assertTrue(BalanceData.isExcluded(context, "Wepod"));
         assertFalse(BalanceData.isExcluded(context, "Wepod|1.2.123456.3"));
         BalanceData.toggleExcluded(context, "Pasargad|" + PADDED);
-        assertFalse(BalanceData.isExcluded(context, "Pasargad|" + ACCOUNT));
+        assertTrue(BalanceData.isExcluded(context, "Pasargad|" + ACCOUNT));
     }
 
     @Test public void failedStageLeavesEveryLiveStoreUnchangedAndRetryIsIdempotent()
@@ -379,13 +409,11 @@ public class DottedAccountMigrationTest {
         assertTrue(TransactionStore.replace(context, retained));
         assertEquals(BalanceData.ScanOutcome.Status.SUCCESS,
             BalanceData.scanSmsOutcome(context, saved, null).status);
-        assertEquals(2, saved.size());
-        for (String bank : Arrays.asList("Pasargad", "Wepod")) {
-            Bank corrected = saved.get(bank + "|" + ACCOUNT);
-            assertNotNull(corrected);
-            assertEquals(T, corrected.date);
-            assertEquals(900, corrected.amount);
-        }
+        assertEquals(1, saved.size());
+        Bank corrected = saved.get("Pasargad|" + ACCOUNT);
+        assertNotNull(corrected);
+        assertEquals(T, corrected.date);
+        assertEquals(900, corrected.amount);
         assertEquals(BalanceData.ScanOutcome.Status.SUCCESS,
             BalanceData.scanHistoryOutcome(context, null).status);
         List<Transaction> history = BalanceData.readTransactions(context);
@@ -394,8 +422,9 @@ public class DottedAccountMigrationTest {
             assertEquals(ACCOUNT, transaction.account);
             assertEquals(T, transaction.date);
             assertEquals(-100, transaction.amount);
-            assertEquals("source proven words " + transaction.bank, BalanceData.getNote(context, transaction));
-            assertEquals(Arrays.asList("Original", transaction.bank), BalanceData.getTags(context, transaction));
+            String bank = originalBank(transaction, ACCOUNT + "\nبرداشت:100\nمانده:900");
+            assertEquals("source proven words " + bank, BalanceData.getNote(context, transaction));
+            assertEquals(Arrays.asList("Original", bank), BalanceData.getTags(context, transaction));
         }
         SourceStore.forEachSourceWithObservations(context, 256, (source, transactions, balances) -> {
             boolean oldTransactionFound = false;
@@ -404,8 +433,10 @@ public class DottedAccountMigrationTest {
                 if (old.parserRevision != 1) continue;
                 assertEquals(PADDED, old.transaction.account);
                 assertEquals(T + 60_000, old.transaction.date);
-                assertEquals("old-sig-" + source.bank, old.transaction.sig);
-                assertEquals("old-body-" + source.bank, old.transaction.content);
+                String bank = "Wepod".equals(source.sender) ? "Wepod" : "Pasargad";
+                assertEquals(bank, old.transaction.bank);
+                assertEquals("old-sig-" + bank, old.transaction.sig);
+                assertEquals("old-body-" + bank, old.transaction.content);
                 oldTransactionFound = true;
             }
             for (SourceStore.BalanceObservation old : balances) {
@@ -464,7 +495,7 @@ public class DottedAccountMigrationTest {
             String sender = sender(bank);
             String body = paddedBody();
             seed(sender, body);
-            Transaction canonical = BalanceData.parseMovement(bank, sender, body, T, false, 0);
+            Transaction canonical = BalanceData.parseMovement("Pasargad", sender, body, T, false, 0);
             assertNotNull(canonical);
             Transaction old = oldEvent(bank, body);
             retained.add(old);
@@ -485,12 +516,13 @@ public class DottedAccountMigrationTest {
             assertTrue(BalanceData.reReadBankMessages(context, balances, null).succeeded());
             assertEquals(2, BalanceData.readTransactions(context).size());
             for (Transaction row : BalanceData.readTransactions(context)) {
-                assertEquals("canonical words " + row.bank, BalanceData.getNote(context, row));
+                String bank = originalBank(row, paddedBody());
+                assertEquals("canonical words " + bank, BalanceData.getNote(context, row));
                 assertTrue(BalanceData.getTags(context, row).containsAll(
                     Arrays.asList("Old", "Local", "Content")));
-                assertEquals("old words " + row.bank,
-                    BalanceData.getNote(context, oldEvent(row.bank, paddedBody())));
-                assertEquals("old content words " + row.bank,
+                assertEquals("old words " + bank,
+                    BalanceData.getNote(context, oldEvent(bank, paddedBody())));
+                assertEquals("old content words " + bank,
                     MetadataStore.getNote(context, "c:" + row.content));
             }
         }
@@ -502,8 +534,9 @@ public class DottedAccountMigrationTest {
         for (Transaction row : BalanceData.readTransactions(context)) {
             assertNull(BalanceData.getNote(context, row));
             assertTrue(BalanceData.getTags(context, row).isEmpty());
-            assertEquals("old words " + row.bank,
-                BalanceData.getNote(context, oldEvent(row.bank, paddedBody())));
+            String bank = originalBank(row, paddedBody());
+            assertEquals("old words " + bank,
+                BalanceData.getNote(context, oldEvent(bank, paddedBody())));
         }
     }
 
@@ -529,7 +562,7 @@ public class DottedAccountMigrationTest {
                 for (boolean metadataOnly : Arrays.asList(false, true)) {
                     BalanceData.reset(context, true);
                     DottedAccountMigration.ensure(context);
-                    Transaction canonical = BalanceData.parseMovement(bank, sender(bank),
+                    Transaction canonical = BalanceData.parseMovement("Pasargad", sender(bank),
                         paddedBody(), T, false, 0);
                     assertTrue(TransactionStore.replace(context, Arrays.asList(canonical)));
                     MetadataStore.setNote(context, canonical, "local words");
@@ -641,8 +674,9 @@ public class DottedAccountMigrationTest {
         JSONObject recent = new JSONObject(BalanceData.decryptStorePayload(DataGeneration.dataPrefs(context)
             .getString(BalanceData.KEY_RECENT_MOVEMENTS, null)));
         assertEquals(1, recent.getJSONArray("Saman").length());
-        assertEquals(2, recent.getJSONArray("Wepod|" + ACCOUNT).length());
-        assertEquals(T + 10, recent.getJSONArray("Wepod|" + ACCOUNT).getJSONObject(1).getLong("d"));
+        assertEquals(2, recent.length());
+        assertEquals(2, recent.getJSONArray("Pasargad|" + ACCOUNT).length());
+        assertEquals(T + 10, recent.getJSONArray("Pasargad|" + ACCOUNT).getJSONObject(1).getLong("d"));
     }
 
     @Test public void copyLedgerSurvivesKeepNotesResetButDiscardAllRemovesItsIdentities()
@@ -677,7 +711,7 @@ public class DottedAccountMigrationTest {
             for (String bank : Arrays.asList("Pasargad", "Wepod")) {
                 seed(sender(bank), paddedBody());
                 Transaction old = oldEvent(bank, paddedBody());
-                Transaction canonical = BalanceData.parseMovement(bank, sender(bank), paddedBody(), T, false, 0);
+                Transaction canonical = BalanceData.parseMovement("Pasargad", sender(bank), paddedBody(), T, false, 0);
                 events.add(old);
                 events.add(canonical);
                 SourceStore.Source source = SourceStore.capture(context, sender(bank), paddedBody(), T, 1);
@@ -711,9 +745,10 @@ public class DottedAccountMigrationTest {
                     for (Transaction event : BalanceData.readTransactions(context)) {
                         assertNull(BalanceData.getNote(context, event));
                         assertTrue(BalanceData.getTags(context, event).isEmpty());
-                        assertEquals("archived e2 " + event.bank,
-                            BalanceData.getNote(context, oldEvent(event.bank, paddedBody())));
-                        assertEquals("archived content " + event.bank,
+                        String bank = originalBank(event, paddedBody());
+                        assertEquals("archived e2 " + bank,
+                            BalanceData.getNote(context, oldEvent(bank, paddedBody())));
+                        assertEquals("archived content " + bank,
                             MetadataStore.getNote(context, "c:" + event.content));
                     }
                 }
@@ -972,7 +1007,7 @@ public class DottedAccountMigrationTest {
                 BalanceData.reset(context, true);
                 Transaction padded = tx(bank, PADDED, T, null, null);
                 Transaction canonical = DottedAccountMigration.transaction(padded);
-                Transaction signed = BalanceData.parseMovement(bank, sender(bank), paddedBody(), T, false, 0);
+                Transaction signed = BalanceData.parseMovement("Pasargad", sender(bank), paddedBody(), T, false, 0);
                 assertNotNull(signed);
                 // The padded annotation is an orphan: only the canonical transaction can prove
                 // the route to the local signed survivor, including for the orphan's tags.
@@ -1044,7 +1079,7 @@ public class DottedAccountMigrationTest {
                 BalanceData.reset(context, true);
                 Transaction padded = tx(bank, PADDED, T, null, null);
                 Transaction canonical = DottedAccountMigration.transaction(padded);
-                Transaction signed = BalanceData.parseMovement(bank, sender(bank), paddedBody(), T, false, 0);
+                Transaction signed = BalanceData.parseMovement("Pasargad", sender(bank), paddedBody(), T, false, 0);
                 assertNotNull(signed);
                 TransactionStore.replace(context, Arrays.asList(padded, canonical));
                 putConflictingMetadata(padded, canonical, canonicalFirst);
@@ -1141,6 +1176,13 @@ public class DottedAccountMigrationTest {
         return "Wepod".equals(bank) ? "Wepod" : "B.Pasargad";
     }
 
+    private static String originalBank(Transaction row, String body) {
+        assertEquals("Pasargad", row.bank);
+        for (String bank : Arrays.asList("Pasargad", "Wepod"))
+            if (BalanceData.contentHash(sender(bank), body).equals(row.content)) return bank;
+        throw new AssertionError("Missing sender-specific content identity");
+    }
+
     private static String paddedBody() {
         return PADDED + "\nبرداشت:100\nمانده:900";
     }
@@ -1165,7 +1207,7 @@ public class DottedAccountMigrationTest {
         BalanceData.ScanOutcome outcome = BalanceData.scanSmsOutcome(context, saved, null);
         assertEquals(BalanceData.ScanOutcome.Status.SUCCESS, outcome.status);
         assertEquals(1, saved.size());
-        Bank retained = saved.get(bank + "|" + ACCOUNT);
+        Bank retained = saved.get("Pasargad|" + ACCOUNT);
         assertNotNull(retained);
         assertEquals(1500, retained.amount);
         assertEquals(T + 60_000, retained.date);

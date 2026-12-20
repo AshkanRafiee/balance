@@ -247,7 +247,7 @@ public class DottedAccountFreshInstallTest {
         assertTrue(DottedAccountMigration.ensure(context));
         String stored = DataGeneration.dataPrefs(context)
             .getString(BalanceData.KEY_RECENT_MOVEMENTS, null);
-        assertEquals("{\"Wepod|1.2.123456.3\":[]}", BalanceData.decryptStorePayload(stored));
+        assertEquals("{\"Pasargad|1.2.123456.3\":[]}", BalanceData.decryptStorePayload(stored));
     }
 
     @Test public void missingTransactionStoreIsNotFresh() throws Exception {
