@@ -1,0 +1,2 @@
+- Fixed duplicate balances when the same account received messages from both Wepod and Pasargad. The account now appears once under Pasargad with its latest known balance and combined history.
+- Older backups also use the same account grouping. No reset is needed.
