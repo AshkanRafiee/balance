@@ -95,6 +95,10 @@ final class SourceStore {
             this.rawBody = rawBody;
             this.ruleVersion = ruleVersion;
         }
+
+        private boolean acceptsObservation(String observedBank) {
+            return bank.equals(observedBank) || matchesSender(sender, observedBank);
+        }
     }
 
     /** One immutable transaction parse, linked to the source that produced it. */
@@ -639,7 +643,7 @@ final class SourceStore {
             requireParserRevision(parserRevision);
             Source stored = requireSource(source);
             requireTransaction(transaction);
-            if (!stored.bank.equals(transaction.bank))
+            if (!stored.acceptsObservation(transaction.bank))
                 throw new IllegalArgumentException("transaction bank mismatch");
             String digest = transactionDigest(session.lookup, stored.physicalIdentity,
                 parserRevision, transaction);
@@ -667,7 +671,8 @@ final class SourceStore {
             requireParserRevision(parserRevision);
             Source stored = requireSource(source);
             if (bank == null || bank.isEmpty()) bank = stored.bank;
-            if (!stored.bank.equals(bank)) throw new IllegalArgumentException("balance bank mismatch");
+            if (!stored.acceptsObservation(bank))
+                throw new IllegalArgumentException("balance bank mismatch");
             String digest = balanceDigest(session.lookup, stored.physicalIdentity, parserRevision,
                 bank, account, date, balance);
             try (Cursor cursor = session.db.query(BALANCE_TABLE, new String[]{"id"},
@@ -913,6 +918,13 @@ final class SourceStore {
         if (revision < 0) throw new IllegalArgumentException("negative parser revision");
     }
 
+    // A rescan can append Pasargad parses to a Wepod source, while restore can replay
+    // Wepod parses onto a freshly captured Pasargad source. Keep both labels verbatim.
+    private static boolean matchesSender(String sender, String bank) {
+        return bank.equals(BankRules.resolve(sender))
+            || ("Wepod".equals(bank) && "Wepod".equals(BankRules.senderBank(sender)));
+    }
+
     private static void requireTransaction(Transaction transaction) {
         if (transaction.bank == null || transaction.bank.isEmpty())
             throw new IllegalArgumentException("transaction must have a bank");
@@ -1061,7 +1073,7 @@ final class SourceStore {
             long arrival = requiredJsonLong(json, "arrival");
             String body = nullableJsonString(json, "body");
             int rule = requiredJsonInt(json, "rule");
-            if (!bank.equals(BankRules.resolve(sender))) throw new Exception("source bank mismatch");
+            if (!matchesSender(sender, bank)) throw new Exception("source bank mismatch");
             String expectedPhysical = lookup.physical(sender, body, arrival);
             String expectedContent = lookup.content(sender, body);
             if (!physical.equals(expectedPhysical) || !indexedContent.equals(expectedContent))
@@ -1101,7 +1113,8 @@ final class SourceStore {
                 requiredJsonLong(json, "amount"), nullableJsonLong(json, "balance"),
                 nullableJsonString(json, "sig"), nullableJsonString(json, "content"));
             requireTransaction(transaction);
-            if (!source.bank.equals(transaction.bank)) throw new Exception("transaction bank mismatch");
+            if (!source.acceptsObservation(transaction.bank))
+                throw new Exception("transaction bank mismatch");
             if (!dedupe.equals(transactionDigest(lookup, source.physicalIdentity, parser, transaction)))
                 throw new Exception("transaction observation identity mismatch");
             return new TransactionObservation(id, sourceId, sourceDigest, parser, transaction);
@@ -1137,7 +1150,7 @@ final class SourceStore {
             String account = nullableJsonString(json, "account");
             long date = requiredJsonLong(json, "date");
             long balance = requiredJsonLong(json, "balance");
-            if (!source.bank.equals(bank)) throw new Exception("balance bank mismatch");
+            if (!source.acceptsObservation(bank)) throw new Exception("balance bank mismatch");
             if (!dedupe.equals(balanceDigest(lookup, source.physicalIdentity, parser, bank, account,
                     date, balance))) throw new Exception("balance observation identity mismatch");
             return new BalanceObservation(id, sourceId, sourceDigest, parser, bank, account, date,

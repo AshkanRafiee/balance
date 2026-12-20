@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -17,6 +18,7 @@ import android.database.sqlite.SQLiteDatabase;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -64,6 +66,78 @@ public class SourceStoreTest {
         assertEquals("Refah", retained.bank);
         assertNull(ignored);
         assertEquals(1L, SourceStore.sourceCount(context));
+    }
+
+    @Test public void wepodEvidenceSurvivesRescanAndReplayUnderPasargad() throws Exception {
+        SourceStore.Source first = SourceStore.capture(context, "Wepod Bank", "body", 10L, 1);
+        setFixtureSourceBank(first, "Wepod");
+        SourceStore.Source legacy = SourceStore.capture(context, first.sender, first.rawBody, 10L, 2);
+        assertEquals(first.id, legacy.id);
+        assertEquals("Wepod", legacy.bank);
+        assertEquals(1, legacy.ruleVersion);
+        for (String bank : new String[]{"Wepod", "Pasargad"}) {
+            Transaction tx = new Transaction(bank, null, 10L, -5L, 95L, "sig", "content");
+            assertTrue(SourceStore.observeTransaction(context, legacy, 1, tx));
+            assertTrue(SourceStore.observeBalance(context, legacy, 1, bank, null, 10L, 95L));
+        }
+
+        List<SourceStore.TransactionObservation> transactions =
+            SourceStore.transactionObservationsForSource(context, legacy.id);
+        List<SourceStore.BalanceObservation> balances =
+            SourceStore.balanceObservationsForSource(context, legacy.id);
+        assertEquals("Wepod", SourceStore.pageSources(context, -1, 1).rows.get(0).bank);
+        SourceStore.clear(context);
+        SourceStore.runInTransaction(context, editor -> {
+            SourceStore.Source restored = editor.importSource(legacy);
+            assertEquals("Pasargad", restored.bank);
+            for (SourceStore.TransactionObservation tx : transactions)
+                assertTrue(editor.importTransactionObservation(restored, tx));
+            for (SourceStore.BalanceObservation balance : balances)
+                assertTrue(editor.importBalanceObservation(restored, balance));
+            return null;
+        });
+
+        List<String> observed = new ArrayList<>();
+        SourceStore.forEachSourceWithObservations(context, 1, (source, txs, bals) -> {
+            assertEquals("Wepod Bank", source.sender);
+            assertEquals("Pasargad", source.bank);
+            for (SourceStore.TransactionObservation tx : txs) observed.add(tx.transaction.bank);
+            for (SourceStore.BalanceObservation bal : bals) observed.add(bal.bank);
+        });
+        assertEquals(Arrays.asList("Wepod", "Pasargad", "Wepod", "Pasargad"), observed);
+    }
+
+    @Test public void ordinaryPasargadSenderCannotClaimWepodEvidence() throws Exception {
+        SourceStore.Source source = SourceStore.capture(context, "b.pasargad", "body", 10L, 1);
+        assertEquals("Pasargad", source.bank);
+        Transaction tx = new Transaction("Wepod", null, 10L, -5L, 95L, "sig", null);
+        assertThrows(IllegalArgumentException.class,
+            () -> SourceStore.observeTransaction(context, source, 1, tx));
+        assertThrows(IllegalArgumentException.class,
+            () -> SourceStore.observeBalance(context, source, 1, "Wepod", null, 10L, 95L));
+        setFixtureSourceBank(source, "Wepod");
+        Exception mismatch = assertThrows(Exception.class, () -> SourceStore.sourceCount(context));
+        assertEquals("source bank mismatch", mismatch.getMessage());
+    }
+
+    // Simulate an older writer without changing the physical message or its authenticated identity.
+    private void setFixtureSourceBank(SourceStore.Source source, String bank) throws Exception {
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(
+                DataGeneration.context(context).getDatabasePath(SourceStore.DB_NAME).getPath(),
+                null, SQLiteDatabase.OPEN_READWRITE);
+             Cursor row = db.rawQuery("SELECT payload, (SELECT value FROM store_meta WHERE key="
+                 + "'row_key') FROM sources WHERE id=?", new String[]{Long.toString(source.id)})) {
+            assertTrue(row.moveToFirst());
+            try (EncryptedRowCodec codec = EncryptedRowCodec.open(row.getString(1), "sources")) {
+                String identity = "source\n" + source.physicalIdentity;
+                JSONObject payload = new JSONObject(codec.decrypt(row.getString(0), identity));
+                payload.put("bank", bank);
+                ContentValues values = new ContentValues();
+                values.put("payload", codec.encrypt(payload.toString(), identity));
+                assertEquals(1, db.update(SourceStore.TABLE, values, "id=?",
+                    new String[]{Long.toString(source.id)}));
+            }
+        }
     }
 
     @Test public void olderParserRevisionsAndDistinctInterpretationsRemainImmutable() throws Exception {
