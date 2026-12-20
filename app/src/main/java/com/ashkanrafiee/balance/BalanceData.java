@@ -3572,6 +3572,8 @@ final class BalanceData {
                 attempt.stage(Stage.RECONCILING);
                 ScanFailure.at(Operation.HISTORY_INDEX_MOVEMENTS);
                 boolean singleIncrementalRow = !full && rows.size() == 1;
+                PasargadDeliveries deliveries = new PasargadDeliveries();
+                for (Transaction old : stored) deliveries.index(old);
                 if (!full && !singleIncrementalRow) {
                     for (Transaction t : stored) {
                         if (t.sig != null) indexMovement(seenMovements, t);
@@ -3785,6 +3787,8 @@ final class BalanceData {
                         String legacyKey = legacyEntryKey(t);
                         Transaction duplicate = singleIncrementalRow
                             ? findStoredDuplicate(stored, t, legacyKey) : findMovement(seenMovements, t);
+                        if (duplicate == null) duplicate = deliveries.match(t, sender, body,
+                            full ? metadataReplacements : null);
                         if (duplicate != null && duplicate.date != t.date
                                 && bluRepair.distinctDeliveries.contains(repairEvent)) {
                             duplicate = null;
@@ -5541,6 +5545,7 @@ final class BalanceData {
             List<Object[]> rows, Map<String, String> sigSender, String bank) {
         List<Reconcile.Entry> merged = new ArrayList<>();
         MovementWindowIndex index = new MovementWindowIndex();
+        Set<String> datedPasargad = new HashSet<>();
         if (window != null) {
             merged.addAll(window);
             for (Reconcile.Entry entry : window) index.add(entry);
@@ -5560,6 +5565,8 @@ final class BalanceData {
             String sig = qualifyMovementSig(bank, body, account, date, content,
                 settledMessageSig(sender, account, txn, bal));
             if (sig == null || index.contains(sig, date)) continue;
+            if ("Pasargad".equals(bank) && account != null && sig.contains(":d:")
+                    && !datedPasargad.add(date + "|" + contentHash("", body))) continue;
             if (sigSender != null) sigSender.put(sig, sender);
             Reconcile.Entry entry = new Reconcile.Entry(date, txn, bal, sig);
             merged.add(entry);

@@ -405,6 +405,16 @@ final class BankRules {
         return "Wepod".equals(bank) ? "Pasargad" : bank;
     }
 
+    static Set<String> otherPasargadSenders(String sender) {
+        String target = "Wepod".equals(senderBank(sender)) ? "Pasargad" : "Wepod";
+        Set<String> aliases = new HashSet<>();
+        for (String[][] table : new String[][][]{RULES, OFFICIAL_EXTRA_RULES})
+            for (String[] row : table)
+                if (target.equals(row[0])) java.util.Collections.addAll(aliases, row[1].split("\\|"));
+        if ("Pasargad".equals(target)) aliases.add("B.Pasargad");
+        return aliases;
+    }
+
     /** Original alias owner, for validating historical evidence and separating unknown accounts. */
     static String senderBank(String sender) {
         if (sender == null || sender.indexOf('*') >= 0 || sender.indexOf('#') >= 0) return null;

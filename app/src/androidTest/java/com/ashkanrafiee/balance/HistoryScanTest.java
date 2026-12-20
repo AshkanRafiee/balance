@@ -1071,7 +1071,30 @@ public class HistoryScanTest {
         assertEquals(Long.valueOf(800), delta.balance);
     }
 
-    @Test public void dottedAccountPadding_keepsMovementsInOneAccount() throws Exception {
+    @Test public void pasargadSenderTransitionKeepsLatestZeroAndThreeMovements() throws Exception {
+        String account = "777.888.12345678.1";
+        String second = account + "\n-42,270,000\n09/15_10:27\nمانده: 47,722,000";
+        seed("5000114", account + "\n+1,000,000\n08/25_14:47\nمانده: 1,230,615",
+            at(2026, 11, 16, 14, 48));
+        seed("5000114", second, at(2026, 12, 6, 10, 28));
+        assertEquals(2, BalanceData.scanHistory(ctx));
+        seed("B.Pasargad", second, at(2026, 12, 6, 10, 29));
+        seed("B.Pasargad", account + "\n-35,084,000\n09/27_18:26\nمانده: 0",
+            at(2026, 12, 18, 18, 27));
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        java.util.LinkedHashMap<String, Bank> balances = new java.util.LinkedHashMap<>();
+        assertTrue(BalanceData.reReadBankMessages(ctx, balances, null).succeeded());
+        assertEquals(1, balances.size());
+        assertEquals(0, balances.get("Pasargad|" + account).amount);
+        List<Transaction> rows = BalanceData.readTransactions(ctx);
+        assertEquals(3, rows.size());
+        for (Transaction row : rows) {
+            assertEquals("Pasargad", row.bank);
+            assertEquals(account, row.account);
+        }
+    }
+
+    @Test public void dottedAccountPadding_deduplicatesDatedCopiesAcrossSenders() throws Exception {
         String[] senders = {"+985000114", "b.pasargad"};
         for (String sender : senders) {
             seed(sender, "123.456.78901234.5 \t\n\n+12,000,000\n08/07_18:59\n\u0645\u0627\u0646\u062F\u0647: 12,000,000",
@@ -1080,17 +1103,19 @@ public class HistoryScanTest {
                 at(2026, 10, 29, 19, 2));
         }
 
-        assertEquals(4, BalanceData.scanHistory(ctx));
+        assertEquals(2, BalanceData.scanHistory(ctx));
         List<Transaction> transactions = BalanceData.readTransactions(ctx);
-        assertEquals(4, transactions.size());
+        assertEquals(2, transactions.size());
         java.util.Set<String> signatures = new java.util.HashSet<>();
         for (Transaction transaction : transactions) {
             assertEquals("Pasargad", transaction.bank);
             assertEquals("123.456.78901234.5", transaction.account);
             assertTrue(signatures.add(transaction.sig));
         }
-        assertEquals(2, amountsOf(transactions, 12_000_000L));
-        assertEquals(2, amountsOf(transactions, -500_000L));
+        assertEquals(1, amountsOf(transactions, 12_000_000L));
+        assertEquals(1, amountsOf(transactions, -500_000L));
+        assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null).succeeded());
+        assertEquals(2, BalanceData.readTransactions(ctx).size());
         assertEquals(0, BalanceData.scanHistory(ctx));
     }
 
