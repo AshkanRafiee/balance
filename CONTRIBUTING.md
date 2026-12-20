@@ -70,11 +70,11 @@ Try [refreshing or re-reading bank messages safely](docs/USER-GUIDE.md#refresh-s
 Tell us whether any relevant SMS are missing or Android is restricting access.
 You do not need to erase your data to report a problem.
 
-For Wepod, a saved balance can follow its newly recognized account when a
-uniquely matching saved message proves the link. If the newest SMS was deleted
-and that evidence is missing or ambiguous, splitting accounts may instead use
-older inbox balances; re-reading cannot guarantee recovering the newer balance.
-Do not reset your data to try to resolve this.
+Wepod and Pasargad messages with the same account number appear together under
+Pasargad. An older Wepod balance without an account number can follow a uniquely
+matching saved message. If the link is unclear, Balance keeps the unidentified
+balance separately and avoids adding it to identified accounts. Report the
+affected senders and check which accounts count toward your total.
 
 ### A full reset is destructive
 

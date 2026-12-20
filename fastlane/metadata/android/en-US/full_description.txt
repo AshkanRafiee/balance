@@ -1,6 +1,6 @@
 Balance turns supported SMS into balances, transaction history and payment reminders. Processing stays on your phone: no account, cloud service, analytics or internet permission. Saved financial records are encrypted; CSV exports are not.
 
-Supports Persian SMS formats from Iranian banks and selected financial services. Accounts are shown separately when messages include an account number.
+Supports Persian SMS from Iranian banks and selected financial services. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad.
 
 See your money clearly:
 - Latest balances by bank and account, a combined total, and accounts you can exclude
