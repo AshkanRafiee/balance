@@ -26,7 +26,8 @@ final class FigureEvidence {
         SourceMatch match = new SourceMatch();
         SourceStore.forEachSourceWithObservations(context, 128, (source, transactions, balances) -> {
             for (SourceStore.TransactionObservation observed : transactions) {
-                if (sameTransaction(transaction, observed.transaction)) match.add(source);
+                if (sameTransaction(transaction, DottedAccountMigration.transaction(observed.transaction)))
+                    match.add(source);
             }
         });
         return match;
@@ -44,7 +45,8 @@ final class FigureEvidence {
         SourceMatch match = new SourceMatch();
         SourceStore.forEachSourceWithObservations(context, 128, (source, transactions, balances) -> {
             for (SourceStore.BalanceObservation observed : balances) {
-                if (Objects.equals(bank.name, observed.bank) && Objects.equals(bank.account, observed.account)
+                if (Objects.equals(bank.name, BankIdentity.bank(observed.bank, observed.account))
+                        && Objects.equals(bank.account, DottedAccountMigration.account(observed.bank, observed.account))
                         && bank.date == observed.date && bank.amount == observed.balance) match.add(source);
             }
         });

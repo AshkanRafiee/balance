@@ -42,6 +42,18 @@ public class FigureEvidenceTest {
             -20L, 80L, "different", "content")).unique());
     }
 
+    @Test public void migratedAccountStillLinksToOriginalWepodEvidence() throws Exception {
+        String account = "123.456.78901234.5";
+        SourceStore.Source source = SourceStore.capture(context, "5000114", "settled", 110L, 1);
+        Transaction old = new Transaction("Wepod", account + " ", 100L, -20L, 80L, "sig", "content");
+        SourceStore.observeTransaction(context, source, 1, old);
+        SourceStore.observeBalance(context, source, 1, old.bank, old.account, old.date, 80L);
+        Transaction current = new Transaction("Pasargad", account, 100L, -20L, 80L, "sig", "content");
+        assertEquals(source.id, FigureEvidence.transaction(context, current).unique().id);
+        assertEquals(source.id, FigureEvidence.balance(context,
+            new Bank("Pasargad", 80L, 100L, "5000114", account)).unique().id);
+    }
+
     @Test public void competingPhysicalSourcesRemainAmbiguous_notFirstOrLatestWins() throws Exception {
         for (long arrival : new long[]{110L, 120L}) {
             SourceStore.Source source = SourceStore.capture(context, "Refah", "same body", arrival, 1);
