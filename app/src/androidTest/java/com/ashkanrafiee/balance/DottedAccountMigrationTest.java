@@ -219,7 +219,9 @@ public class DottedAccountMigrationTest {
             MetadataStore.setNote(context, conflict.noteKey(), "original gap words");
             MetadataStore.setNote(context, destination.noteKey(), "new gap words");
             assertTrue(BalanceData.mergeResidualNoteProvenance(context, conflict));
-            assertTrue(BalanceData.mergeResidualNoteProvenance(context, destination));
+            // Both aliases now converge on one destination; the second insert is idempotent.
+            assertEquals("Pasargad".equals(bank),
+                BalanceData.mergeResidualNoteProvenance(context, destination));
         }
         assertTrue(DottedAccountMigration.ensure(context));
         for (String bank : Arrays.asList("Pasargad", "Wepod")) {
@@ -399,8 +401,11 @@ public class DottedAccountMigrationTest {
             Transaction old = tx(bank, PADDED, T + 60_000, "old-sig-" + bank, "old-body-" + bank);
             retained.add(old);
             assertTrue(SourceStore.observeTransaction(context, source, 1, old));
-            assertTrue(SourceStore.observeBalance(context, source, 1, bank, PADDED, old.date, 900L));
-            put(saved, bank, PADDED, 900, old.date);
+            // Give the retained winner one unique physical source. Two identical observations
+            // in the merged slot would correctly block an earlier-date correction as ambiguous.
+            long oldBalance = "Wepod".equals(bank) ? 901L : 900L;
+            assertTrue(SourceStore.observeBalance(context, source, 1, bank, PADDED, old.date, oldBalance));
+            put(saved, bank, PADDED, oldBalance, old.date);
             MetadataStore.setNote(context, old, "source proven words " + bank);
             MetadataStore.setTags(context, old, Arrays.asList("Original", bank));
         }
