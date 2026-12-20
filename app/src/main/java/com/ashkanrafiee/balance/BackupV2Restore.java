@@ -1357,7 +1357,7 @@ final class BackupV2Restore {
         if (selection == null) selection = BackupManager.allSections();
         BackupManager.RestoreResult result = new BackupManager.RestoreResult();
         // Local account repair and imported aliases share restore's atomic generation. An older
-        // backup may reintroduce padding even after this installation's migration completed.
+        // backup may reintroduce legacy bank names or padding even after local migration.
         if (!DataGeneration.dataPrefs(context).getBoolean(DottedAccountMigration.KEY_COMPLETE, false))
             result.metadataChanged = DottedAccountMigration.normalizeStage(context);
         boolean bluSourceImported = selection.contains(BackupManager.Section.SOURCES)
@@ -1484,11 +1484,14 @@ final class BackupV2Restore {
         LinkedHashMap<String, Bank> merged = new LinkedHashMap<>(current);
         stage.forEach(BALANCE, payload -> {
             JSONObject row = new JSONObject(payload);
+            // Validate the original identity on input, then merge both the slot and its value
+            // under the canonical bank so an older Wepod row cannot bypass a newer Pasargad row.
             String key = DottedAccountMigration.storageKey(row.getString("key"));
             String name = row.getString("name");
             String account = row.has("account") && !row.isNull("account")
                 ? row.getString("account") : null;
             account = DottedAccountMigration.account(name, account);
+            name = BankIdentity.bank(name, account);
             Bank incoming = new Bank(name, row.getLong("amount"), row.getLong("date"),
                 row.getString("sender"), account);
             Bank old = merged.get(key);
@@ -1552,9 +1555,9 @@ final class BackupV2Restore {
             }
         });
         // Bounded passes: preserve original repair rows first, then ordinary parser aliases, then
-        // protected canonical aliases, and finally padded aliases. In particular, optional repair
+        // protected canonical aliases, and finally legacy aliases. In particular, optional repair
         // state also puts active canonical rows on the repair path; those must reach a signed
-        // survivor before any padded copy can occupy it. Every text merge remains local-first.
+        // survivor before any legacy copy can occupy it. Every text merge remains local-first.
         for (int pass = 0; pass < 4; pass++) {
             final int phase = pass;
             stage.forEach(inputKind, payload -> {
@@ -1566,10 +1569,10 @@ final class BackupV2Restore {
                 Boolean archived = stage.accountRepairState(storeKind, original);
                 String destination = metadataDestination(stage, original, repaired, normalized);
                 if (skipCash && destination.startsWith(CASH_METADATA_PREFIX)) return;
-                boolean padded = repaired != null || !normalized.equals(original);
-                boolean repair = archived != null || padded
+                boolean legacyAlias = repaired != null || !normalized.equals(original);
+                boolean repair = archived != null || legacyAlias
                     || stage.metadataRepairDestination(storeKind, destination);
-                if (repair && phase == (padded ? 3 : 2)) {
+                if (repair && phase == (legacyAlias ? 3 : 2)) {
                     result.metadataChanged |= MetadataStore.copyImportedDottedEntry(context,
                         storeKind, original, destination, archived == null);
                     return;
@@ -1603,7 +1606,7 @@ final class BackupV2Restore {
         if (repaired != null) return repaired;
         String ordinary = stage.resolveAlias(original);
         if (!ordinary.equals(original)) return ordinary;
-        // Orphan padded annotations may have no incoming transaction of their own. The canonical
+        // Orphan legacy annotations may have no incoming transaction of their own. The canonical
         // transaction can nevertheless prove the direct route to an existing signed survivor.
         String canonical = stage.repairedDestination(normalized);
         return canonical != null ? canonical : stage.resolveAlias(normalized);

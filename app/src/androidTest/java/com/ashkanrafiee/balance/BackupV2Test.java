@@ -294,6 +294,45 @@ public class BackupV2Test {
         assertFalse(BalanceData.readMerchants(context).containsKey(incomingKey));
     }
 
+    @Test public void restore_wepodNotesFollowLocalAliasesBeforeHistoryIsSelected()
+            throws Exception {
+        Transaction local = new Transaction("Pasargad", "123", T, -42, null, "local", null);
+        BalanceData.writeTransactions(context, Collections.singletonList(local));
+        Residual old = new Residual("Wepod", "123", T, T + 10, 15, 1);
+        Residual gap = new Residual("Pasargad", "123", T, T + 10, 15, 1);
+        File backup = file("v2-wepod.bin");
+        writePayload(backup, "{\"schema\":2,\"balances\":[],\"transactions\":["
+            + "{\"bank\":\"Wepod\",\"account\":\"123\",\"date\":" + T + ",\"amount\":-42},"
+            + "{\"bank\":\"Wepod\",\"account\":\"456\",\"date\":" + T + ",\"amount\":10}],"
+            + "\"metadata\":{\"notes\":["
+            + "{\"key\":\"Wepod|" + T + "|-42|123\",\"text\":\"matched\"},"
+            + "{\"key\":\"Wepod|" + T + "|20|789\",\"text\":\"orphan\"},"
+            + "{\"key\":\"" + old.noteKey() + "\",\"text\":\"gap\"}],"
+            + "\"tags\":[{\"key\":\"Wepod|" + T + "|-42|123\",\"tags\":[\"saved\"]}],"
+            + "\"reasons\":[],\"channels\":[]},\"residualNoteProvenance\":["
+            + "{\"key\":\"" + old.noteKey() + "\",\"bank\":\"Wepod\",\"account\":\"123\","
+            + "\"from\":" + T + ",\"to\":" + (T + 10) + ",\"amount\":15,\"movements\":1}],"
+            + "\"commitments\":[]}");
+
+        Uri uri = Uri.fromFile(backup);
+        BackupManager.restore(context, uri, PASSWORD, null, EnumSet.of(BackupManager.Section.NOTES));
+        assertEquals(1, BalanceData.readTransactions(context).size());
+        assertEquals("matched", BalanceData.getNote(context, local));
+        assertEquals("orphan", BalanceData.readNotes(context).get("Pasargad|" + T + "|20|789"));
+        assertResidualNote(gap, "gap");
+        assertTrue(BalanceData.getTags(context, local).isEmpty());
+
+        BalanceData.setNote(context, local, "local edit");
+        assertEquals(1, BackupManager.restore(context, uri, PASSWORD).transactionsAdded);
+        assertEquals(0, BackupManager.restore(context, uri, PASSWORD).transactionsAdded);
+        List<Transaction> transactions = BalanceData.readTransactions(context);
+        assertEquals(2, transactions.size());
+        for (Transaction transaction : transactions) assertEquals("Pasargad", transaction.bank);
+        assertEquals("local edit", BalanceData.getNote(context, local));
+        assertEquals(Collections.singletonList("saved"), BalanceData.getTags(context, local));
+        assertResidualNote(gap, "gap");
+    }
+
     @Test public void restore_metadataOnlyRemapsParserAliasWithoutImportingTransaction()
             throws Exception {
         Transaction backupTransaction = new Transaction("AliasBank", "account", T + 10,

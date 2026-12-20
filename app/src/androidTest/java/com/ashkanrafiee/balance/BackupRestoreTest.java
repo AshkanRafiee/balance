@@ -643,6 +643,36 @@ public class BackupRestoreTest {
         assertEquals(4_000_000L, out.get("Mellat").amount);  // account-less slot kept
     }
 
+    @Test public void restore_legacyWepodBalancesMergeByAccountBeforeCountingChanges()
+            throws Exception {
+        LinkedHashMap<String, Bank> local = new LinkedHashMap<>();
+        local.put("Pasargad|123", new Bank("Pasargad", 10, T, "local", "123"));
+        local.put("Pasargad", bank("Pasargad", 20, T));
+        BalanceData.write(ctx, local);
+        File backup = file("legacy-wepod.balance");
+        // Old payloads inferred both the name and account from the key.
+        writeLegacyBackup(backup, "{\"payloadFormat\":1,\"balances\":{"
+            + "\"Wepod|123\":{\"amount\":30,\"date\":" + (T + 2) + ",\"sender\":\"wp\"},"
+            + "\"Pasargad|123\":{\"amount\":40,\"date\":" + (T + 1) + ",\"sender\":\"p\"},"
+            + "\"Wepod\":{\"amount\":50,\"date\":" + (T + 3) + ",\"sender\":\"wp\"}}}",
+            PASSWORD);
+
+        Uri uri = Uri.fromFile(backup);
+        BackupManager.RestoreResult result = BackupManager.restore(ctx, uri, PASSWORD);
+        assertEquals(1, result.updated);
+        assertEquals(1, result.added);
+        LinkedHashMap<String, Bank> balances = BalanceData.read(ctx);
+        assertEquals(3, balances.size());
+        Bank identified = balances.get("Pasargad|123");
+        assertEquals("Pasargad", identified.name);
+        assertEquals("123", identified.account);
+        assertEquals("wp", identified.sender);
+        assertEquals(30L, identified.amount);
+        assertEquals(20L, balances.get("Pasargad").amount);
+        assertEquals(50L, balances.get("Wepod").amount);
+        assertFalse(BackupManager.restore(ctx, uri, PASSWORD).changed());
+    }
+
     @Test public void restore_legacyPayloadWithoutTransactions_restoresBalancesOnly() throws Exception {
         // Versions before transactions were recorded wrote payloads with only a "balances" object
         // (payloadFormat 1). A restore must still accept them, restore the balances, and leave any
