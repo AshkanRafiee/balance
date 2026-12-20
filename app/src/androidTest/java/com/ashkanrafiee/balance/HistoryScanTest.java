@@ -877,7 +877,7 @@ public class HistoryScanTest {
         assertEquals(2, before.size());
         Transaction first = null;
         for (Transaction transaction : before) {
-            assertEquals("Wepod", transaction.bank);
+            assertEquals("Pasargad", transaction.bank);
             assertEquals(12_000_000L, transaction.amount);
             assertEquals(Long.valueOf(12_000_000L), transaction.balance);
             if ("123.456.78901234.5".equals(transaction.account)) first = transaction;
@@ -897,7 +897,7 @@ public class HistoryScanTest {
             assertEquals(2, after.size());
             assertFalse(after.get(0).account.equals(after.get(1).account));
             for (Transaction transaction : after) {
-                assertEquals("Wepod", transaction.bank);
+                assertEquals("Pasargad", transaction.bank);
                 assertEquals(12_000_000L, transaction.amount);
                 assertEquals(Long.valueOf(12_000_000L), transaction.balance);
                 if ("123.456.78901234.5".equals(transaction.account)) {
@@ -1005,33 +1005,92 @@ public class HistoryScanTest {
         assertEquals(2, BalanceData.readTransactions(ctx).size());
     }
 
+    @Test public void wepodUpgrade_emptyInboxThenOtherSenderKeepsBothEventsAndOriginalNote()
+            throws Exception {
+        String account = "123.456.78901234.5";
+        String body = account + "\nبرداشت:100\nمانده:900";
+        Transaction original = BalanceData.parseMovement("Wepod", "+985000114", body, T, false, 0);
+        assertNotNull(original);
+        assertEquals(account, original.account);
+        assertTrue(BalanceData.writeTransactions(ctx, Collections.singletonList(original)));
+        BalanceData.setNote(ctx, original, "deleted message");
+        BalanceData.setTags(ctx, original, Collections.singletonList("original"));
+        assertTrue(DataGeneration.dataPrefs(ctx).edit().remove(DottedAccountMigration.KEY_COMPLETE)
+            .putBoolean("dotted_account_whitespace_v1", true).commit());
+        markHistoryRulesOutdated(T);
+        assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+        List<Transaction> migrated = BalanceData.readTransactions(ctx);
+        assertEquals(1, migrated.size());
+        Transaction retained = migrated.get(0);
+        assertEquals("Pasargad", retained.bank);
+        assertEquals(account, retained.account);
+        assertEquals(original.sig, retained.sig);
+        assertEquals(original.content, retained.content);
+        assertEquals("deleted message", BalanceData.getNote(ctx, retained));
+
+        // Matching body, date and account alone cannot prove a second sender is a replay.
+        seed("B.Pasargad", body, T);
+        for (int pass = 0; pass < 2; pass++) {
+            assertTrue(BalanceData.reReadBankMessages(ctx, new java.util.LinkedHashMap<>(), null)
+                .succeeded());
+            List<Transaction> history = BalanceData.readTransactions(ctx);
+            assertEquals(2, history.size());
+            assertFalse(history.get(0).sig.equals(history.get(1).sig));
+            assertFalse(history.get(0).content.equals(history.get(1).content));
+            for (Transaction row : history) {
+                assertEquals("Pasargad", row.bank);
+                assertEquals(account, row.account);
+                assertEquals(T, row.date);
+                assertEquals(-100, row.amount);
+                if (original.content.equals(row.content)) {
+                    assertEquals("deleted message", BalanceData.getNote(ctx, row));
+                    assertEquals(Collections.singletonList("original"), BalanceData.getTags(ctx, row));
+                } else {
+                    assertEquals(BalanceData.contentHash("B.Pasargad", body), row.content);
+                    assertNull(BalanceData.getNote(ctx, row));
+                    assertTrue(BalanceData.getTags(ctx, row).isEmpty());
+                }
+            }
+        }
+    }
+
+    @Test public void mixedSenders_shareIncrementalDeltaOnlyForSameAccount() throws Exception {
+        String account = "123.456.78901234.5";
+        seed("+985000114", account + "\nبرداشت:100\nمانده:900", T);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        seed("B.Pasargad", "123.456.78901235.6\nبرداشت انجام شد\nمانده:850", T + 1000);
+        seed("B.Pasargad", account + "\nبرداشت انجام شد\nمانده:800", T + 2000);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        List<Transaction> history = BalanceData.readTransactions(ctx);
+        assertEquals(2, history.size());
+        Transaction delta = history.get(0);
+        assertEquals("Pasargad", delta.bank);
+        assertEquals(account, delta.account);
+        assertEquals(T + 2000, delta.date);
+        assertEquals(-100, delta.amount);
+        assertEquals(Long.valueOf(800), delta.balance);
+    }
+
     @Test public void dottedAccountPadding_keepsMovementsInOneAccount() throws Exception {
         String[] senders = {"+985000114", "b.pasargad"};
-        String[] banks = {"Wepod", "Pasargad"};
-        for (int i = 0; i < senders.length; i++) {
-            seed(senders[i], "123.456.78901234.5 \t\n\n+12,000,000\n08/07_18:59\n\u0645\u0627\u0646\u062F\u0647: 12,000,000",
+        for (String sender : senders) {
+            seed(sender, "123.456.78901234.5 \t\n\n+12,000,000\n08/07_18:59\n\u0645\u0627\u0646\u062F\u0647: 12,000,000",
                 at(2026, 10, 29, 19, 0));
-            seed(senders[i], "123.456.78901234.5\r\n-500,000\r\n08/07_19:01\r\n\u0645\u0627\u0646\u062F\u0647: 11,500,000",
+            seed(sender, "123.456.78901234.5\r\n-500,000\r\n08/07_19:01\r\n\u0645\u0627\u0646\u062F\u0647: 11,500,000",
                 at(2026, 10, 29, 19, 2));
         }
 
         assertEquals(4, BalanceData.scanHistory(ctx));
         List<Transaction> transactions = BalanceData.readTransactions(ctx);
         assertEquals(4, transactions.size());
+        java.util.Set<String> signatures = new java.util.HashSet<>();
         for (Transaction transaction : transactions) {
+            assertEquals("Pasargad", transaction.bank);
             assertEquals("123.456.78901234.5", transaction.account);
+            assertTrue(signatures.add(transaction.sig));
         }
-        for (String bank : banks) {
-            long total = 0;
-            int count = 0;
-            for (Transaction transaction : transactions) {
-                if (!bank.equals(transaction.bank)) continue;
-                total += transaction.amount;
-                count++;
-            }
-            assertEquals(2, count);
-            assertEquals(11_500_000L, total);
-        }
+        assertEquals(2, amountsOf(transactions, 12_000_000L));
+        assertEquals(2, amountsOf(transactions, -500_000L));
         assertEquals(0, BalanceData.scanHistory(ctx));
     }
 
