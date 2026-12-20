@@ -324,7 +324,11 @@ public class BankRulesTest {
 
     @Test public void extractAccount_wepodDottedAccountLine_returnsAccount() {
         String bank = BankRules.resolve("+985000114");
-        assertEquals("Wepod", bank);
+        assertEquals("Pasargad", bank);
+        for (String sender : new String[]{"Wepod", "Wepod Bank", "+981000214", "98500011",
+                "5000114", "+985000114", "985000114", "981000214", "1000214", "9830009017",
+                "30009017", "B.Pasargad"})
+            assertEquals(sender, "Pasargad", BankRules.resolve(sender));
         assertEquals("123.456.78901234.5", BankRules.extractAccount(bank,
             "123.456.78901234.5\n+12,000,000\n08/07_18:59\n\u0645\u0627\u0646\u062F\u0647: 12,000,000"));
         assertEquals("321.654.87654321.0", BankRules.extractAccount(bank,

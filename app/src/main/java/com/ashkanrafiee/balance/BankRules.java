@@ -353,6 +353,7 @@ final class BankRules {
         // Amount parsing changed outside the bank tables; re-read available SMS on upgrade.
         v = v * 31 + MOVEMENT_LAYOUT_VERSION.hashCode();
         v = v * 31 + "balance-monetary-field-v3".hashCode();
+        v = v * 31 + "wepod-pasargad-v1".hashCode();
         v = v * 31 + MOFID_HEADER.pattern().hashCode();
         v = v * 31 + MOFID_HAMI_ACCOUNT.pattern().hashCode();
         v = v * 31 + AUTH_AMOUNT.pattern().hashCode();
@@ -400,6 +401,12 @@ final class BankRules {
     }
 
     static String resolve(String sender) {
+        String bank = senderBank(sender);
+        return "Wepod".equals(bank) ? "Pasargad" : bank;
+    }
+
+    /** Original alias owner, for validating historical evidence and separating unknown accounts. */
+    static String senderBank(String sender) {
         if (sender == null || sender.indexOf('*') >= 0 || sender.indexOf('#') >= 0) return null;
         String a = normalize(sender);
         if (a.isEmpty()) return null;

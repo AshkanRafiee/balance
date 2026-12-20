@@ -65,7 +65,7 @@ public class BankRulesParityTest {
 
     private static void assertParity(String sender) {
         assertEquals("resolve() diverged from original algorithm for sender=" + display(sender),
-                oracleResolve(sender), BankRules.resolve(sender));
+                oracleResolve(sender), BankRules.senderBank(sender));
     }
 
     private static String display(String s) {
@@ -208,9 +208,10 @@ public class BankRulesParityTest {
     // ---- reachability / counts unchanged -------------------------------------------------
     @Test public void parity_reachableBanksUnchanged() {
         Set<String> reachable = BankRules.reachableBanks();
-        // All 43 institutions, including Mofid, must stay reachable after alias-table changes.
-        assertEquals(43, reachable.size());
-        assertEquals(reachable, oracleReachable());
+        Set<String> expected = oracleReachable();
+        expected.remove("Wepod");
+        assertEquals(42, reachable.size());
+        assertEquals(expected, reachable);
     }
 
     private static Set<String> oracleReachable() {
