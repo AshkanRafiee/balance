@@ -18,12 +18,18 @@ final class Reconcile {
         final long amount;
         final long balance;
         final String sig;
+        final String delivery;
 
         Entry(long date, long amount, long balance, String sig) {
+            this(date, amount, balance, sig, null);
+        }
+
+        Entry(long date, long amount, long balance, String sig, String delivery) {
             this.date = date;
             this.amount = amount;
             this.balance = balance;
             this.sig = sig;
+            this.delivery = delivery;
         }
     }
 

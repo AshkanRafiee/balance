@@ -2751,6 +2751,11 @@ final class BalanceData {
                 return -1;
             }
         } else {
+            if (target != null && date == target.date && balance != target.amount) {
+                Long competingArrival = uniqueBalanceArrival(context, target);
+                if (competingArrival == null || competingArrival == arrival) return 0;
+                replaceTarget = arrival > competingArrival;
+            }
             if (replaceTarget) {
                 Set<String> losers = exclusionLosers(context);
                 synchronized (EXCLUSIONS_LOCK) {
@@ -3572,7 +3577,7 @@ final class BalanceData {
                 attempt.stage(Stage.RECONCILING);
                 ScanFailure.at(Operation.HISTORY_INDEX_MOVEMENTS);
                 boolean singleIncrementalRow = !full && rows.size() == 1;
-                PasargadDeliveries deliveries = new PasargadDeliveries();
+                PasargadDeliveries deliveries = new PasargadDeliveries(context);
                 for (Transaction old : stored) deliveries.index(old);
                 if (!full && !singleIncrementalRow) {
                     for (Transaction t : stored) {
@@ -3805,6 +3810,12 @@ final class BalanceData {
                             if (legacy != null && (!isUnassignedZamin(t)
                                     || matchesStatedMovement(legacy, t)))
                                 duplicate = legacy;
+                        }
+                        if (duplicate != null && "Pasargad".equals(bank) && t.account != null
+                                && t.sig != null && t.sig.contains(":d:")) {
+                            // The original already advanced this account's seed. A delayed copy
+                            // must not roll it back over a later movement in the same minute.
+                            continue;
                         }
                         boolean keep = duplicate == null;
                         if (duplicate != null) t = duplicate;
@@ -5548,7 +5559,10 @@ final class BalanceData {
         Set<String> datedPasargad = new HashSet<>();
         if (window != null) {
             merged.addAll(window);
-            for (Reconcile.Entry entry : window) index.add(entry);
+            for (Reconcile.Entry entry : window) {
+                index.add(entry);
+                if (entry.delivery != null) datedPasargad.add(entry.delivery);
+            }
         }
         for (Object[] row : rows) {
             String sender = (String) row[0];
@@ -5565,10 +5579,11 @@ final class BalanceData {
             String sig = qualifyMovementSig(bank, body, account, date, content,
                 settledMessageSig(sender, account, txn, bal));
             if (sig == null || index.contains(sig, date)) continue;
-            if ("Pasargad".equals(bank) && account != null && sig.contains(":d:")
-                    && !datedPasargad.add(date + "|" + contentHash("", body))) continue;
+            String delivery = "Pasargad".equals(bank) && account != null && sig.contains(":d:")
+                ? date + "|" + contentHash("", body) : null;
+            if (delivery != null && !datedPasargad.add(delivery)) continue;
             if (sigSender != null) sigSender.put(sig, sender);
-            Reconcile.Entry entry = new Reconcile.Entry(date, txn, bal, sig);
+            Reconcile.Entry entry = new Reconcile.Entry(date, txn, bal, sig, delivery);
             merged.add(entry);
             index.add(entry);
         }
@@ -5642,8 +5657,11 @@ final class BalanceData {
         if (body == null || extractTransaction(body) == null) return false;
         String sig = movementSig(bank, sender, body, BankRules.extractAccount(bank, body), date);
         if (sig == null) return false;
+        String delivery = "Pasargad".equals(bank) && sig.contains(":d:")
+            ? date + "|" + contentHash("", body) : null;
         for (Reconcile.Entry en : chain)
-            if (sameMovementSig(sig, date, en.sig, en.date)) return true;
+            if (sameMovementSig(sig, date, en.sig, en.date)
+                    || (delivery != null && delivery.equals(en.delivery))) return true;
         return false;
     }
 
@@ -5844,7 +5862,7 @@ final class BalanceData {
                     for (int i = 0; i < arr.length(); i++) {
                         JSONObject e = arr.getJSONObject(i);
                         list.add(new Reconcile.Entry(e.getLong("d"), e.getLong("a"), e.getLong("b"),
-                            e.isNull("s") ? null : e.optString("s", null)));
+                            e.isNull("s") ? null : e.optString("s", null), e.optString("delivery", null)));
                     }
                 }
                 map.put(bank, list);
@@ -5870,6 +5888,7 @@ final class BalanceData {
                 for (Reconcile.Entry en : e.getValue()) {
                     JSONObject je = new JSONObject().put("d", en.date).put("a", en.amount).put("b", en.balance);
                     je.put("s", en.sig != null ? en.sig : JSONObject.NULL);
+                    if (en.delivery != null) je.put("delivery", en.delivery);
                     arr.put(je);
                 }
                 obj.put(e.getKey(), arr);

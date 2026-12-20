@@ -1071,6 +1071,24 @@ public class HistoryScanTest {
         assertEquals(Long.valueOf(800), delta.balance);
     }
 
+    @Test public void delayedWepodCopyCannotRewindSameMinuteBalanceOrHistorySeed() throws Exception {
+        String account = "123.456.78901234.5";
+        String first = account + "\n-100\n08/07_18:59\nمانده: 900";
+        long arrival = at(2026, 10, 29, 19, 0);
+        seed("B.PASARGAD", first, arrival);
+        seed("B.PASARGAD", account + "\n-200\n08/07_18:59\nمانده: 700", arrival + 1000);
+        java.util.LinkedHashMap<String, Bank> balances = new java.util.LinkedHashMap<>();
+        assertTrue(BalanceData.reReadBankMessages(ctx, balances, null).succeeded());
+        assertEquals(700, balances.get("Pasargad|" + account).amount);
+        seed("WEPOD", first, arrival + 2000);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, balances, null).succeeded());
+        assertEquals(700, balances.get("Pasargad|" + account).amount);
+        assertEquals(0, BalanceData.scanHistory(ctx));
+        seed("WEPOD", account + "\nبرداشت انجام شد\nمانده:600", arrival + 3000);
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        assertEquals(2, amountsOf(BalanceData.readTransactions(ctx), -100L));
+    }
+
     @Test public void pasargadSenderTransitionKeepsLatestZeroAndThreeMovements() throws Exception {
         String account = "777.888.12345678.1";
         String second = account + "\n-42,270,000\n09/15_10:27\nمانده: 47,722,000";

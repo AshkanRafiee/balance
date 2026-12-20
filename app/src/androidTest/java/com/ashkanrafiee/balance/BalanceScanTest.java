@@ -856,6 +856,23 @@ public class BalanceScanTest {
         return source;
     }
 
+    @Test public void wepodSameMinuteLaterDeletedSourceWinsWithItsExclusion() throws Exception {
+        String account = "123.456.78901234.5";
+        long date = persian(1404, 6, 30, 9, 14);
+        retainPlainWepod(dottedBalance(account, "06/30_09:14", 0), date + 2_000, date, 0);
+        LinkedHashMap<String, Bank> saved = BalanceData.read(ctx);
+        saved.put("Pasargad|" + account, new Bank("Pasargad", 800, date, "B.Pasargad", account));
+        assertTrue(BalanceData.write(ctx, saved));
+        BalanceData.setExcluded(ctx, java.util.Collections.singleton("Wepod"));
+        SourceStore.Source old = SourceStore.capture(ctx, "B.Pasargad",
+            dottedBalance(account, "06/30_09:14", 800), date + 1_000, 0);
+        SourceStore.observeBalance(ctx, old, 0, "Pasargad", account, date, 800);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        assertEquals(1, saved.size());
+        assertEquals(0, saved.get("Pasargad|" + account).amount);
+        assertTrue(BalanceData.isExcluded(ctx, "Pasargad|" + account));
+    }
+
     @Test public void wepodRetainedPlain_uniqueDeletedSourceKeepsNewerSameAccount() throws Exception {
         String account = "123.456.78901234.5";
         String body = dottedBalance(account, "06/30_09:14", 171_289L);
