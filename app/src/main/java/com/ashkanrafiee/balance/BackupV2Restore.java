@@ -1377,6 +1377,13 @@ final class BackupV2Restore {
             || selection.contains(BackupManager.Section.CHANNELS)
             || selection.contains(BackupManager.Section.TAGS)
             || selection.contains(BackupManager.Section.MERCHANTS);
+        // A selective restore can use the backup's sender evidence for matching without
+        // importing that section. The lookup is lazy and only needed for tied movements.
+        PasargadDeliveries deliveries = new PasargadDeliveries(context, evidence ->
+            stage.forEach(SOURCE, payload -> {
+                JSONObject message = new JSONObject(payload);
+                evidence.remember(message.getString("sender"), message.optString("body", null));
+            }));
         if (metadataSelected && !selection.contains(BackupManager.Section.TRANSACTIONS)) {
             // A metadata-only restore must still follow the same incoming-key to local-key alias
             // that a transaction import would have produced. It must not, however, import the
@@ -1384,7 +1391,7 @@ final class BackupV2Restore {
             TransactionStore.collectAliases(context,
                 visitor -> stage.forEach(TRANSACTION,
                     payload -> visitor.accept(readTransaction(payload))),
-                stage::addAlias, stage::addRepairedAlias);
+                stage::addAlias, stage::addRepairedAlias, deliveries);
         }
 
         boolean repairBluHistory = false;
@@ -1397,7 +1404,7 @@ final class BackupV2Restore {
                     hasBluBalanceHistory[0] |= "Blu".equals(transaction.bank)
                         && transaction.account == null && transaction.balance != null;
                 }),
-                stage::addAlias, stage::addRepairedAlias);
+                stage::addAlias, stage::addRepairedAlias, deliveries);
             result.transactionsAdded = Math.toIntExact(merged.added);
             // The merge reports an aggregate count. Track relevant rows in the same pass so a
             // duplicate-only import can skip the recheck without reading the whole history again.

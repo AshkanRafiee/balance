@@ -294,6 +294,29 @@ public class BackupV2Test {
         assertFalse(BalanceData.readMerchants(context).containsKey(incomingKey));
     }
 
+    @Test public void restore_matchesDatedCopiesUsingSourcesWithoutImportingUnselectedMessages()
+            throws Exception {
+        String body = "123.456.78901234.5\n-100\n08/07_18:59\nمانده: 900";
+        long date = MessageDate.eventTime(body, T, BankRules.calendar("Pasargad"));
+        Transaction incoming = BalanceData.parseMovement("Wepod", "WEPOD", body, date, false, 0);
+        assertTrue(incoming.sig.contains(":d:"));
+        assertTrue(BalanceData.writeTransactions(context, Collections.singletonList(incoming)));
+        BalanceData.setNote(context, incoming, "from backup");
+        SourceStore.capture(context, "WEPOD", body, T, 1);
+        Uri backup = Uri.fromFile(file("wepod-copy.bin"));
+        BackupManager.createFramed(context, backup, PASSWORD);
+        BalanceData.reset(context, true);
+        Transaction local = BalanceData.parseMovement("Pasargad", "B.PASARGAD", body, date, false, 0);
+        assertTrue(BalanceData.writeTransactions(context, Collections.singletonList(local)));
+        SourceStore.capture(context, "B.PASARGAD", body, T + 1, 1);
+        BackupManager.restore(context, backup, PASSWORD, null, EnumSet.of(BackupManager.Section.NOTES));
+        assertEquals(1, SourceStore.sourceCount(context));
+        assertEquals("from backup", BalanceData.getNote(context, local));
+        assertEquals(0, BackupManager.restore(context, backup, PASSWORD).transactionsAdded);
+        assertEquals(1, BalanceData.readTransactions(context).size());
+        assertEquals(2, SourceStore.sourceCount(context));
+    }
+
     @Test public void restore_wepodNotesFollowLocalAliasesBeforeHistoryIsSelected()
             throws Exception {
         Transaction local = new Transaction("Pasargad", "123", T, -42, null, "local", null);

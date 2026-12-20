@@ -278,6 +278,11 @@ final class TransactionStore {
 
     static MergeResult mergeResult(Context context, StreamSource source, AliasVisitor aliases,
             AliasVisitor repairedAliases) throws Exception {
+        return mergeResult(context, source, aliases, repairedAliases, new PasargadDeliveries(context));
+    }
+
+    static MergeResult mergeResult(Context context, StreamSource source, AliasVisitor aliases,
+            AliasVisitor repairedAliases, PasargadDeliveries deliveries) throws Exception {
         if (source == null) throw new NullPointerException("source");
         return access(context, true, true, false, s -> {
             // Validate local payloads and their indexes before trusting them to deduplicate a backup.
@@ -292,7 +297,7 @@ final class TransactionStore {
             consume(source, original -> {
                 requireTransaction(original);
                 Transaction incoming = DottedAccountMigration.transaction(original);
-                Transaction existing = s.find(incoming);
+                Transaction existing = s.find(incoming, deliveries);
                 if (existing == null) {
                     if (next[0] < 0) throw new IllegalStateException("transaction ordinal exhausted");
                     s.insert(next[0], incoming);
@@ -345,6 +350,11 @@ final class TransactionStore {
 
     static void collectAliases(Context context, StreamSource source, AliasVisitor aliases,
             AliasVisitor repairedAliases) throws Exception {
+        collectAliases(context, source, aliases, repairedAliases, new PasargadDeliveries(context));
+    }
+
+    static void collectAliases(Context context, StreamSource source, AliasVisitor aliases,
+            AliasVisitor repairedAliases, PasargadDeliveries deliveries) throws Exception {
         if (source == null) throw new NullPointerException("source");
         if (aliases == null) throw new NullPointerException("aliases");
         access(context, false, true, false, s -> {
@@ -357,7 +367,7 @@ final class TransactionStore {
             consume(source, original -> {
                 requireTransaction(original);
                 Transaction incoming = DottedAccountMigration.transaction(original);
-                Transaction existing = s.find(incoming);
+                Transaction existing = s.find(incoming, deliveries);
                 if (existing == null) return;
                 if (original != incoming) {
                     collectRepairedAliases(repaired, ambiguousRepaired, original, existing);
@@ -756,7 +766,7 @@ final class TransactionStore {
             return new Page(rows, next, more, revision);
         }
 
-        Transaction find(Transaction incoming) throws Exception {
+        Transaction find(Transaction incoming, PasargadDeliveries deliveries) throws Exception {
             Transaction row = null;
             if (incoming.content != null) {
                 try (Cursor cursor = db.query(TABLE, ROW_COLUMNS, "content_digest=?",
@@ -777,6 +787,15 @@ final class TransactionStore {
                 }
             }
             if (row == null && incoming.sig != null) row = findSignature(incoming);
+            if (row == null && PasargadDeliveries.eligible(incoming)) {
+                try (Cursor cursor = db.query(TABLE, ROW_COLUMNS, "legacy_digest=?",
+                        new String[]{digest("legacy", legacyIdentity(incoming))}, null, null, "ordinal ASC")) {
+                    while (cursor.moveToNext()) {
+                        Transaction candidate = decode(cursor);
+                        if (deliveries.sameDelivery(candidate, incoming)) return candidate;
+                    }
+                }
+            }
             if (row == null) row = find("legacy_digest=?"
                 + (incoming.sig == null ? "" : " AND sig_digest IS NULL"),
                 digest("legacy", legacyIdentity(incoming)));
