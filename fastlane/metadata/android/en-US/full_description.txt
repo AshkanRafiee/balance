@@ -18,7 +18,8 @@ Choose how it looks:
 - Persian or English, Persian or Gregorian calendar, light or dark mode and eight theme colors
 - Toman (10 Rial), Rial or a custom unit label; a custom label does not convert currencies
 - Optional balance masking and automatic hiding, both off by default
-- Optional PIN, password or fingerprint lock, with widget protection and screenshot blocking
+- Optional PIN or password lock with widget protection and screenshot blocking. Each biometric unlock requires fresh approval through Android Keystore.
+- Already using biometrics? After updating, unlock with your PIN or password, then turn biometrics back on in Settings. Your balances stay intact.
 
 Stay in control:
 - Turning off SMS access does not delete saved data

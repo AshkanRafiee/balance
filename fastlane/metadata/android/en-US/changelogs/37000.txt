@@ -1,2 +1,3 @@
+- Android Keystore now requires fresh approval for each biometric unlock. If you used biometrics, unlock with your PIN or password after updating, then re-enable biometrics in Settings. Your balances stay intact.
 - Bank Melli transactions now show reasons for transfers, Pol transfers, subsidies, online purchases and Justice Shares dividends.
-- On Android 17, a refresh now picks up bank messages that Android temporarily hid because they contained a one-time code. Purchase details can appear once Android makes the message available.
+- On Android 17, a refresh can recover purchase details once Android makes bank messages containing one-time codes available again.

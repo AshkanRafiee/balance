@@ -25,7 +25,7 @@ Balance turns the bank SMS already on your Android phone into an overview of you
 
 Balance has **no internet permission**. Your messages are processed on your phone, not uploaded to a server. There are no ads, analytics or tracking, and the app is [free and open source](LICENSE).
 
-- **Protect what you keep.** Saved financial records are encrypted. Add an optional PIN, password or fingerprint lock.
+- **Protect what you keep.** Saved financial records are encrypted. Set a PIN or password and optionally enable biometric unlock. Android Keystore requires fresh biometric approval for each unlock.
 - **Choose what others see.** Hide balances on demand, with optional automatic hiding. Balance hiding is off by default.
 - **Stay in control of sharing.** Export CSV or create password-encrypted backups where you choose. CSV files are **not encrypted**; backups also contain saved bank-message samples.
 
@@ -49,6 +49,8 @@ Make it yours with **Persian or English**, Persian or Gregorian calendars, Toman
 </p>
 
 ## Before you start
+
+**Already using biometric unlock?** After updating, unlock with your PIN or password, then turn biometrics back on in Settings. Your balances stay intact.
 
 Balance needs **SMS access** to read supported messages. It does not connect to your bank: missing messages can leave gaps, and the latest SMS balance may not be your current balance. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad. Android restrictions can delay reminders.
 
