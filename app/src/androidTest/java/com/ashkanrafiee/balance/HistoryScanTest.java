@@ -19,6 +19,7 @@ import android.net.Uri;
 import android.provider.Telephony;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.filters.SdkSuppress;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
@@ -315,6 +316,36 @@ public class HistoryScanTest {
         assertEquals(1, transactions.size());
         assertEquals("فروشگاه نمونه",
             BalanceData.readMerchants(ctx).get(BalanceData.noteKey(transactions.get(0))));
+    }
+
+    @SdkSuppress(minSdkVersion = 37)
+    @Test public void refreshRecoversPreviouslyHiddenAuthorizationBehindWatermark() throws Exception {
+        long settlement = System.currentTimeMillis() - 2 * 60 * 60_000L;
+        long authorization = settlement - 30_000L;
+        seed("Mellat", "برداشت45,500 مانده 900,000", settlement);
+        assertTrue(BalanceData.scanSmsOutcome(ctx, BalanceData.read(ctx), null).succeeded());
+        assertEquals(1, BalanceData.scanHistory(ctx));
+        assertEquals(settlement, historyWatermark());
+        assertTrue(BalanceData.readMerchants(ctx).isEmpty());
+        assertEquals(900_000L, BalanceData.read(ctx).get("Mellat").amount);
+
+        // Android 17 can reveal an OTP after settlement while retaining its original arrival date.
+        seed("Mellat", "بانک ملت\nخرید\nفروشگاه نمونه\nمبلغ:45,500\nرمز:12345", authorization);
+        for (int refresh = 0; refresh < 2; refresh++) {
+            assertTrue(BalanceData.scanSmsOutcome(ctx, BalanceData.read(ctx), null).succeeded());
+            assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+            List<Transaction> transactions = BalanceData.readTransactions(ctx);
+            assertEquals(1, transactions.size());
+            Transaction withdrawal = transactions.get(0);
+            assertEquals(-45_500L, withdrawal.amount);
+            assertEquals(Long.valueOf(900_000L), withdrawal.balance);
+            assertEquals("فروشگاه نمونه",
+                BalanceData.readMerchants(ctx).get(BalanceData.noteKey(withdrawal)));
+            Bank snapshot = BalanceData.read(ctx).get("Mellat");
+            assertNotNull(snapshot);
+            assertEquals(900_000L, snapshot.amount);
+            assertEquals(settlement, snapshot.date);
+        }
     }
 
     @Test public void clocklessAuthorizationPrefersCurrentParseOverHigherOldRevision() throws Exception {
