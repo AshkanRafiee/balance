@@ -1,0 +1,2 @@
+- Bank Melli transactions now show reasons for transfers, Pol transfers, subsidies, online purchases and Justice Shares dividends.
+- On Android 17, a refresh now picks up bank messages that Android temporarily hid because they contained a one-time code. Purchase details can appear once Android makes the message available.
