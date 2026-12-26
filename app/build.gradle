@@ -35,8 +35,8 @@ abstract class GenerateReleaseNotes extends DefaultTask {
     }
 }
 
-android { namespace 'com.ashkanrafiee.balance'; compileSdk 36
-    defaultConfig { applicationId 'com.ashkanrafiee.balance'; minSdk 26; targetSdk 36; versionCode 36004; versionName '1.26.4'
+android { namespace 'com.ashkanrafiee.balance'; compileSdk 37
+    defaultConfig { applicationId 'com.ashkanrafiee.balance'; minSdk 26; targetSdk 37; versionCode 36004; versionName '1.26.4'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
