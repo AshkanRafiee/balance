@@ -29,7 +29,8 @@ updating them from your inbox.
   automatically; expand older periods to see more. Tap a movement to inspect
   it or edit your note and tags. Reasons, payment channels and matched merchants
   are shown when Balance has enough information. A one-time password prompt
-  alone does not confirm a transaction.
+  alone does not confirm a transaction. Android 17 can delay access to those
+  messages for three hours. Refresh afterward to pick up any missing details.
 
 Choose **Explain this figure** in a balance row's menu or tap a history row to
 see the source when Balance can identify it. The explanation distinguishes the
@@ -94,7 +95,9 @@ parse. This is separate from the SMS in your messaging app.
 - **App lock** requires a PIN or password to unlock, with optional fingerprint
   unlock on supported devices. While enabled, it blocks screenshots in Balance
   and the home-screen widget shows a lock instead of balances, even when the
-  app itself is unlocked.
+  app itself is unlocked. If you used fingerprint unlock before 1.27.0, unlock
+  with your PIN or password after upgrading, then turn fingerprint unlock back
+  on under **App lock**.
 - **Balance hiding** is for quick privacy on screen, not access control. Tap
   the eye to hide or show balances; long-press it to toggle automatic hiding
   when you return to the app. Both are off by default. When app lock is off,
