@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="BalanceNavigationTheme" parent="@style/BalanceBaseTheme">
+        <item name="android:windowLightNavigationBar">@bool/is_light_nav_bar</item>
+    </style>
+</resources>

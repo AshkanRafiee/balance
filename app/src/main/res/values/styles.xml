@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- The Persian twin lives in values-fa/styles.xml: same items, Vazirmatn family. When an
-         item is added or changed here, mirror it there. -->
-    <style name="AppTheme" parent="android:style/Theme.DeviceDefault.DayNight">
+<resources>
+    <style name="BalanceBaseTheme" parent="android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
-        <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:windowLightStatusBar">@bool/is_light_status_bar</item>
         <item name="android:statusBarColor">@color/status_bar</item>
         <item name="android:navigationBarColor">@color/nav_bar</item>
-        <item name="android:windowLightNavigationBar" tools:ignore="NewApi">@bool/is_light_nav_bar</item>
+    </style>
+    <style name="BalanceNavigationTheme" parent="@style/BalanceBaseTheme" />
+    <style name="AppTheme" parent="@style/BalanceNavigationTheme">
+        <item name="android:fontFamily">sans</item>
     </style>
 
     <!-- Applied at runtime after the stored palette is known, so native controls and dialogs use

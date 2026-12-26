@@ -2149,7 +2149,8 @@ public final class CommitmentsActivity extends Activity {
         if (n.signum() == 0) return mag;
         String sign = n.signum() < 0 ? "−" : "+";
         if (!persian) return sign + mag;
-        return "⁦" + sign + mag + "⁩";
+        // Isolate the signed number left-to-right within the Persian label.
+        return "\u2066" + sign + mag + "\u2069";
     }
 
     /** Formats exact commitment magnitudes, including the last rial when showing toman. */

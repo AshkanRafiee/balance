@@ -69,12 +69,6 @@ android { namespace 'com.ashkanrafiee.balance'; compileSdk 37
             vcsInfo { include false }
         }
     }
-    lint {
-        // The current AGP release requests a lint-gradle artifact that is not published in the
-        // configured Google Maven repository. Keep release assembly reproducible; lint remains
-        // available as a separate developer check when the matching artifact is available.
-        checkReleaseBuilds = false
-    }
 }
 
 androidComponents {
