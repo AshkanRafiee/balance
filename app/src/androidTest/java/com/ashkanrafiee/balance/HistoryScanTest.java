@@ -352,6 +352,32 @@ public class HistoryScanTest {
         }
     }
 
+    @SdkSuppress(minSdkVersion = 37)
+    @Test public void recentBankSms_recoversHiddenRowWhenNextScanIsDaysLater() throws Exception {
+        long settlement = persian(1404, 8, 26, 16, 40);
+        long authorization = settlement - 30_000L;
+        seed("Mellat", "بانک ملت\nخرید\nفروشگاه نمونه\nمبلغ:45,500\nرمز:12345", authorization);
+        seed("Mellat", "برداشت45,500 مانده 900,000", settlement);
+        Context hidden = withoutInboxArrival(authorization);
+        assertEquals(1, BalanceData.scanHistory(hidden));
+        assertEquals(settlement, historyWatermark());
+        long id = prefs().getLong(BalanceData.KEY_HISTORY_ID, 0);
+        assertTrue(id > 0);
+
+        // Recreate the checkpoint as if the first scan ran one minute after settlement.
+        long firstScan = settlement + 60_000L;
+        RecentBankSms first = new RecentBankSms(BalanceData.KEY_HISTORY_ID, firstScan);
+        first.record(settlement, id);
+        SharedPreferences.Editor editor = prefs().edit();
+        first.save(editor);
+        assertTrue(editor.commit());
+
+        long nextScan = firstScan + 3 * 24 * 60 * 60_000L;
+        RecentBankSms next = new RecentBankSms(BalanceData.KEY_HISTORY_ID, nextScan);
+        assertFalse(next.needsRebuild(hidden, prefs(), settlement, id));
+        assertTrue(next.needsRebuild(ctx, prefs(), settlement, id));
+    }
+
     @Test public void clocklessAuthorizationPrefersCurrentParseOverHigherOldRevision() throws Exception {
         int currentRevision = BalanceData.historyRulesVersion();
         String confirmation = "برداشت45,500 مانده 900,000";
@@ -1302,6 +1328,29 @@ public class HistoryScanTest {
         assertEquals(1, mellatAcct2);   // deposit on the second account
         assertEquals(1, melli);
         assertEquals(1, resalat);
+    }
+
+    @Test public void melliRefresh_keepsSubsidyAndTransferReasonsSignsAndBankTimes() throws Exception {
+        seed("9830009417", "بانك ملي\nيارانه:3,200,000+\nحساب:10003\nمانده:5,600,000\n0825-20:50",
+            persian(1404, 8, 25, 21, 5));
+        seed("9830009417", "بانک ملی\nانتقال:1,250,000-\nحساب:10004\nمانده:8,750,000\n0826-16:35",
+            persian(1404, 8, 26, 16, 45));
+
+        assertEquals(2, BalanceData.scanHistory(ctx));
+        assertEquals(0, BalanceData.scanHistory(ctx));
+        List<Transaction> transactions = BalanceData.readTransactions(ctx);
+        assertEquals(2, transactions.size());
+        java.util.Map<String, String> reasons = BalanceData.readReasons(ctx);
+        Transaction subsidy = transactionOfAmount(transactions, 3_200_000L);
+        assertEquals("Melli", subsidy.bank);
+        assertEquals("10003", subsidy.account);
+        assertEquals("یارانه", reasons.get(BalanceData.noteKey(subsidy)));
+        assertEquals(persian(1404, 8, 25, 20, 50), subsidy.date);
+        Transaction transfer = transactionOfAmount(transactions, -1_250_000L);
+        assertEquals("Melli", transfer.bank);
+        assertEquals("10004", transfer.account);
+        assertEquals("انتقال", reasons.get(BalanceData.noteKey(transfer)));
+        assertEquals(persian(1404, 8, 26, 16, 35), transfer.date);
     }
 
     @Test public void injectorTxScenario_melliLabeledSigns_recordedExactlyPerAccount() throws Exception {
