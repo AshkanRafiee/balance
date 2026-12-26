@@ -1843,8 +1843,12 @@ final class BalanceData {
         boolean full = resetWasPending || watermark == 0 || watermark > now || rulesChanged
             || campaignRepairDue(context, KEY_BLU_BALANCE_REPAIR_RETRY, now)
             || retrySourceEvidence(context, KEY_SOURCE_PENDING_BALANCE,
-                KEY_SOURCE_FAILURE_BALANCE, KEY_SOURCE_RETRY_BALANCE)
-            || recent.needsRebuild(context, prefs, cursorDate, cursorId);
+                KEY_SOURCE_FAILURE_BALANCE, KEY_SOURCE_RETRY_BALANCE);
+        if (!full) {
+            attempt.stage(Stage.READING_INBOX);
+            ScanFailure.at(Operation.BALANCE_QUERY_INBOX);
+            full = recent.needsRebuild(context, prefs, cursorDate, cursorId);
+        }
         attempt.mode(full);
         if (full) {
             watermark = 0;
@@ -2118,7 +2122,12 @@ final class BalanceData {
         // must not confirm the rules version or advance the watermark: the stored balances may be
         // stale (the messages they came from are gone, or the SMS store is not available yet) and
         // the rebuild must be retried on the next open instead of being marked as done.
-        if (!emptyFullScan) {
+        if (emptyFullScan && !holdWatermark && android.os.Build.VERSION.SDK_INT >= 37) {
+            // Remember notices already seen without confirming a pending balance rebuild.
+            SharedPreferences.Editor editor = prefs.edit();
+            recent.save(editor);
+            if (!editor.commit()) return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
+        } else if (!emptyFullScan) {
             ScanFailure.at(Operation.BALANCE_SAVE_CHECKPOINT);
             SharedPreferences.Editor editor = prefs.edit().putInt(KEY_RULES_VERSION, rulesVersion);
             boolean cursorAdvanced = !holdWatermark
@@ -3298,8 +3307,12 @@ final class BalanceData {
                 || historyUpgradePending
                 || campaignRepairDue(context, KEY_BLU_HISTORY_REPAIR_RETRY, now)
                 || retrySourceEvidence(context, KEY_SOURCE_PENDING_HISTORY,
-                    KEY_SOURCE_FAILURE_HISTORY, KEY_SOURCE_RETRY_HISTORY)
-                || recent.needsRebuild(context, prefs, cursorDate, cursorId);
+                    KEY_SOURCE_FAILURE_HISTORY, KEY_SOURCE_RETRY_HISTORY);
+            if (!full) {
+                attempt.stage(Stage.READING_INBOX);
+                ScanFailure.at(Operation.HISTORY_QUERY_INBOX);
+                full = recent.needsRebuild(context, prefs, cursorDate, cursorId);
+            }
             attempt.mode(full);
             if (full) {
                 hwm = 0;

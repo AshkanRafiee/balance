@@ -334,6 +334,10 @@ public class HistoryScanTest {
         for (int refresh = 0; refresh < 2; refresh++) {
             assertTrue(BalanceData.scanSmsOutcome(ctx, BalanceData.read(ctx), null).succeeded());
             assertTrue(BalanceData.scanHistoryOutcome(ctx, null).succeeded());
+            String mode = refresh == 0 ? "FULL" : "INCREMENTAL";
+            String results = ScanSupportDetails.savedResults(ctx);
+            assertTrue(results, results.contains("Latest Balance: result=SUCCESS, mode=" + mode));
+            assertTrue(results, results.contains("Latest History: result=SUCCESS, mode=" + mode));
             List<Transaction> transactions = BalanceData.readTransactions(ctx);
             assertEquals(1, transactions.size());
             Transaction withdrawal = transactions.get(0);

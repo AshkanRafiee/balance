@@ -684,6 +684,16 @@ public class ScanOutcomeRepairTest {
                 String[] args, String order) {
             if (mode == 1 || (mode == 4 && ++queries == 2)) return null;
             if (mode == 2) throw new IllegalStateException("provider unavailable");
+            if (args != null && args.length == 4) {
+                MatrixCursor recent = new MatrixCursor(projection);
+                if ((mode == 3 || mode == 4) && messagePresent
+                        && messageDate >= Long.parseLong(args[0])
+                        && (messageDate < Long.parseLong(args[1])
+                            || (messageDate == Long.parseLong(args[2])
+                                && messageId <= Long.parseLong(args[3]))))
+                    recent.addRow(new Object[]{messageId, messageDate, "500095"});
+                return recent;
+            }
             MatrixCursor cursor = new MatrixCursor(new String[]{Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
                 Telephony.Sms.DATE, Telephony.Sms._ID}) {
                 @Override public boolean onMove(int oldPosition, int newPosition) {
