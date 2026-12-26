@@ -1844,13 +1844,15 @@ final class BalanceData {
             || campaignRepairDue(context, KEY_BLU_BALANCE_REPAIR_RETRY, now)
             || retrySourceEvidence(context, KEY_SOURCE_PENDING_BALANCE,
                 KEY_SOURCE_FAILURE_BALANCE, KEY_SOURCE_RETRY_BALANCE);
+        boolean recovering = false;
         if (!full) {
             attempt.stage(Stage.READING_INBOX);
             ScanFailure.at(Operation.BALANCE_QUERY_INBOX);
-            full = recent.needsRebuild(context, prefs, cursorDate, cursorId);
+            recovering = recent.needsRebuild(context, prefs, cursorDate, cursorId);
+            full = recovering;
         }
         attempt.mode(full);
-        if (full) {
+        if (full && !recovering) {
             watermark = 0;
             cursorDate = 0;
             cursorId = 0;
@@ -1925,8 +1927,12 @@ final class BalanceData {
                     evidence.balanceDate = eventDate;
                     evidence.balance = value;
                     String key = storageKey(bank, evidence.balanceAccount);
+                    // Recovery also reads old rows. Preserve the normal incremental tie-break
+                    // only for messages that independently passed the previous cursor.
+                    boolean fresh = !full || (recovering && (rawArrival > cursorDate
+                        || (rawArrival == cursorDate && rowId > cursorId)));
                     rowsByKey.computeIfAbsent(key, k -> new ArrayList<>())
-                        .add(new Object[]{sender, evidence.bodyRef, eventDate});
+                        .add(new Object[]{sender, evidence.bodyRef, eventDate, fresh});
                 }
             }
         } catch (ScanMessageBodies.Failure e) {
@@ -2036,10 +2042,10 @@ final class BalanceData {
                 // regress a newer stored entry when the last message is gone or a late,
                 // out-of-order movement resolves as the chain tail.
                 // Incremental rows have already passed the (DATE, _id) cursor, so an equal event
-                // date is a genuinely newer SMS and may carry a newer balance. Full rebuilds still
-                // keep the strict date comparison because their inbox ordering contains old rows.
+                // date may carry a newer balance. Retained sources have no inbox cursor flag.
                 boolean changed = existing == null || chosen.date > existing.date
-                    || (!full && chosen.date == existing.date
+                    || (newestArr.length > 3 && Boolean.TRUE.equals(newestArr[3])
+                        && chosen.date == existing.date
                         && (Long) newestArr[2] == chosen.date);
                 if (("Zamin".equals(bank) || "Pasargad".equals(bank))
                         && existing != null && existing.account != null

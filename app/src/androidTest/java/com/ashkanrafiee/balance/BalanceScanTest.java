@@ -1226,6 +1226,21 @@ public class BalanceScanTest {
         assertEquals(T + 1000, watermark());
     }
 
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 37)
+    @Test public void recovery_keepsNewerBalanceAtSameTimestamp() throws Exception {
+        long arrival = System.currentTimeMillis() - 60_000L;
+        seed("5000973189", "موجودی: 1,000,000", arrival);
+        LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
+        assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+        seed("Mellat", "رمز:12345", arrival - 30_000L);
+        seed("5000973189", "موجودی: 2,000,000", arrival);
+        for (int i = 0; i < 2; i++) {
+            assertTrue(BalanceData.scanSmsOutcome(ctx, saved, null).succeeded());
+            assertEquals(2_000_000L, amount(find(saved, "Tejarat")));
+            assertEquals(arrival, watermark());
+        }
+    }
+
     @Test public void incremental_noMatchWindow_keepsOldValueButAdvancesWatermark() throws Exception {
         seed("5000973189", "\u0645\u0648\u062C\u0648\u062F\u06CC: 1,000,000", T + 1000);
         LinkedHashMap<String, Bank> saved = new LinkedHashMap<>();
