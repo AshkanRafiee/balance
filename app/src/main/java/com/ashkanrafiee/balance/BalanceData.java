@@ -1297,7 +1297,10 @@ final class BalanceData {
         }
         ScanFailure.at(Operation.RESET_SCAN_PREFS);
         SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
-        if (!prefs.edit()
+        SharedPreferences.Editor resetEditor = prefs.edit();
+        RecentBankSms.clear(resetEditor, KEY_SCANNED_ID);
+        RecentBankSms.clear(resetEditor, KEY_HISTORY_ID);
+        if (!resetEditor
             .remove(KEY_SCANNED_THROUGH)
             .remove(KEY_SCANNED_RAW_THROUGH)
             .remove(KEY_SCANNED_ID)
@@ -1835,11 +1838,13 @@ final class BalanceData {
         // rescan, which re-reads the whole inbox and re-pins the watermark under the current clock.
         long now = System.currentTimeMillis();
         boolean rulesChanged = prefs.getInt(KEY_RULES_VERSION, -1) != rulesVersion;
+        RecentBankSms recent = new RecentBankSms(KEY_SCANNED_ID, now);
         ScanFailure.at(Operation.BALANCE_CHECK_RETRIES);
         boolean full = resetWasPending || watermark == 0 || watermark > now || rulesChanged
             || campaignRepairDue(context, KEY_BLU_BALANCE_REPAIR_RETRY, now)
             || retrySourceEvidence(context, KEY_SOURCE_PENDING_BALANCE,
-                KEY_SOURCE_FAILURE_BALANCE, KEY_SOURCE_RETRY_BALANCE);
+                KEY_SOURCE_FAILURE_BALANCE, KEY_SOURCE_RETRY_BALANCE)
+            || recent.needsRebuild(context, prefs, cursorDate, cursorId);
         attempt.mode(full);
         if (full) {
             watermark = 0;
@@ -1895,6 +1900,7 @@ final class BalanceData {
                     ScanFailure.at(Operation.BALANCE_RESOLVE_SENDER);
                     String bank = BankRules.resolve(sender);
                     if (bank == null) continue;
+                    recent.record(rawArrival, rowId);
                     ScanFailure.at(Operation.BALANCE_READ_BODY);
                     String body = cursor.getString(1);
                     bank = BankIdentity.messageBank(bank, sender, body);
@@ -2124,6 +2130,7 @@ final class BalanceData {
                     .putLong(KEY_SCANNED_ID, newestId);
             }
             if (holdWatermark) editor.remove(KEY_RULES_VERSION);
+            else recent.save(editor);
             if (!editor.commit()) return new ScanOutcome(ScanOutcome.Status.SAVE_ERROR, 0);
         }
         ScanFailure.at(Operation.BALANCE_COPY_RESULT);
@@ -3286,11 +3293,13 @@ final class BalanceData {
             boolean historyUpgradePending = prefs.getInt(KEY_HISTORY_RULES_VERSION, -1) != rulesVersion
                 || prefs.getInt(KEY_HISTORY_SCHEMA, -1) != HISTORY_SCHEMA;
             ScanFailure.at(Operation.HISTORY_CHECK_RETRIES);
+            RecentBankSms recent = new RecentBankSms(KEY_HISTORY_ID, now);
             boolean full = resetWasPending || hwm == 0 || hwm > now
                 || historyUpgradePending
                 || campaignRepairDue(context, KEY_BLU_HISTORY_REPAIR_RETRY, now)
                 || retrySourceEvidence(context, KEY_SOURCE_PENDING_HISTORY,
-                    KEY_SOURCE_FAILURE_HISTORY, KEY_SOURCE_RETRY_HISTORY);
+                    KEY_SOURCE_FAILURE_HISTORY, KEY_SOURCE_RETRY_HISTORY)
+                || recent.needsRebuild(context, prefs, cursorDate, cursorId);
             attempt.mode(full);
             if (full) {
                 hwm = 0;
@@ -3370,6 +3379,7 @@ final class BalanceData {
                     ScanFailure.at(Operation.HISTORY_RESOLVE_SENDER);
                     String bank = BankRules.resolve(sender);
                     if (bank == null) continue;
+                    recent.record(rawArrival, rowId);
                     ScanFailure.at(Operation.HISTORY_READ_BODY);
                     String body = cursor.getString(1);
                     bank = BankIdentity.messageBank(bank, sender, body);
@@ -3526,6 +3536,7 @@ final class BalanceData {
                     ScanFailure.at(Operation.HISTORY_SAVE_EMPTY_CHECKPOINT);
                     SharedPreferences.Editor emptyEditor = prefs.edit();
                     boolean advanceCheckpoint = !holdWatermark && !deferEmptyHistoryUpgrade;
+                    if (advanceCheckpoint) recent.save(emptyEditor);
                     if (advanceCheckpoint && full) {
                         emptyEditor.putInt(KEY_HISTORY_RULES_VERSION, rulesVersion);
                         emptyEditor.putInt(KEY_HISTORY_SCHEMA, HISTORY_SCHEMA);
@@ -4254,6 +4265,7 @@ final class BalanceData {
             // full rebuild as done (or advancing past rows that failed) would skip the correction
             // forever until the next manual version bump.
             boolean advanceCheckpoint = completed && !holdWatermark && !deferEmptyHistoryUpgrade;
+            if (advanceCheckpoint) recent.save(editor);
             if (advanceCheckpoint && full) {
                 editor.putInt(KEY_HISTORY_RULES_VERSION, rulesVersion);
                 editor.putInt(KEY_HISTORY_SCHEMA, HISTORY_SCHEMA);
