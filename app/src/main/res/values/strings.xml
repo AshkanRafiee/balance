@@ -84,6 +84,8 @@
     <string name="reason_refund">Refund</string>
     <string name="reason_transfer_in">Instant transfer in</string>
     <string name="reason_transfer_out">Instant transfer out</string>
+    <string name="reason_transfer">Transfer</string>
+    <string name="reason_subsidy">Subsidy</string>
     <string name="reason_balance_increase">Balance increase</string>
     <string name="reason_profit">Profit deposit</string>
     <string name="reason_purchase">Purchase</string>

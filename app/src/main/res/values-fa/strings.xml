@@ -84,6 +84,8 @@
     <string name="reason_refund">برگشت وجه</string>
     <string name="reason_transfer_in">دریافت وجه از طریق پل</string>
     <string name="reason_transfer_out">انتقال وجه از طریق پل</string>
+    <string name="reason_transfer">انتقال وجه</string>
+    <string name="reason_subsidy">یارانه</string>
     <string name="reason_balance_increase">افزایش موجودی</string>
     <string name="reason_profit">واریز سود</string>
     <string name="reason_purchase">خرید</string>

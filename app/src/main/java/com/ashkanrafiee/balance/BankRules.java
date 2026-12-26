@@ -705,6 +705,7 @@ final class BankRules {
         {"Middle East", "final-line"},
         {"Sepah", "profit-line"},
         {"Maskan", "labeled-prefix"},
+        {"Melli", "labeled-suffix"},
         {"Shahr", "card-line"},
     };
 
@@ -729,6 +730,8 @@ final class BankRules {
         REASON_CAPTION_RES.put("برگشت پول", R.string.reason_refund);
         REASON_CAPTION_RES.put("دریافت پل", R.string.reason_transfer_in);
         REASON_CAPTION_RES.put("انتقال پل", R.string.reason_transfer_out);
+        REASON_CAPTION_RES.put("انتقال", R.string.reason_transfer);
+        REASON_CAPTION_RES.put("یارانه", R.string.reason_subsidy);
         REASON_CAPTION_RES.put("واریز مبلغ افزایش موجودی حساب", R.string.reason_balance_increase);
         REASON_CAPTION_RES.put("واریز سود", R.string.reason_profit);
         REASON_CAPTION_RES.put("خرید", R.string.reason_purchase);
@@ -773,6 +776,9 @@ final class BankRules {
                 // ("برداشت بابت خدمات پيامکي سال 1404") still reads; the allowlist decides which
                 // labels state a reason the app can caption.
                 return Pattern.compile("(?m)^[ \\t]*([^\\r\\n:0-9][^\\r\\n:]{0,39})[ \\t]*:[ \\t\\u200C\\u200D\\u200E\\u200F\\u202A-\\u202E]*[+-]");
+            case "labeled-suffix":   // Melli: only these labels on a line ending in a signed amount.
+                return Pattern.compile("(?m)^[ \\t]*(انتقال|یارانه)[ \\t]*:[ \\t]*"
+                    + "[0-9]+(?:,[0-9]{3})*[ \\t]*[+-][ \\t]*$");
             case "card-line":   // Shahr: the card-purchase event on its own line ("خريد با کارت").
                 // The phrase is literal — it names one event, so only it can ever be read here
                 // (a shared title shape would also read other banks' titles, which the allowlist
