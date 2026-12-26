@@ -9,7 +9,7 @@ See your money clearly:
 - Explanations for individual account balances and history entries
 - Deposits and withdrawals by day, month and year; filter and search, with recent matches opened automatically and older history still expandable
 - Unaccounted rows for changes between balance statements that recorded transactions do not explain — not invented transactions or guesses about missing payments
-- Bank-stated reasons, payment channels and matched merchants when available; an OTP alone never confirms a transaction
+- Payment reasons such as transfers or subsidies, payment channels and matched merchants when available in bank messages; a one-time code alone never confirms a transaction
 - Save private notes and reusable tags together; export your filtered view as CSV
 - One-off and recurring payments and receipts on consistent schedules, with editable amounts for individual recurring dues and separate payable and receivable totals
 - Reminder taps open and highlight the due payment with its name and amount visible; Android restrictions can delay delivery
@@ -23,6 +23,7 @@ Choose how it looks:
 Stay in control:
 - Turning off SMS access does not delete saved data
 - Bank figures depend on accessible messages, not a live connection; missing, deleted or restricted SMS can leave gaps
+- Android 17 may hide messages containing one-time codes from Balance for three hours. Once they're available, Balance picks them up automatically on the next refresh.
 - Safely re-read messages without clearing saved data; check exclusions when newly recognized accounts appear
 - A separate full reset deletes bank balances, bank history and commitments after two confirmations. Cash entries are kept; deleting notes and tags is optional. Back up first: scanning cannot recover deleted SMS
 - Password-encrypted backups, including retained bank-message samples, and selective restore on the same or a newer app version

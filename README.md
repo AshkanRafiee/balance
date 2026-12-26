@@ -34,7 +34,7 @@ Balance has **no internet permission**. Your messages are processed on your phon
 | Benefit | What you can do |
 | --- | --- |
 | **Your money at a glance** | See balances across banks and accounts, choose which count toward your total, and spot out-of-date figures. |
-| **History you can make sense of** | Explore deposits and withdrawals, search and filter your history, and add private notes and tags. See payment details when the bank's message includes them. |
+| **History you can make sense of** | Search and filter deposits and withdrawals, add private notes and tags, and see payment reasons such as transfers or subsidies when the bank provides them. |
 | **Clarity when something is missing** | Check the bank messages behind your figures when available. Spot balance changes the available transactions don't explain, without inventing missing payments. |
 | **A plan for what's next** | Track one-off and recurring payments and money you're expecting, with reminders and separate totals for what you owe and what's owed to you. |
 
@@ -51,6 +51,8 @@ Make it yours with **Persian or English**, Persian or Gregorian calendars, Toman
 ## Before you start
 
 Balance needs **SMS access** to read supported messages. It does not connect to your bank: missing messages can leave gaps, and the latest SMS balance may not be your current balance. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad. Android restrictions can delay reminders.
+
+Android 17 may hide messages containing one-time codes from Balance for three hours. Once they're available, Balance picks them up automatically on the next refresh.
 
 Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can keep GitHub downloads updated. See what changed in your installed version under **About → What’s new**, even offline.
 
