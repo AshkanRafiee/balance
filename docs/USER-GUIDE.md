@@ -29,8 +29,8 @@ updating them from your inbox.
   automatically; expand older periods to see more. Tap a movement to inspect
   it or edit your note and tags. Reasons, payment channels and matched merchants
   are shown when Balance has enough information. A one-time password prompt
-  alone does not confirm a transaction. Android 17 can delay access to those
-  messages for three hours. Refresh afterward to pick up any missing details.
+  alone does not confirm a transaction. Android 17 can delay access to some
+  code messages for three hours. Refresh afterward to pick up any missing details.
 
 Choose **Explain this figure** in a balance row's menu or tap a history row to
 see the source when Balance can identify it. The explanation distinguishes the

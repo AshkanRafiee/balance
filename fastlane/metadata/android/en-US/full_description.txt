@@ -24,7 +24,7 @@ Choose how it looks:
 Stay in control:
 - Turning off SMS access does not delete saved data
 - Bank figures depend on accessible messages, not a live connection; missing, deleted or restricted SMS can leave gaps
-- Android 17 may hide messages containing one-time codes from Balance for three hours. Once they're available, Balance picks them up automatically on the next refresh.
+- Android 17 can delay access to certain types of one-time code messages for three hours. Balance picks them up on the next refresh after they become available.
 - Safely re-read messages without clearing saved data; check exclusions when newly recognized accounts appear
 - A separate full reset deletes bank balances, bank history and commitments after two confirmations. Cash entries are kept; deleting notes and tags is optional. Back up first: scanning cannot recover deleted SMS
 - Password-encrypted backups, including retained bank-message samples, and selective restore on the same or a newer app version

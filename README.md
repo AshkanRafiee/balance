@@ -54,7 +54,7 @@ Make it yours with **Persian or English**, Persian or Gregorian calendars, Toman
 
 Balance needs **SMS access** to read supported messages. It does not connect to your bank: missing messages can leave gaps, and the latest SMS balance may not be your current balance. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad. Android restrictions can delay reminders.
 
-Android 17 may hide messages containing one-time codes from Balance for three hours. Once they're available, Balance picks them up automatically on the next refresh.
+Android 17 can delay access to certain types of one-time code messages for three hours. Balance picks them up on the next refresh after they become available.
 
 Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can keep GitHub downloads updated. See what changed in your installed version under **About → What’s new**, even offline.
 
