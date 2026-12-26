@@ -408,6 +408,7 @@ public class LockManagerTest {
     }
 
     @Test public void fingerprintBinding_togglesCleanly() {
+        LockManager.enable(ctx, "1234", true, false);
         // Some devices (software-keymaster emulators without a fingerprint template) cannot
         // authorise a keystore key at all; the app must degrade gracefully either way.
         boolean canBind = LockManager.setFingerprintEnabled(ctx, true);
@@ -415,6 +416,41 @@ public class LockManagerTest {
         assertTrue(LockManager.setFingerprintEnabled(ctx, false));
         assertFalse(LockManager.isFingerprintEnabled(ctx));
         assertTrue(LockManager.fpStatus(ctx) == LockManager.FP_UNAVAILABLE);
+    }
+
+    @Test public void legacyFingerprint_requiresReenrollmentButKeepsPin() {
+        LockManager.enable(ctx, "1234", true, false);
+        SharedPreferences preferences = ctx.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
+        preferences.edit().putString("lock_fp_chain", "legacy")
+            .putString("lock_fp_challenge", "legacy").commit();
+        assertFalse(LockManager.isFingerprintEnabled(ctx));
+        assertEquals(LockManager.FP_UNAVAILABLE, LockManager.fpStatus(ctx));
+        assertTrue(LockManager.verify(ctx, "1234"));
+        LockManager.setFingerprintEnabled(ctx, false);
+        assertFalse(preferences.contains("lock_fp_chain"));
+        assertFalse(preferences.contains("lock_fp_challenge"));
+    }
+
+    @Test public void fingerprintKey_requiresAuthenticationForEverySignature() {
+        android.security.keystore.KeyGenParameterSpec spec = LockManager.fingerprintKeySpec();
+        assertTrue(spec.isUserAuthenticationRequired());
+        assertTrue(spec.isInvalidatedByBiometricEnrollment());
+        assertEquals(android.security.keystore.KeyProperties.PURPOSE_SIGN, spec.getPurposes());
+        assertTrue(spec.getUserAuthenticationValidityDurationSeconds() <= 0);
+        if (android.os.Build.VERSION.SDK_INT >= 30)
+            assertEquals(android.security.keystore.KeyProperties.AUTH_BIOMETRIC_STRONG,
+                spec.getUserAuthenticationType());
+    }
+
+    @Test public void fingerprintProof_requiresTheBoundKey() throws Exception {
+        java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("EC");
+        generator.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+        java.security.KeyPair bound = generator.generateKeyPair();
+        java.security.Signature signer = java.security.Signature.getInstance("SHA256withECDSA");
+        signer.initSign(bound.getPrivate());
+        assertTrue(LockManager.verifyFingerprint(signer, bound.getPublic()));
+        signer.initSign(generator.generateKeyPair().getPrivate());
+        assertFalse(LockManager.verifyFingerprint(signer, bound.getPublic()));
     }
 
     @Test public void disabling_removesTheFingerprintBinding() {

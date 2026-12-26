@@ -15,17 +15,17 @@ import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.util.Base64;
 import android.util.Log;
 import com.ashkanrafiee.balance.legacy.LegacyFingerprint;
-import java.nio.charset.StandardCharsets;
+import java.security.KeyPairGenerator;
 import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.ECGenParameterSpec;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.security.spec.KeySpec;
 import java.util.concurrent.atomic.AtomicInteger;
-import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 
 /**
@@ -37,16 +37,9 @@ import javax.crypto.spec.PBEKeySpec;
  * left over from an older build is re-derived in the background the next time it verifies. The
  * code can only ever be checked, never recovered.
  *
- * <p>Fingerprint unlock uses only platform APIs (Android 8.0+, the app's minimum): a symmetric key
- * in AndroidKeyStore is created with {@code setInvalidatedByBiometricEnrollment(true)} and
- * {@code setUserAuthenticationRequired(true)} (or {@code setUserAuthenticationParameters} on
-*  Android 11+), and wraps a random challenge. On Android 11+ the challenge decrypts through the
- *  modern {@code BiometricPrompt} system dialog; Android 8–10 keep the legacy
- *  {@code FingerprintManager} dialog (Android 10's {@code BiometricPrompt} constructor is not on
- *  the public API surface). A verified fingerprint is genuinely required either way — and if a
- * fingerprint is later enrolled or removed the key is permanently invalidated and the app falls
- * back to the PIN/password. The keystore key and challenge are also removed the moment the lock (or
- * just fingerprint unlock) is disabled.
+ * <p>Fingerprint unlock signs a fresh challenge with an Android Keystore key requiring
+ * biometric authorization for every use. Enrollment changes invalidate the key. The PIN or
+ * password remains available regardless of sensor state.
  *
  * <p>The session is app-wide and static: every protected activity reports its lifecycle through
  * {@link #registerActivityStart()} / {@link #registerActivityStop()}, and the lock engages whenever
@@ -89,10 +82,10 @@ final class LockManager {
     static final int LOCK_ITERATIONS = 100_000;
     private static final String KDF = "PBKDF2WithHmacSHA256";
     private static final String KEYSTORE = "AndroidKeyStore";
-    private static final String FP_ALIAS = "balance_lock_fp_key";
-    private static final String FP_TRANSFORM = "AES/GCM/NoPadding";
-    private static final int GCM_IV_BYTES = 12;
-    private static final int GCM_TAG_BITS = 128;
+    private static final String OLD_FP_ALIAS = "balance_lock_fp_key";
+    private static final String FP_ALIAS = "balance_lock_fp_signing";
+    private static final String KEY_FP_ENABLED = "lock_fp_signing_enabled";
+    private static final String FP_ALGORITHM = "SHA256withECDSA";
 
     /** Fingerprint binding states reported to the UI: usable, permanently invalidated (a new
      *  fingerprint was enrolled), or absent/unusable (no binding, no sensor, no enrolled prints). */
@@ -557,33 +550,44 @@ final class LockManager {
     }
 
     static boolean isFingerprintEnabled(Context c) {
-        return prefs(c).getString(KEY_LOCK_FP_CHAIN, null) != null;
+        // Old symmetric bindings were not guaranteed to require biometric authorization.
+        return prefs(c).getBoolean(KEY_FP_ENABLED, false);
     }
 
-    /** Turns fingerprint unlock on (creating a fresh keystore-bound challenge) or off. */
-    static boolean setFingerprintEnabled(Context c, boolean on) {
-        if (on) {
-            boolean ok = createFingerprintBinding(c);
-            if (!ok) {
-                Log.w(TAG, "fingerprint binding could not be created");
-                prefs(c).edit()
-                    .remove(KEY_LOCK_FP_CHAIN)
-                    .remove(KEY_LOCK_FP_CHALLENGE)
-                    .apply();
-            }
-            return ok;
+    static synchronized boolean setFingerprintEnabled(Context c, boolean on) {
+        deleteFingerprintBinding(c);
+        if (!on) return true;
+        if (!isEnabled(c) || !fingerprintCapable(c)) return false;
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KEYSTORE);
+            generator.initialize(fingerprintKeySpec());
+            generator.generateKeyPair();
+            if (prefs(c).edit().putBoolean(KEY_FP_ENABLED, true).commit()) return true;
+        } catch (Exception e) {
+            Log.w(TAG, "fingerprint binding failed", e);
         }
         deleteFingerprintBinding(c);
-        return true;
+        return false;
+    }
+
+    static KeyGenParameterSpec fingerprintKeySpec() {
+        KeyGenParameterSpec.Builder spec = new KeyGenParameterSpec.Builder(FP_ALIAS, KeyProperties.PURPOSE_SIGN)
+            .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setUserAuthenticationRequired(true)
+            .setInvalidatedByBiometricEnrollment(true);
+        if (Build.VERSION.SDK_INT >= 30)
+            spec.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG);
+        return spec.build();
     }
 
     /** The usability of the fingerprint binding, for building the entrance screen. */
     static int fpStatus(Context c) {
-        if (!isEnabled(c) || prefs(c).getString(KEY_LOCK_FP_CHAIN, null) == null) return FP_UNAVAILABLE;
+        if (!isEnabled(c) || !isFingerprintEnabled(c)) return FP_UNAVAILABLE;
         if (!fingerprintCapable(c)) return FP_UNAVAILABLE;
         try {
-            Cipher dec = fpDecryptCipher(c);
-            if (dec == null) return FP_UNAVAILABLE;
+            Signature signer = fingerprintSigner(c);
+            if (signer == null) return FP_UNAVAILABLE;
             return FP_OK;
         } catch (KeyPermanentlyInvalidatedException e) {
             return FP_INVALIDATED;
@@ -600,10 +604,11 @@ final class LockManager {
         void onFpFailed(int errorRes);
     }
 
-    private static void finishFingerprint(Context c, Cipher authorized, FpCallback cb) {
+    private static void finishFingerprint(Context c, Signature authorized, FpCallback cb) {
         boolean ok = false;
         try {
-            ok = authorized != null && fpChallengeValid(c, authorized);
+            ok = authorized != null && isEnabled(c) && isFingerprintEnabled(c)
+                && verifyFingerprint(authorized, fingerprintStore().getCertificate(FP_ALIAS).getPublicKey());
         } catch (Exception e) {
             Log.w(TAG, "fingerprint challenge failed", e);
         }
@@ -615,16 +620,13 @@ final class LockManager {
         }
     }
 
-    /** Opens the platform fingerprint dialog (BiometricPrompt on Android 11+, the system
-     *  FingerprintManager dialog on Android 8–10). The stored challenge is only accepted once it
-     *  actually decrypts with the authorized keystore key, so a verified print is genuinely
-     *  required. Callbacks arrive on the main thread. Returns the cancellation signal, or null if
-     *  the prompt could not be started (in which case {@code cb.onFpFailed} was already told). */
+    /** Returns null on startup failure after notifying the caller. Each prompt gets its own
+     * Keystore operation; only a signature verified with the current binding permits unlock. */
     static CancellationSignal startFingerprint(final Context c, final FpCallback cb) {
         final CancellationSignal cancel = new CancellationSignal();
         try {
-            final Cipher cipher = fpDecryptCipher(c);
-            if (cipher == null) {
+            final Signature signer = fingerprintSigner(c);
+            if (signer == null) {
                 cb.onFpFailed(R.string.lock_error_fingerprint_unavailable);
                 return null;
             }
@@ -633,20 +635,17 @@ final class LockManager {
                 final BiometricPrompt.AuthenticationCallback callback = new BiometricPrompt.AuthenticationCallback() {
                     @Override public void onAuthenticationSucceeded(
                             BiometricPrompt.AuthenticationResult result) {
-                        Cipher authorized = null;
+                        Signature authorized = null;
                         try {
                             if (result != null && result.getCryptoObject() != null)
-                                authorized = result.getCryptoObject().getCipher();
+                                authorized = result.getCryptoObject().getSignature();
                         } catch (RuntimeException ignored) {
                             // A malformed result must fail the challenge.
                         }
                         finishFingerprint(c, authorized, cb);
                     }
 
-                    @Override public void onAuthenticationFailed() {
-                        cb.onFpFailed(R.string.lock_error_fingerprint_failed);
-                    }
-
+                    // A mismatch is nonterminal. BiometricPrompt handles retries in place.
                     @Override public void onAuthenticationError(int errorCode, CharSequence errString) {
                         if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
                                 || errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED) {
@@ -663,10 +662,10 @@ final class LockManager {
                         activity.getString(R.string.lock_fingerprint_negative_button),
                         activity.getMainExecutor(), (d, w) -> cb.onFpFailed(-1))
                     .build();
-                prompt.authenticate(new BiometricPrompt.CryptoObject(cipher),
+                prompt.authenticate(new BiometricPrompt.CryptoObject(signer),
                     cancel, activity.getMainExecutor(), callback);
-            } else if (!LegacyFingerprint.start(c, cipher, cancel, new LegacyFingerprint.Callback() {
-                @Override public void authenticated(Cipher authorized) {
+            } else if (!LegacyFingerprint.start(c, signer, cancel, new LegacyFingerprint.Callback() {
+                @Override public void authenticated(Signature authorized) {
                     finishFingerprint(c, authorized, cb);
                 }
 
@@ -690,97 +689,41 @@ final class LockManager {
         return null;
     }
 
-    /** Proves the stored challenge actually decrypts with the authorized keystore key — the step
-     *  that completes the crypto operation the system dialog just authorized. */
-    private static boolean fpChallengeValid(Context c, Cipher dec) {
-        try {
-            String challenge = prefs(c).getString(KEY_LOCK_FP_CHALLENGE, null);
-            byte[] blob = Base64.decode(prefs(c).getString(KEY_LOCK_FP_CHAIN, ""), Base64.NO_WRAP);
-            if (challenge == null || dec == null || blob == null || blob.length <= GCM_IV_BYTES)
-                return false;
-            byte[] plain = dec.doFinal(blob, GCM_IV_BYTES, blob.length - GCM_IV_BYTES);
-            return challenge.equals(new String(plain, StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            Log.w(TAG, "fingerprint challenge failed", e);
-            return false;
-        }
+    static boolean verifyFingerprint(Signature authorized, PublicKey boundKey) throws Exception {
+        byte[] challenge = new byte[32];
+        new SecureRandom().nextBytes(challenge);
+        authorized.update(challenge);
+        byte[] proof = authorized.sign();
+        Signature verifier = Signature.getInstance(FP_ALGORITHM);
+        verifier.initVerify(boundKey);
+        verifier.update(challenge);
+        return verifier.verify(proof);
     }
 
-    /** The decrypt cipher for the stored challenge, ready to hand to the system dialog. Throws when
-     *  the binding is unavailable to unlock (invalidated, key gone, or the device is locked since
-     *  boot without a first unlock — the PIN/password is the fallback then). */
-    private static Cipher fpDecryptCipher(Context c) throws Exception {
-        String chain = prefs(c).getString(KEY_LOCK_FP_CHAIN, null);
-        if (chain == null) throw new Exception("no fp binding");
-        byte[] blob = Base64.decode(chain, Base64.NO_WRAP);
-        if (blob == null || blob.length < GCM_IV_BYTES + GCM_TAG_BITS / 8) throw new Exception("short blob");
-        SecretKey key = fpKey();
-        if (key == null) throw new Exception("no fp key");
-        Cipher dec = Cipher.getInstance(FP_TRANSFORM);
-        dec.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_BITS, blob, 0, GCM_IV_BYTES));
-        return dec;
+    private static KeyStore fingerprintStore() throws Exception {
+        KeyStore store = KeyStore.getInstance(KEYSTORE);
+        store.load(null);
+        return store;
     }
 
-    /** Creates the keystore key (auth-required, invalidated on enrollment changes) and seals a fresh
-     *  random challenge with it. The plaintext challenge is kept next to the ciphertext only so the
-     *  app can recognise the authentic decrypt; it is useless to anyone without the fingerprint. */
-    private static boolean createFingerprintBinding(Context c) {
-        try {
-            KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
-            KeyGenParameterSpec.Builder spec = new KeyGenParameterSpec.Builder(
-                    FP_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .setInvalidatedByBiometricEnrollment(true)
-                .setRandomizedEncryptionRequired(true);
-            // Android 11+ binds the key to its authenticators explicitly; earlier builds flag the
-            // key as user-authentication-required, which is the same strong-biometric contract.
-            if (Build.VERSION.SDK_INT >= 30)
-                spec.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG);
-            else
-                spec.setUserAuthenticationRequired(true);
-            kg.init(spec.build());
-            SecretKey key = kg.generateKey();
-            byte[] challenge = new byte[16];
-            new SecureRandom().nextBytes(challenge);
-            String challengeB64 = Base64.encodeToString(challenge, Base64.NO_WRAP);
-            Cipher enc = Cipher.getInstance(FP_TRANSFORM);
-            enc.init(Cipher.ENCRYPT_MODE, key);
-            byte[] iv = enc.getIV();
-            byte[] ct = enc.doFinal(challengeB64.getBytes(StandardCharsets.UTF_8));
-            byte[] blob = new byte[iv.length + ct.length];
-            System.arraycopy(iv, 0, blob, 0, iv.length);
-            System.arraycopy(ct, 0, blob, iv.length, ct.length);
-            prefs(c).edit()
-                .putString(KEY_LOCK_FP_CHAIN, Base64.encodeToString(blob, Base64.NO_WRAP))
-                .putString(KEY_LOCK_FP_CHALLENGE, challengeB64)
-                .apply();
-            return true;
-        } catch (Exception e) {
-            Log.w(TAG, "fingerprint binding failed", e);
-            return false;
-        }
+    private static Signature fingerprintSigner(Context c) throws Exception {
+        if (!isEnabled(c) || !isFingerprintEnabled(c)) return null;
+        PrivateKey key = (PrivateKey) fingerprintStore().getKey(FP_ALIAS, null);
+        if (key == null) return null;
+        Signature signer = Signature.getInstance(FP_ALGORITHM);
+        signer.initSign(key);
+        return signer;
     }
 
-    private static void deleteFingerprintBinding(Context c) {
+    private static synchronized void deleteFingerprintBinding(Context c) {
+        prefs(c).edit().remove(KEY_FP_ENABLED).remove(KEY_LOCK_FP_CHAIN)
+            .remove(KEY_LOCK_FP_CHALLENGE).apply();
         try {
-            KeyStore ks = KeyStore.getInstance(KEYSTORE);
-            ks.load(null);
-            if (ks.containsAlias(FP_ALIAS)) ks.deleteEntry(FP_ALIAS);
+            KeyStore store = fingerprintStore();
+            if (store.containsAlias(FP_ALIAS)) store.deleteEntry(FP_ALIAS);
+            if (store.containsAlias(OLD_FP_ALIAS)) store.deleteEntry(OLD_FP_ALIAS);
         } catch (Exception e) {
             Log.w(TAG, "fingerprint key deletion failed", e);
         }
-        prefs(c).edit()
-            .remove(KEY_LOCK_FP_CHAIN)
-            .remove(KEY_LOCK_FP_CHALLENGE)
-            .apply();
-    }
-
-    private static SecretKey fpKey() throws Exception {
-        KeyStore ks = KeyStore.getInstance(KEYSTORE);
-        ks.load(null);
-        if (!ks.containsAlias(FP_ALIAS)) return null;
-        return (SecretKey) ks.getKey(FP_ALIAS, null);
     }
 }

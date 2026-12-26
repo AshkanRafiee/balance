@@ -703,6 +703,9 @@ public final class LockOverlay extends FrameLayout {
 
             @Override public void onFpFailed(int errorRes) {
                 if (generation != fingerprintGeneration || getVisibility() != VISIBLE) return;
+                // A legacy fingerprint mismatch leaves the sensor listening. End that
+                // request before allowing a retry or a switch to the PIN.
+                cancelFingerprint();
                 busy = false;
                 setEntryEnabled(true);
                 if (errorRes != -1) showError(errorRes);
