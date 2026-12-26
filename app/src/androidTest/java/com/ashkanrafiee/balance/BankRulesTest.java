@@ -607,7 +607,8 @@ public class BankRulesTest {
             assertTrue("duplicate bank row: " + row[0], banksSeen.add(row[0]));
             assertTrue("unknown shape: " + row[1], row[1].equals("title-line")
                 || row[1].equals("final-line") || row[1].equals("profit-line")
-                || row[1].equals("labeled-prefix") || row[1].equals("card-line"));
+                || row[1].equals("labeled-prefix") || row[1].equals("labeled-suffix")
+                || row[1].equals("card-line"));
         }
     }
 
@@ -627,6 +628,7 @@ public class BankRulesTest {
                 String probe;
                 if (row[1].equals("final-line")) probe = "\n" + title;
                 else if (row[1].equals("labeled-prefix")) probe = title + ":+1,000\n";
+                else if (row[1].equals("labeled-suffix")) probe = title + ":1,000+\n";
                 else probe = "x\n" + title + "\ny\n";
                 if (BankRules.extractReason(row[0], probe) != null) captioned = true;
             }
@@ -692,6 +694,37 @@ public class BankRulesTest {
         assertNull(BankRules.extractReason("Maskan", BluMessages.TOPUP));
         assertNull(BankRules.extractReason("Maskan", "خريد:1,234,567\nمانده:12,345,678"));
         assertNull(BankRules.extractReason("Maskan", "سرویس تازه:+1,000\nمانده:12,345,678"));
+    }
+
+    @Test public void extractReason_melliTransfer_preservesDirection() {
+        String debit = "انتقال:1,250,000-\nحساب:10001\nمانده:8,750,000\n0629-17:23";
+        String credit = "انتقال:۱,۲۵۰,۰۰۰+\nحساب:10002\nمانده:2,250,000\n0629-17:23";
+        assertEquals("انتقال", BankRules.extractReason("Melli", debit));
+        assertEquals("انتقال", BankRules.extractReason("Melli", credit));
+        assertEquals("10001", BankRules.extractAccount("Melli", debit));
+        assertEquals("10002", BankRules.extractAccount("Melli", credit));
+        assertEquals(-1_250_000L, (long) BalanceData.extractTransaction(debit));
+        assertEquals(1_250_000L, (long) BalanceData.extractTransaction(credit));
+    }
+
+    @Test public void extractReason_melliSubsidy_readsCreditSeparatelyFromBalance() {
+        String body = "يارانه:3,000,000+\r\nحساب:10003\r\nمانده:4,567,890\r\n0701-09:15";
+        assertEquals("یارانه", BankRules.extractReason("Melli", body));
+        assertEquals("یارانه", BankRules.extractReason("Melli", body.replace("يارانه", "یارانه")));
+        assertEquals("10003", BankRules.extractAccount("Melli", body));
+        assertEquals(3_000_000L, (long) BalanceData.extractTransaction(body));
+        assertEquals(4_567_890L, BalanceData.extract(body));
+    }
+
+    @Test public void extractReason_melli_requiresKnownLabelAndTrailingSignOnSameLine() {
+        String details = "\nحساب:10001\nمانده:8,750,000\n0629-17:23";
+        for (String line : new String[] {
+                "", "انتقال:1,250,000", "انتقال:1,25,000-", "یارانه:+3,000,000", "یارانه:\n3,000,000+",
+                "پیگیری یارانه:3,000,000+", "سرویس تازه:1,250,000-", "پرداخت قبض:1,250,000-"
+        }) {
+            assertNull(line, BankRules.extractReason("Melli", line + details));
+        }
+        assertNull(BankRules.extractReason("Maskan", "یارانه:3,000,000+" + details));
     }
 
     @Test public void extractReason_shahrCardLine_returnsTheStatedReason() {
