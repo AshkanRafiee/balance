@@ -97,6 +97,7 @@ androidComponents {
 }
 
 dependencies {
+    implementation project(':legacy-fingerprint')
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
 }

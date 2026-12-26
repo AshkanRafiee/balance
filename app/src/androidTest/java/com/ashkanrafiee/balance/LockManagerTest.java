@@ -47,6 +47,19 @@ public class LockManagerTest {
         LockManager.resetSessionForTest();
     }
 
+    @Test public void fingerprintWithoutBinding_failsClosedAndKeepsPinAvailable() {
+        LockManager.enable(ctx, "1234", true, false);
+        LockManager.setFingerprintEnabled(ctx, false);
+        assertEquals(LockManager.FP_UNAVAILABLE, LockManager.fpStatus(ctx));
+        List<Integer> errors = new ArrayList<>();
+        org.junit.Assert.assertNull(LockManager.startFingerprint(ctx, new LockManager.FpCallback() {
+            @Override public void onFpSucceeded() { org.junit.Assert.fail("No fingerprint binding"); }
+            @Override public void onFpFailed(int error) { errors.add(error); }
+        }));
+        assertEquals(java.util.Collections.singletonList(R.string.lock_error_fingerprint_unavailable), errors);
+        assertTrue(LockManager.verify(ctx, "1234"));
+    }
+
     @Test public void enableThenVerify_acceptsOnlyTheRightCode() {
         LockManager.enable(ctx, "1234", true, false);
         assertTrue(LockManager.isEnabled(ctx));

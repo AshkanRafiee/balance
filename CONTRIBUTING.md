@@ -149,7 +149,7 @@ repository root, install the required SDK packages and use the included Gradle
 wrapper to build a debug APK:
 
 ```sh
-sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0"
 ./gradlew :app:assembleDebug
 ```
 

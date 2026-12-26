@@ -1,0 +1,15 @@
+plugins { id 'com.android.library' }
+
+// API 37 removed FingerprintManager from the SDK. Only Android 8–10 use this bridge.
+android {
+    namespace 'com.ashkanrafiee.balance.legacy'
+    compileSdk 36
+    defaultConfig {
+        minSdk 26
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

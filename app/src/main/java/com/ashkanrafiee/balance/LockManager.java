@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
-import android.hardware.fingerprint.FingerprintManager;
 import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.Handler;
@@ -15,6 +14,7 @@ import android.security.keystore.KeyProperties;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.util.Base64;
 import android.util.Log;
+import com.ashkanrafiee.balance.legacy.LegacyFingerprint;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.MessageDigest;
@@ -550,20 +550,9 @@ final class LockManager {
             }
         }
         try {
-            FingerprintManager fm = fingerprintManager(c);
-            return fm != null && fm.isHardwareDetected() && fm.hasEnrolledFingerprints();
+            return LegacyFingerprint.available(c);
         } catch (Throwable t) {
             return false;
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    static FingerprintManager fingerprintManager(Context c) {
-        if (Build.VERSION.SDK_INT < 23) return null;
-        try {
-            return (FingerprintManager) c.getSystemService(Context.FINGERPRINT_SERVICE);
-        } catch (Throwable t) {
-            return null;
         }
     }
 
@@ -611,6 +600,21 @@ final class LockManager {
         void onFpFailed(int errorRes);
     }
 
+    private static void finishFingerprint(Context c, Cipher authorized, FpCallback cb) {
+        boolean ok = false;
+        try {
+            ok = authorized != null && fpChallengeValid(c, authorized);
+        } catch (Exception e) {
+            Log.w(TAG, "fingerprint challenge failed", e);
+        }
+        if (ok) {
+            resetAttempts(c);
+            cb.onFpSucceeded();
+        } else {
+            cb.onFpFailed(R.string.lock_error_fingerprint_expired);
+        }
+    }
+
     /** Opens the platform fingerprint dialog (BiometricPrompt on Android 11+, the system
      *  FingerprintManager dialog on Android 8–10). The stored challenge is only accepted once it
      *  actually decrypts with the authorized keystore key, so a verified print is genuinely
@@ -629,19 +633,14 @@ final class LockManager {
                 final BiometricPrompt.AuthenticationCallback callback = new BiometricPrompt.AuthenticationCallback() {
                     @Override public void onAuthenticationSucceeded(
                             BiometricPrompt.AuthenticationResult result) {
-                        boolean ok = false;
+                        Cipher authorized = null;
                         try {
-                            ok = result != null && result.getCryptoObject() != null
-                                && fpChallengeValid(c, result.getCryptoObject().getCipher());
-                        } catch (Exception e) {
-                            Log.w(TAG, "fingerprint challenge failed", e);
+                            if (result != null && result.getCryptoObject() != null)
+                                authorized = result.getCryptoObject().getCipher();
+                        } catch (RuntimeException ignored) {
+                            // A malformed result must fail the challenge.
                         }
-                        if (ok) {
-                            resetAttempts(c);
-                            cb.onFpSucceeded();
-                        } else {
-                            cb.onFpFailed(R.string.lock_error_fingerprint_expired);
-                        }
+                        finishFingerprint(c, authorized, cb);
                     }
 
                     @Override public void onAuthenticationFailed() {
@@ -666,44 +665,17 @@ final class LockManager {
                     .build();
                 prompt.authenticate(new BiometricPrompt.CryptoObject(cipher),
                     cancel, activity.getMainExecutor(), callback);
-            } else {
-                final FingerprintManager fm = fingerprintManager(c);
-                if (fm == null) {
-                    cb.onFpFailed(R.string.lock_error_fingerprint_unavailable);
-                    return null;
+            } else if (!LegacyFingerprint.start(c, cipher, cancel, new LegacyFingerprint.Callback() {
+                @Override public void authenticated(Cipher authorized) {
+                    finishFingerprint(c, authorized, cb);
                 }
-                fm.authenticate(new FingerprintManager.CryptoObject(cipher), cancel, 0,
-                    new FingerprintManager.AuthenticationCallback() {
-                        @Override public void onAuthenticationSucceeded(
-                                FingerprintManager.AuthenticationResult result) {
-                            boolean ok = false;
-                            try {
-                                ok = result != null && result.getCryptoObject() != null
-                                    && fpChallengeValid(c, result.getCryptoObject().getCipher());
-                            } catch (Exception e) {
-                                Log.w(TAG, "fingerprint challenge failed", e);
-                            }
-                            if (ok) {
-                                resetAttempts(c);
-                                cb.onFpSucceeded();
-                            } else {
-                                cb.onFpFailed(R.string.lock_error_fingerprint_expired);
-                            }
-                        }
 
-                        @Override public void onAuthenticationFailed() {
-                            cb.onFpFailed(R.string.lock_error_fingerprint_failed);
-                        }
-
-                        @Override public void onAuthenticationError(int errorCode, CharSequence errString) {
-                            if (errorCode == FingerprintManager.FINGERPRINT_ERROR_CANCELED
-                                    || errorCode == FingerprintManager.FINGERPRINT_ERROR_USER_CANCELED) {
-                                cb.onFpFailed(-1);
-                            } else {
-                                cb.onFpFailed(R.string.lock_error_fingerprint_failed);
-                            }
-                        }
-                    }, null);
+                @Override public void failed(boolean canceled) {
+                    cb.onFpFailed(canceled ? -1 : R.string.lock_error_fingerprint_failed);
+                }
+            })) {
+                cb.onFpFailed(R.string.lock_error_fingerprint_unavailable);
+                return null;
             }
             return cancel;
         } catch (KeyPermanentlyInvalidatedException e) {

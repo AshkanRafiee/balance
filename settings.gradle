@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = 'Balance'
-include ':app'
+include ':app', ':legacy-fingerprint'
