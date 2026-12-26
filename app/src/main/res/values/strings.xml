@@ -85,6 +85,9 @@
     <string name="reason_transfer_in">Instant transfer in</string>
     <string name="reason_transfer_out">Instant transfer out</string>
     <string name="reason_transfer">Transfer</string>
+    <string name="reason_pol_transfer">Pol transfer</string>
+    <string name="reason_online_purchase">Online purchase</string>
+    <string name="reason_justice_shares_dividend">Justice Shares dividend</string>
     <string name="reason_subsidy">Subsidy</string>
     <string name="reason_balance_increase">Balance increase</string>
     <string name="reason_profit">Profit deposit</string>

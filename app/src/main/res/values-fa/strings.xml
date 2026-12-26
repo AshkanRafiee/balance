@@ -85,6 +85,9 @@
     <string name="reason_transfer_in">دریافت وجه از طریق پل</string>
     <string name="reason_transfer_out">انتقال وجه از طریق پل</string>
     <string name="reason_transfer">انتقال وجه</string>
+    <string name="reason_pol_transfer">حواله پل</string>
+    <string name="reason_online_purchase">خرید اینترنتی</string>
+    <string name="reason_justice_shares_dividend">سود سهام عدالت</string>
     <string name="reason_subsidy">یارانه</string>
     <string name="reason_balance_increase">افزایش موجودی</string>
     <string name="reason_profit">واریز سود</string>

@@ -731,6 +731,10 @@ final class BankRules {
         REASON_CAPTION_RES.put("دریافت پل", R.string.reason_transfer_in);
         REASON_CAPTION_RES.put("انتقال پل", R.string.reason_transfer_out);
         REASON_CAPTION_RES.put("انتقال", R.string.reason_transfer);
+        REASON_CAPTION_RES.put("انتقالی", R.string.reason_transfer);
+        REASON_CAPTION_RES.put("حواله پل", R.string.reason_pol_transfer);
+        REASON_CAPTION_RES.put("خریداینترنتی", R.string.reason_online_purchase);
+        REASON_CAPTION_RES.put("سود سهام عدالت", R.string.reason_justice_shares_dividend);
         REASON_CAPTION_RES.put("یارانه", R.string.reason_subsidy);
         REASON_CAPTION_RES.put("واریز مبلغ افزایش موجودی حساب", R.string.reason_balance_increase);
         REASON_CAPTION_RES.put("واریز سود", R.string.reason_profit);
@@ -739,6 +743,10 @@ final class BankRules {
         REASON_CAPTION_RES.put("برداشت بابت خدمات پیامکی سال 1404", R.string.reason_sms_fee);
         REASON_CAPTION_RES.put("خرید با کارت", R.string.reason_card_purchase);
     }
+
+    // Keep these captions out of the generic title and label rules used by other banks.
+    private static final Pattern MELLI_REASON_LABEL = Pattern.compile(
+        "انتقال|انتقالی|یارانه|حواله[ \\t]+پل|خریداینترنتی|سود[ \\t]+سهام[ \\t]+عدالت");
 
     /** Builds the matcher for one {@link #REASON_RULES} row. Each shape carries the guards that keep a
      *  balance, an amount, a time or a date line from ever being read as the reason. */
@@ -777,7 +785,7 @@ final class BankRules {
                 // labels state a reason the app can caption.
                 return Pattern.compile("(?m)^[ \\t]*([^\\r\\n:0-9][^\\r\\n:]{0,39})[ \\t]*:[ \\t\\u200C\\u200D\\u200E\\u200F\\u202A-\\u202E]*[+-]");
             case "labeled-suffix":   // Melli: only these labels on a line ending in a signed amount.
-                return Pattern.compile("(?m)^[ \\t]*(انتقال|یارانه)[ \\t]*:[ \\t]*"
+                return Pattern.compile("(?m)^[ \\t]*(" + MELLI_REASON_LABEL.pattern() + ")[ \\t]*:[ \\t]*"
                     + "[0-9]+(?:,[0-9]{3})*[ \\t]*[+-][ \\t]*$");
             case "card-line":   // Shahr: the card-purchase event on its own line ("خريد با کارت").
                 // The phrase is literal — it names one event, so only it can ever be read here
@@ -809,6 +817,7 @@ final class BankRules {
         Matcher m = p.matcher(TextNormalizer.normalize(Digits.ascii(body)));
         if (!m.find()) return null;
         String title = normalizeReason(m.group(1));
+        if (!"Melli".equals(bank) && MELLI_REASON_LABEL.matcher(title).matches()) return null;
         return title.isEmpty() || !REASON_CAPTION_RES.containsKey(title) ? null : title;
     }
 

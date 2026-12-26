@@ -716,6 +716,38 @@ public class BankRulesTest {
         assertEquals(4_567_890L, BalanceData.extract(body));
     }
 
+    @Test public void extractReason_melli_normalizesSignedLabelsAndCaptions() {
+        assertMelliReason("انتقالي:۱٬۲۵۰٬۰۰۰+", "انتقالی", R.string.reason_transfer);
+        assertMelliReason("حواله  پل:1,000+", "حواله پل", R.string.reason_pol_transfer);
+        assertMelliReason("خريداينترنتي:1,000-", "خریداینترنتی", R.string.reason_online_purchase);
+        assertMelliReason("سود سهام\tعدالت:1,000+", "سود سهام عدالت", R.string.reason_justice_shares_dividend);
+    }
+
+    private static void assertMelliReason(String line, String expected, int caption) {
+        Context ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertNull(BankRules.extractReason("Melli", line.substring(0, line.length() - 1)));
+        String title = BankRules.extractReason("Melli", line);
+        assertEquals(expected, title);
+        assertEquals(ctx.getString(caption), BankRules.reasonCaption(ctx, title));
+    }
+
+    @Test public void extractReason_melliPolTransfer_signAloneDeterminesDirection() {
+        for (String sign : new String[] {"+", "-"}) {
+            String body = "حواله پل:1,000" + sign + "\nحساب:10001\nمانده:9,000\n0629-17:23";
+            assertEquals("حواله پل", BankRules.extractReason("Melli", body));
+            assertEquals("+".equals(sign) ? 1_000L : -1_000L, (long) BalanceData.extractTransaction(body));
+        }
+    }
+
+    @Test public void extractReason_melliLabels_doNotExpandOtherBanksRules() {
+        for (String title : new String[] {"انتقال", "یارانه", "انتقالی", "حواله پل",
+                "خریداینترنتی", "سود سهام عدالت"}) {
+            assertNull(title, BankRules.extractReason("Blu", "Blu\n" + title + "\n1,000+"));
+            assertNull(title, BankRules.extractReason("Middle East", "1,000+\n" + title));
+            assertNull(title, BankRules.extractReason("Maskan", title + ":+1,000\n"));
+        }
+    }
+
     @Test public void extractReason_melli_requiresKnownLabelAndTrailingSignOnSameLine() {
         String details = "\nحساب:10001\nمانده:8,750,000\n0629-17:23";
         for (String line : new String[] {
