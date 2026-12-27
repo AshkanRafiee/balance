@@ -16,6 +16,20 @@ import java.time.ZoneId;
 
 @RunWith(AndroidJUnit4.class)
 public class InsightsTest {
+    @Test public void periodsReadOneSnapshotAndKeepOlderCoverageEvidence() throws Exception {
+        int[] reads = {0};
+        Insights[] results = Insights.periods(TODAY, ZONE, visitor -> {
+            reads[0]++;
+            for (int day : new int[]{2, 55, 170, 82, 200, 1})
+                visitor.accept(new Transaction("A", midnight(day), -10));
+        });
+        assertEquals(1, reads[0]);
+        for (int i = 0; i < results.length; i++) {
+            assertEquals(28 * (i + 1), results[i].days);
+            assertEquals(i + 2, results[i].withdrawalCount);
+            assertEquals(true, results[i].priorCovered);
+        }
+    }
     private static final ZoneId ZONE = ZoneId.of("America/New_York");
     private static final LocalDate TODAY = LocalDate.of(2024, 3, 18); // Monday after DST change
 

@@ -6,6 +6,7 @@ import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -24,15 +25,26 @@ final class Insights {
     final BigInteger forecast, error;
     final java.util.List<RepeatedFlow> repeats;
 
-    static Insights load(Context context) throws Exception {
-        return load(context, 28);
+    static Insights[] load(Context context) throws Exception {
+        ZoneId zone = ZoneId.systemDefault();
+        return periods(LocalDate.now(zone), zone, visitor -> TransactionStore.forEach(context, 256, visitor));
     }
 
-    static Insights load(Context context, int days) throws Exception {
-        ZoneId zone = ZoneId.systemDefault();
-        // forEach locks the snapshot internally. Run prediction after releasing it.
-        return new Insights(LocalDate.now(zone), zone, days,
-            visitor -> TransactionStore.forEach(context, 256, visitor));
+    /** Decrypt once per visible session. Only aggregates survive the background task. */
+    static Insights[] periods(LocalDate today, ZoneId zone, TransactionStore.StreamSource source) throws Exception {
+        long start = today.minusDays(168).atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
+        ArrayList<Transaction> recent = new ArrayList<>();
+        source.forEach(t -> {
+            if (CashStore.isCash(t) || t.date >= end) return;
+            if (t.date >= start) recent.add(t);
+            else if (recent.isEmpty() || recent.get(0).date >= start) recent.add(0, t);
+        });
+        TransactionStore.StreamSource window = visitor -> {
+            for (Transaction t : recent) visitor.accept(t);
+        };
+        return new Insights[]{new Insights(today, zone, 28, window), new Insights(today, zone, 56, window),
+            new Insights(today, zone, 84, window)};
     }
 
     Insights(LocalDate today, ZoneId zone, TransactionStore.StreamSource source) throws Exception {

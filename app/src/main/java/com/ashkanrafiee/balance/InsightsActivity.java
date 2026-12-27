@@ -27,7 +27,11 @@ public final class InsightsActivity extends Activity {
     private View hide;
     private boolean resumed, masked, loading;
     private int generation;
-    private final Runnable changed = () -> runOnUiThread(this::refresh);
+    private Insights[] summaries;
+    private final Runnable changed = () -> runOnUiThread(() -> {
+        summaries = null;
+        refresh();
+    });
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(LocaleHelper.wrap(ThemeHelper.wrap(base)));
@@ -129,6 +133,7 @@ public final class InsightsActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
+        summaries = null;
         generation++;
         BalanceData.removeHistoryListener(changed);
         body.removeAllViews();
@@ -151,28 +156,35 @@ public final class InsightsActivity extends Activity {
         hide.setVisibility(masked ? View.GONE : View.VISIBLE);
         periods.setVisibility(hide.getVisibility());
         if (masked) {
+            summaries = null;
             TextView show = ExpressiveUi.button(this, getString(R.string.insights_show), true);
             show.setOnClickListener(v -> { masked = false; refresh(); });
             body.addView(show);
             return;
         }
+        if (summaries != null && summaries[0].today.equals(LocalDate.now())) {
+            render(summaries[days / 28 - 1]);
+            return;
+        }
         line(body, getString(R.string.history_stage_loading));
         if (loading) return;
         loading = true;
-        int selectedDays = days;
         new Thread(() -> {
-            Insights data;
+            Insights[] data;
             try {
-                data = Insights.load(getApplicationContext(), selectedDays);
+                data = Insights.load(getApplicationContext());
             } catch (Exception e) {
                 data = null;
             }
-            Insights result = data;
+            Insights[] result = data;
             runOnUiThread(() -> {
                 loading = false;
                 if (!resumed || isFinishing() || masked || locked()) return;
                 if (request != generation) refresh();
-                else render(result);
+                else {
+                    summaries = result;
+                    render(result == null ? null : result[days / 28 - 1]);
+                }
             });
         }, "BankInsights").start();
     }
