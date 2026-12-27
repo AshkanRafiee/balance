@@ -31,6 +31,10 @@ final class Insights {
         final Insights[] periods;
         final WeekReplay replay;
         final HabitShift shift;
+        final BalancePressure pressure;
+        final DebitReview review;
+        final DepositRhythm rhythm;
+        final DepositEffect effect;
         final DueStress dues;
         final boolean duesFailed;
 
@@ -38,6 +42,10 @@ final class Insights {
             periods = summarize(today, zone, recent);
             replay = WeekReplay.build(recent, today, zone);
             shift = HabitShift.detect(recent, today, zone);
+            pressure = BalancePressure.fit(recent, today, zone);
+            review = DebitReview.detect(recent, today, zone);
+            rhythm = DepositRhythm.detect(recent, today, zone);
+            effect = DepositEffect.detect(recent, today, zone);
             DueStress stress = null;
             boolean failed = false;
             try {
@@ -64,8 +72,9 @@ final class Insights {
         ArrayList<Transaction> recent = new ArrayList<>();
         source.forEach(t -> {
             if (CashStore.isCash(t) || t.date >= end) return;
-            if (t.date >= start) recent.add(t);
-            else if (recent.isEmpty() || recent.get(0).date >= start) recent.add(0, t);
+            // Project at the store boundary. No bank, account, SMS fingerprints or user metadata.
+            if (t.date >= start) recent.add(new Transaction("", null, t.date, t.amount, t.balance, null, null));
+            else if (recent.isEmpty() || recent.get(0).date >= start) recent.add(0, new Transaction("", t.date, 0));
         });
         return recent;
     }

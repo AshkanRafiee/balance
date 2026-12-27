@@ -23,31 +23,27 @@ final class RepeatedFlow {
     }
 
     static final class Scan {
-        private final Map<String, Map<Long, List<Integer>>> accounts = new HashMap<>();
+        private final Map<Long, List<Integer>> amounts = new HashMap<>();
 
         void add(Transaction t, int age) {
-            if (t.account == null || t.account.isEmpty() || t.amount == 0) return;
-            accounts.computeIfAbsent(t.bank + '\0' + t.account, key -> new HashMap<>())
-                .computeIfAbsent(t.amount, key -> new ArrayList<>()).add(age);
+            if (t.amount != 0) amounts.computeIfAbsent(t.amount, key -> new ArrayList<>()).add(age);
         }
 
         List<RepeatedFlow> finish(LocalDate today) {
             List<RepeatedFlow> result = new ArrayList<>();
-            for (Map<Long, List<Integer>> amounts : accounts.values()) {
-                for (Map.Entry<Long, List<Integer>> entry : amounts.entrySet()) {
-                    List<Integer> ages = entry.getValue();
-                    if (ages.size() < 3) continue;
-                    Collections.sort(ages);
-                    int min = Integer.MAX_VALUE, max = 0;
-                    for (int i = 1; i < ages.size(); i++) {
-                        int gap = ages.get(i) - ages.get(i - 1);
-                        min = Math.min(min, gap);
-                        max = Math.max(max, gap);
-                    }
-                    boolean regular = ages.size() >= 4 && ((min >= 6 && max <= 8) || (min >= 13 && max <= 15));
-                    if ((regular || (min >= 28 && max <= 31)) && ages.get(0) <= max) {
-                        result.add(new RepeatedFlow(entry.getKey(), ages, today, min, max));
-                    }
+            for (Map.Entry<Long, List<Integer>> entry : amounts.entrySet()) {
+                List<Integer> ages = entry.getValue();
+                if (ages.size() < 3) continue;
+                Collections.sort(ages);
+                int min = Integer.MAX_VALUE, max = 0;
+                for (int i = 1; i < ages.size(); i++) {
+                    int gap = ages.get(i) - ages.get(i - 1);
+                    min = Math.min(min, gap);
+                    max = Math.max(max, gap);
+                }
+                boolean regular = ages.size() >= 4 && ((min >= 6 && max <= 8) || (min >= 13 && max <= 15));
+                if ((regular || (min >= 28 && max <= 31)) && ages.get(0) <= max) {
+                    result.add(new RepeatedFlow(entry.getKey(), ages, today, min, max));
                 }
             }
             result.sort(java.util.Comparator.comparing((RepeatedFlow f) -> f.latest)

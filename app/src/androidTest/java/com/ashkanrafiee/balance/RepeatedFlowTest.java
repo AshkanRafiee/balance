@@ -25,11 +25,15 @@ public class RepeatedFlowTest {
         assertEquals(7, matches.get(2).minGap);
     }
 
-    @Test public void rejectsMixedAccountsOppositeSignsMissingIdentityDuplicatesAndStaleSeries() {
+    @Test public void ignoresIdentityAndKeepsDirectionsSeparate() {
         add("one", 10, 1, 8, 15);
         add("two", 10, 22);
         add("one", -10, 22);
         add(null, 20, 1, 8, 15, 22);
+        assertEquals(2, scan.finish(today).size());
+    }
+
+    @Test public void rejectsDuplicatesAndStaleSeries() {
         add("one", 30, 1, 8, 15, 15, 22);
         add("one", 40, 10, 17, 24, 31);
         assertTrue(scan.finish(today).isEmpty());

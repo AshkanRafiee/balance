@@ -55,11 +55,10 @@ final class WeekReplay {
         Arrays.setAll(weeks, i -> new Week());
         int oldest = 0;
         for (Transaction t : recent) {
-            if (t.amount == 0) continue;
             long age = today.toEpochDay() - Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate().toEpochDay();
             if (age <= 0) continue;
             oldest = Math.max(oldest, (int) Math.min(169, age));
-            if (age > 168) continue;
+            if (age > 168 || t.amount == 0) continue;
             int index = 168 - (int) age;
             Week week = weeks[index / 7];
             BigInteger[] amounts = t.amount < 0 ? week.out : week.in;
