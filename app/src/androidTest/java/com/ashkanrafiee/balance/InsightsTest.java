@@ -1,7 +1,9 @@
 package com.ashkanrafiee.balance;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
@@ -25,6 +27,86 @@ public class InsightsTest {
         return new Insights(TODAY, ZONE, visitor -> {
             for (Transaction row : rows) visitor.accept(row);
         });
+    }
+
+    private static Insights read(int days, Transaction... rows) throws Exception {
+        return new Insights(TODAY, ZONE, days, visitor -> {
+            for (Transaction row : rows) visitor.accept(row);
+        });
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsUnsupportedPeriod() throws Exception {
+        read(42);
+    }
+
+    @Test public void coverageRequiresEarlierBankRowAndUsesLocalMidnight() throws Exception {
+        for (int days : new int[]{28, 56, 84}) {
+            Transaction first = new Transaction("A", midnight(days), -7);
+            Transaction prior = new Transaction("A", midnight(2 * days), -8);
+            assertFalse(read(days, first).currentCovered);
+            Insights s = read(days, first, prior, new Transaction("B", midnight(days) - 1, 4),
+                new Transaction(CashStore.KEY, midnight(200), -1, "cash:old"));
+            assertEquals(days, s.days);
+            assertTrue(s.currentCovered);
+            assertFalse(s.priorCovered);
+            assertEquals(days == 84, s.forecastHistory);
+            assertEquals(BigInteger.valueOf(7), s.withdrawals);
+            assertEquals(BigInteger.valueOf(8), s.previousWithdrawals);
+            assertEquals(BigInteger.valueOf(4), s.previousDeposits);
+            assertEquals(BigInteger.valueOf(7), s.out[16 - days / 7]);
+            assertEquals(days == 56 ? BigInteger.valueOf(8) : BigInteger.ZERO, s.out[0]);
+            Insights covered = read(days, prior, new Transaction("B", midnight(2 * days) - 1, 1));
+            assertTrue(covered.priorCovered);
+            assertEquals(BigInteger.ZERO, covered.previousDeposits);
+        }
+    }
+
+    @Test public void lowerMediansInclusiveSmallPaymentsAndDailyTotals() throws Exception {
+        Insights s = read(84, new Transaction("A", midnight(120), -10),
+            new Transaction("A", midnight(1), -5), new Transaction("A", midnight(168), -5),
+            new Transaction("A", midnight(1), -4), new Transaction("A", midnight(2), -8),
+            new Transaction("A", midnight(3), 9), new Transaction("A", midnight(84), -5));
+        assertEquals(2, s.previousWithdrawalCount);
+        assertEquals(BigInteger.valueOf(5), s.previousMedian);
+        assertEquals(BigInteger.valueOf(5), s.medianWithdrawal);
+        assertEquals(3, s.smallCount);
+        assertEquals(BigInteger.valueOf(14), s.smallTotal);
+        assertEquals(BigInteger.valueOf(8), s.largestWithdrawal);
+        assertEquals(3, s.activeDays);
+        assertEquals(TODAY.minusDays(1), s.busiestDay);
+        assertEquals(BigInteger.valueOf(9), s.busiestDayAmount);
+    }
+
+    @Test public void tiedDaysAndMissingBaseline() throws Exception {
+        Insights s = read(new Transaction("A", midnight(1), -4), new Transaction("B", midnight(2), -4));
+        assertEquals(28, s.days);
+        assertEquals(0, s.peakDay);
+        assertNull(s.busiestDay);
+        assertEquals(BigInteger.valueOf(4), s.peakAmount);
+        assertEquals(s.peakAmount, s.busiestDayAmount);
+        assertEquals(BigInteger.ZERO, s.previousMedian);
+        assertEquals(0, s.smallCount);
+        assertEquals(BigInteger.ZERO, s.smallTotal);
+        Insights empty = read();
+        assertEquals(0, empty.peakDay);
+        assertNull(empty.busiestDay);
+        assertEquals(BigInteger.ZERO, empty.medianWithdrawal);
+        assertEquals(BigInteger.ZERO, empty.largestWithdrawal);
+    }
+
+    @Test public void signedMinimumAndGrowingMedianBuffer() throws Exception {
+        Transaction[] rows = new Transaction[34];
+        rows[0] = new Transaction("A", midnight(29), Long.MIN_VALUE);
+        for (int i = 1; i < rows.length; i++) rows[i] = new Transaction("A", midnight(1), -i);
+        rows[33] = new Transaction("A", midnight(1), Long.MIN_VALUE);
+        Insights s = read(rows);
+        assertEquals(BigInteger.ONE.shiftLeft(63), s.previousMedian);
+        assertEquals(s.previousMedian, s.largestWithdrawal);
+        assertEquals(BigInteger.valueOf(17), s.medianWithdrawal);
+        assertEquals(33, s.smallCount);
+        assertEquals(s.previousMedian.add(BigInteger.valueOf(528)), s.smallTotal);
+        assertEquals(s.smallTotal, s.busiestDayAmount);
     }
 
     @Test public void localCalendarBoundariesAndManualCash() throws Exception {
@@ -61,6 +143,7 @@ public class InsightsTest {
             new Transaction("A", midnight(4), Long.MAX_VALUE));
         BigInteger peak = BigInteger.ONE.shiftLeft(64);
         assertEquals(1, s.peakDay);
+        assertEquals(BigInteger.valueOf(3), s.medianWithdrawal);
         assertEquals(peak, s.peakAmount);
         assertEquals(peak.add(BigInteger.valueOf(3)), s.topThree);
         assertEquals(peak.add(BigInteger.valueOf(5)), s.withdrawals);

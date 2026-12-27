@@ -7,73 +7,131 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Arrays;
-import java.util.PriorityQueue;
+import java.util.Collections;
 
-/** Sixteen complete rolling weeks, oldest first. Summary covers the last four. */
+/** Sixteen complete rolling weeks, oldest first, plus two equal comparison periods. */
 final class Insights {
     final LocalDate today;
+    final int days;
+    final boolean priorCovered, currentCovered, forecastHistory;
     final BigInteger[] in = zeros(16), out = zeros(16);
     final BigInteger deposits, withdrawals, topThree, peakAmount;
     final int peakDay, count, withdrawalCount;
+    final int activeDays, previousWithdrawalCount, smallCount;
+    final BigInteger previousWithdrawals, previousDeposits, previousMedian;
+    final BigInteger medianWithdrawal, busiestDayAmount, largestWithdrawal, smallTotal;
+    final LocalDate busiestDay;
     final BigInteger forecast, error;
 
     static Insights load(Context context) throws Exception {
+        return load(context, 28);
+    }
+
+    static Insights load(Context context, int days) throws Exception {
         ZoneId zone = ZoneId.systemDefault();
         // forEach locks the snapshot internally. Run prediction after releasing it.
-        return new Insights(LocalDate.now(zone), zone,
+        return new Insights(LocalDate.now(zone), zone, days,
             visitor -> TransactionStore.forEach(context, 256, visitor));
     }
 
     Insights(LocalDate today, ZoneId zone, TransactionStore.StreamSource source) throws Exception {
+        this(today, zone, 28, source);
+    }
+
+    Insights(LocalDate today, ZoneId zone, int days, TransactionStore.StreamSource source) throws Exception {
+        if (days != 28 && days != 56 && days != 84) throw new IllegalArgumentException("Invalid period: " + days);
         this.today = today;
-        LocalDate start = today.minusWeeks(in.length);
-        long first = start.atStartOfDay(zone).toInstant().toEpochMilli();
+        this.days = days;
+        int history = in.length * 7;
+        long first = today.minusDays(Math.max(history, days * 2)).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
         BigInteger[] weekdays = zeros(7);
-        PriorityQueue<BigInteger> largest = new PriorityQueue<>();
+        BigInteger[] daily = zeros(days);
+        Withdrawals current = new Withdrawals(), previous = new Withdrawals();
         class Scan implements TransactionStore.Visitor {
-            boolean older;
-            int total, debits;
+            int oldest, total;
+            BigInteger credits = BigInteger.ZERO, priorCredits = BigInteger.ZERO;
 
             @Override public void accept(Transaction t) {
                 if (CashStore.isCash(t) || t.date >= end) return;
                 if (t.date < first) {
-                    older = true;
+                    oldest = Integer.MAX_VALUE;
                     return;
                 }
                 LocalDate date = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate();
-                int week = (int) (date.toEpochDay() - start.toEpochDay()) / 7;
+                int age = (int) (today.toEpochDay() - date.toEpochDay());
+                oldest = Math.max(oldest, age);
                 BigInteger amount = BigInteger.valueOf(t.amount).abs();
-                BigInteger[] series = t.amount < 0 ? out : in;
-                series[week] = series[week].add(amount);
-                if (week < 12) return;
+                if (age <= history) {
+                    int week = (history - age) / 7;
+                    BigInteger[] series = t.amount < 0 ? out : in;
+                    series[week] = series[week].add(amount);
+                }
+                if (age > days * 2) return;
+                if (age > days) {
+                    if (t.amount < 0) previous.add(t.amount, amount);
+                    else priorCredits = priorCredits.add(amount);
+                    return;
+                }
                 total++;
-                if (t.amount >= 0) return;
-                debits++;
+                if (t.amount >= 0) {
+                    credits = credits.add(amount);
+                    return;
+                }
+                current.add(t.amount, amount);
+                daily[age - 1] = daily[age - 1].add(amount);
                 int day = date.getDayOfWeek().getValue() - 1;
                 weekdays[day] = weekdays[day].add(amount);
-                largest.add(amount);
-                if (largest.size() > 3) largest.remove();
             }
         }
         Scan scan = new Scan();
         source.forEach(scan);
         count = scan.total;
-        withdrawalCount = scan.debits;
-        deposits = sumRecent(in);
-        withdrawals = sumRecent(out);
+        currentCovered = scan.oldest > days;
+        priorCovered = scan.oldest > days * 2;
+        forecastHistory = scan.oldest > history;
+        withdrawalCount = current.size;
+        previousWithdrawalCount = previous.size;
+        deposits = scan.credits;
+        previousDeposits = scan.priorCredits;
+        withdrawals = current.total;
+        previousWithdrawals = previous.total;
+        medianWithdrawal = current.sortAndMedian();
+        previousMedian = previous.sortAndMedian();
+        largestWithdrawal = current.size == 0 ? BigInteger.ZERO : current.amount(0);
         BigInteger sum = BigInteger.ZERO;
-        for (BigInteger amount : largest) sum = sum.add(amount);
+        for (int i = 0; i < Math.min(3, current.size); i++) sum = sum.add(current.amount(i));
         topThree = sum;
-        int peak = 0;
-        for (int i = 1; i < weekdays.length; i++) {
-            if (weekdays[i].compareTo(weekdays[peak]) > 0) peak = i;
+        long threshold = previousMedian.negate().longValue();
+        int small = 0;
+        sum = BigInteger.ZERO;
+        for (int i = current.size - 1; i >= 0 && current.values[i] >= threshold; i--) {
+            small++;
+            sum = sum.add(current.amount(i));
         }
-        peakDay = peak + 1;
-        peakAmount = weekdays[peak];
-        BigInteger[] prediction = scan.older ? WeeklyModel.predict(out) : null;
+        smallCount = small;
+        smallTotal = sum;
+        int active = 0;
+        for (BigInteger amount : daily) if (amount.signum() > 0) active++;
+        activeDays = active;
+        busiestDayAmount = Collections.max(Arrays.asList(daily));
+        int busiest = uniqueIndex(daily, busiestDayAmount);
+        busiestDay = busiest < 0 ? null : today.minusDays(busiest + 1);
+        peakAmount = Collections.max(Arrays.asList(weekdays));
+        peakDay = uniqueIndex(weekdays, peakAmount) + 1;
+        BigInteger[] prediction = forecastHistory ? WeeklyModel.predict(out) : null;
         forecast = prediction == null ? null : prediction[0];
         error = prediction == null ? null : prediction[1];
+    }
+
+    private static int uniqueIndex(BigInteger[] amounts, BigInteger max) {
+        int index = -1;
+        for (int i = 0; i < amounts.length; i++) {
+            if (!amounts[i].equals(max)) continue;
+            if (index >= 0) return -1;
+            index = i;
+        }
+        return index;
     }
 
     private static BigInteger[] zeros(int size) {
@@ -82,9 +140,25 @@ final class Insights {
         return values;
     }
 
-    private static BigInteger sumRecent(BigInteger[] weeks) {
-        BigInteger sum = BigInteger.ZERO;
-        for (int i = 12; i < weeks.length; i++) sum = sum.add(weeks[i]);
-        return sum;
+    // Keep signed debits so Long.MIN_VALUE fits. Sorting puts largest magnitudes first.
+    private static final class Withdrawals {
+        long[] values = new long[32];
+        int size;
+        BigInteger total = BigInteger.ZERO;
+
+        void add(long debit, BigInteger amount) {
+            if (size == values.length) values = Arrays.copyOf(values, size * 2);
+            values[size++] = debit;
+            total = total.add(amount);
+        }
+
+        BigInteger amount(int index) {
+            return BigInteger.valueOf(values[index]).negate();
+        }
+
+        BigInteger sortAndMedian() {
+            Arrays.sort(values, 0, size);
+            return size == 0 ? BigInteger.ZERO : amount(size / 2);
+        }
     }
 }
