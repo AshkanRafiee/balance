@@ -1,0 +1,12 @@
+<resources>
+    <string name="behavior_title">Withdrawal frequency and size</string>
+    <string name="behavior_days">Days with withdrawals: %1$s of %2$s</string>
+    <string name="behavior_current">Withdrawals this period: %1$s · lower median: %2$s</string>
+    <string name="behavior_previous">Withdrawals last period: %1$s · lower median: %2$s</string>
+    <string name="behavior_peak">Highest daily total: %2$s on %1$s</string>
+    <string name="behavior_tied">Highest daily total: %1$s (multiple days tied)</string>
+    <string name="behavior_more">Withdrawals were more frequent. The lower median did not rise.</string>
+    <string name="behavior_larger">The lower median rose. Withdrawals were no more frequent.</string>
+    <string name="behavior_both">Withdrawals were more frequent and the lower median rose.</string>
+    <string name="behavior_small">Withdrawals at or below the previous lower median: %1$s. Total: %2$s (%3$s of this period’s withdrawal amount).</string>
+</resources>

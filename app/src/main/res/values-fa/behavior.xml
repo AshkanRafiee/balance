@@ -1,0 +1,12 @@
+<resources>
+    <string name="behavior_title">تعداد و مبلغ برداشت‌ها</string>
+    <string name="behavior_days">روزهای دارای برداشت: %1$s از %2$s روز</string>
+    <string name="behavior_current">این دوره: %1$s برداشت · میانهٔ پایین: %2$s</string>
+    <string name="behavior_previous">دورهٔ قبل: %1$s برداشت · میانهٔ پایین: %2$s</string>
+    <string name="behavior_peak">بیشترین مجموع برداشت روزانه: %2$s در %1$s</string>
+    <string name="behavior_tied">بیشترین مجموع برداشت روزانه: %1$s (در چند روز برابر بود)</string>
+    <string name="behavior_more">تعداد برداشت‌ها بیشتر شد، اما میانهٔ پایین مبلغ برداشت‌ها افزایش نیافت.</string>
+    <string name="behavior_larger">میانهٔ پایین مبلغ برداشت‌ها بیشتر شد، اما تعداد برداشت‌ها افزایش نیافت.</string>
+    <string name="behavior_both">تعداد برداشت‌ها و میانهٔ پایین مبلغ آن‌ها هر دو افزایش یافتند.</string>
+    <string name="behavior_small">برداشت‌های کمتر یا مساوی میانهٔ پایین دورهٔ قبل: %1$s برداشت به مجموع %2$s (%3$s از کل مبلغ برداشت‌های این دوره).</string>
+</resources>
