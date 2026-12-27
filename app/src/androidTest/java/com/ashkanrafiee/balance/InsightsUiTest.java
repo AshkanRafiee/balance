@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.view.View;
+import android.widget.RadioButton;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -17,6 +18,46 @@ import java.util.ArrayList;
 
 @RunWith(AndroidJUnit4.class)
 public final class InsightsUiTest {
+    @Test public void periodIsExclusiveAndSurvivesRecreation() {
+        try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
+            screen.onActivity(activity -> {
+                reveal(activity);
+                assertPeriod(activity, 28);
+                period(activity, 56).performClick();
+                assertPeriod(activity, 56);
+                period(activity, 84).performClick();
+                assertPeriod(activity, 84);
+            });
+            screen.recreate();
+            screen.onActivity(activity -> {
+                reveal(activity);
+                assertPeriod(activity, 84);
+            });
+        }
+    }
+
+    private static void reveal(InsightsActivity activity) {
+        if (!matches(activity, R.string.insights_show).isEmpty()) {
+            assertTrue(action(activity, R.string.insights_show).performClick());
+        }
+    }
+
+    private static RadioButton period(InsightsActivity activity, int days) {
+        ArrayList<View> views = new ArrayList<>();
+        activity.getWindow().getDecorView().findViewsWithText(views,
+            activity.getString(R.string.insights_days, days), View.FIND_VIEWS_WITH_TEXT);
+        for (View view : views) if (view instanceof RadioButton) return (RadioButton) view;
+        throw new AssertionError("Missing period: " + days);
+    }
+
+    private static void assertPeriod(InsightsActivity activity, int selected) {
+        for (int days : new int[]{28, 56, 84}) {
+            RadioButton button = period(activity, days);
+            assertTrue(button.isShown());
+            assertEquals(days == selected, button.isChecked());
+        }
+    }
+
     @Test public void autoHideRemovesInsightsAndResetsLocalRevealAfterRecreation() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         boolean original = BalanceData.isAutoHide(context);

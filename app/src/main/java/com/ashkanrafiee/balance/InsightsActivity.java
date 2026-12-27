@@ -7,6 +7,8 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -19,6 +21,8 @@ import java.util.Locale;
 
 public final class InsightsActivity extends Activity {
     private LinearLayout body;
+    private RadioGroup periods;
+    private int days = 28;
     private LockOverlay lock;
     private View hide;
     private boolean resumed, masked, loading;
@@ -60,8 +64,29 @@ public final class InsightsActivity extends Activity {
         bar.addView(hide, dp(48), dp(48));
         root.addView(bar, ExpressiveUi.widthMatch(this, 0, 12));
         ScrollView scroll = new ScrollView(this);
+        LinearLayout content = ExpressiveUi.column(this);
+        if (state != null) days = state.getInt("days", 28);
+        periods = new RadioGroup(this);
+        periods.setOrientation(LinearLayout.HORIZONTAL);
+        for (int length : new int[]{28, 56, 84}) {
+            RadioButton option = new RadioButton(this);
+            option.setId(View.generateViewId());
+            option.setText(getString(R.string.insights_days, length));
+            option.setTextColor(color(R.color.fg));
+            option.setMinHeight(dp(48));
+            periods.addView(option, new RadioGroup.LayoutParams(0, -2, 1));
+            option.setChecked(days == length);
+            option.setOnCheckedChangeListener((button, checked) -> {
+                if (checked && days != length) {
+                    days = length;
+                    refresh();
+                }
+            });
+        }
+        content.addView(periods, ExpressiveUi.widthMatch(this, 0, 8));
         body = ExpressiveUi.column(this);
-        scroll.addView(body);
+        content.addView(body);
+        scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         host.addView(root);
         lock = new LockOverlay(this);
@@ -75,6 +100,7 @@ public final class InsightsActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("masked", masked);
+        state.putInt("days", days);
         super.onSaveInstanceState(state);
     }
 
@@ -107,6 +133,7 @@ public final class InsightsActivity extends Activity {
         BalanceData.removeHistoryListener(changed);
         body.removeAllViews();
         hide.setVisibility(View.GONE);
+        periods.setVisibility(View.GONE);
         if (LockManager.isEnabled(this)) LockManager.scheduleLock(this);
         super.onPause();
     }
@@ -122,6 +149,7 @@ public final class InsightsActivity extends Activity {
         int request = ++generation;
         body.removeAllViews();
         hide.setVisibility(masked ? View.GONE : View.VISIBLE);
+        periods.setVisibility(hide.getVisibility());
         if (masked) {
             TextView show = ExpressiveUi.button(this, getString(R.string.insights_show), true);
             show.setOnClickListener(v -> { masked = false; refresh(); });
@@ -131,10 +159,11 @@ public final class InsightsActivity extends Activity {
         line(body, getString(R.string.history_stage_loading));
         if (loading) return;
         loading = true;
+        int selectedDays = days;
         new Thread(() -> {
             Insights data;
             try {
-                data = Insights.load(getApplicationContext());
+                data = Insights.load(getApplicationContext(), selectedDays);
             } catch (Exception e) {
                 data = null;
             }
@@ -151,9 +180,9 @@ public final class InsightsActivity extends Activity {
     private int dp(int value) { return ExpressiveUi.dp(this, value); }
     private int color(int res) { return ExpressiveUi.color(this, res); }
 
-    private LinearLayout section(int title) {
+    private LinearLayout section(int title, Object... args) {
         LinearLayout card = ExpressiveUi.card(this, color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
-        TextView heading = ExpressiveUi.heading(this, getString(title), 20);
+        TextView heading = ExpressiveUi.heading(this, getString(title, args), 20);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         card.addView(heading);
         body.addView(card, ExpressiveUi.widthMatch(this, 0, 12));
@@ -208,7 +237,9 @@ public final class InsightsActivity extends Activity {
             return;
         }
         LinearLayout total = section(R.string.insights_total);
-        line(total, range(data.today.minusDays(28), 28));
+        LocalDate start = data.today.minusDays(data.days);
+        line(total, range(start, data.days));
+        if (!data.currentCovered) line(total, getString(R.string.insights_partial));
         if (data.count == 0) {
             line(total, getString(R.string.insights_empty));
         } else {
@@ -216,16 +247,28 @@ public final class InsightsActivity extends Activity {
                 data.deposits.subtract(data.withdrawals)), 23), ExpressiveUi.widthMatch(this, 12, 0));
             line(total, amount(R.string.insights_in, data.deposits));
             line(total, amount(R.string.insights_out, data.withdrawals));
+        }
+        if (data.priorCovered) {
+            LinearLayout prior = section(R.string.insights_prior, data.days);
+            line(prior, range(start.minusDays(data.days), data.days));
+            line(prior, amount(R.string.insights_in, data.previousDeposits));
+            line(prior, amount(R.string.insights_out, data.previousWithdrawals));
+            BigInteger change = data.withdrawals.subtract(data.previousWithdrawals);
+            line(prior, change.signum() == 0 ? getString(R.string.insights_same)
+                : amount(change.signum() > 0 ? R.string.insights_more : R.string.insights_less, change.abs()));
+        }
+        if (data.count > 0) {
             LinearLayout weeks = section(R.string.insights_weeks);
             BigInteger max = BigInteger.ZERO;
-            for (int i = 12; i < 16; i++) max = max.max(data.in[i]).max(data.out[i]);
-            for (int i = 12; i < 16; i++) {
-                weeks.addView(ExpressiveUi.heading(this, range(data.today.minusWeeks(16 - i), 7), 16),
+            int first = data.in.length - data.days / 7;
+            for (int i = first; i < data.in.length; i++) max = max.max(data.in[i]).max(data.out[i]);
+            for (int i = data.in.length - 1; i >= first; i--) {
+                weeks.addView(ExpressiveUi.heading(this, range(data.today.minusWeeks(data.in.length - i), 7), 16),
                     ExpressiveUi.widthMatch(this, 18, 0));
                 flow(weeks, true, data.in[i], max);
                 flow(weeks, false, data.out[i], max);
             }
-            LinearLayout patterns = section(R.string.insights_patterns);
+            LinearLayout patterns = section(R.string.insights_patterns, data.days);
             if (data.withdrawalCount > 3 && data.withdrawals.signum() > 0) {
                 Locale locale = getResources().getConfiguration().getLocales().get(0);
                 NumberFormat share = NumberFormat.getPercentInstance(locale);
@@ -238,13 +281,15 @@ public final class InsightsActivity extends Activity {
                 line(patterns, getString(R.string.insights_three,
                     share.format(data.topThree.doubleValue() / data.withdrawals.doubleValue())));
             } else line(patterns, getString(R.string.insights_sparse));
-            LinearLayout forecast = section(R.string.insights_forecast);
-            if (data.forecast != null && data.error != null) {
-                line(forecast, range(data.today, 7));
-                line(forecast, amount(R.string.insights_estimate, data.forecast));
-                line(forecast, amount(R.string.insights_error, data.error));
-            } else line(forecast, getString(R.string.insights_unavailable));
         }
+        BehaviorCards.add(this, body, data);
+        LinearLayout forecast = section(R.string.insights_forecast);
+        if (data.forecast != null && data.error != null) {
+            line(forecast, range(data.today, 7));
+            line(forecast, amount(R.string.insights_estimate, data.forecast));
+            line(forecast, amount(R.string.insights_error, data.error));
+        } else line(forecast, getString(data.forecastHistory
+            ? R.string.insights_unstable : R.string.insights_unavailable));
         body.addView(ExpressiveUi.label(this, getString(R.string.insights_scope), 14, color(R.color.muted)),
             ExpressiveUi.widthMatch(this, 0, 20));
     }
