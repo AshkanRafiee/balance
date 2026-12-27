@@ -1,0 +1,11 @@
+<resources>
+    <string name="debit_review_title">Withdrawals worth checking</string>
+    <string name="debit_review_pair">%1$s · %2$s · %3$s</string>
+    <string name="debit_review_each">Two withdrawals of %1$s each</string>
+    <string name="debit_review_short">Less than a minute apart</string>
+    <plurals name="debit_review_minutes">
+        <item quantity="one">About %1$s minute apart</item>
+        <item quantity="other">About %1$s minutes apart</item>
+    </plurals>
+    <string name="debit_review_note">These withdrawals may have been intentional or from different accounts. Check your bank statement.</string>
+</resources>

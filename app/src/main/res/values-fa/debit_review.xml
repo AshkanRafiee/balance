@@ -1,0 +1,11 @@
+<resources>
+    <string name="debit_review_title">برداشت‌های قابل بررسی</string>
+    <string name="debit_review_pair">%1$s · %2$s · %3$s</string>
+    <string name="debit_review_each">دو برداشت، هر کدام %1$s</string>
+    <string name="debit_review_short">با فاصلهٔ کمتر از یک دقیقه</string>
+    <plurals name="debit_review_minutes">
+        <item quantity="one">با فاصلهٔ حدود %1$s دقیقه</item>
+        <item quantity="other">با فاصلهٔ حدود %1$s دقیقه</item>
+    </plurals>
+    <string name="debit_review_note">ممکن است هر دو برداشت عمدی بوده باشند یا از حساب‌های متفاوتی انجام شده باشند. گردش حسابتان را بررسی کنید.</string>
+</resources>
