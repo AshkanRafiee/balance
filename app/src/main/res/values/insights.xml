@@ -1,0 +1,22 @@
+<resources>
+    <string name="insights_title">Bank insights</string>
+    <string name="insights_show">Show bank insights</string>
+    <string name="insights_hide">Hide</string>
+    <string name="insights_retry">Couldn’t load insights. Try again</string>
+    <string name="insights_empty">No bank transactions recorded in the last 28 complete days.</string>
+    <string name="insights_total">Last 28 complete days</string>
+    <string name="insights_net">Net flow: %1$s</string>
+    <string name="insights_in">Deposits: %1$s</string>
+    <string name="insights_out">Withdrawals: %1$s</string>
+    <string name="insights_weeks">Weekly flow</string>
+    <string name="insights_range">%1$s to %2$s</string>
+    <string name="insights_patterns">Withdrawals over 28 days</string>
+    <string name="insights_peak">Highest total by weekday: %1$s (%2$s of withdrawals by amount).</string>
+    <string name="insights_three">The three largest withdrawals made up %1$s of the total.</string>
+    <string name="insights_sparse">Too few withdrawals to compare patterns.</string>
+    <string name="insights_forecast">Next 7 days</string>
+    <string name="insights_estimate">Estimated withdrawals: %1$s</string>
+    <string name="insights_error">Mean absolute error: %1$s. This is how far estimates were off on average in six historical weekly tests. Future errors may be larger.</string>
+    <string name="insights_unavailable">No estimate available. Estimates require enough history and a successful test against past withdrawals.</string>
+    <string name="insights_scope">Includes all recorded bank transactions, including transfers between your accounts. Manual cash entries are excluded. Missing SMS can make totals and estimates incomplete.</string>
+</resources>

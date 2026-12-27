@@ -21,6 +21,7 @@
         <activity android:name=".ScanDiagnosticsActivity" android:exported="false" />
         <activity android:name=".SenderShareActivity" android:exported="false" />
         <activity android:name=".HistoryActivity" android:exported="false" />
+        <activity android:name=".InsightsActivity" android:label="@string/insights_title" android:exported="false" />
         <activity android:name=".CommitmentsActivity" android:exported="false" />
         <receiver android:name=".BalanceWidgetProvider" android:exported="false">
             <intent-filter>

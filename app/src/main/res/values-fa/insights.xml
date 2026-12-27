@@ -1,0 +1,22 @@
+<resources>
+    <string name="insights_title">تحلیل تراکنش‌های بانکی</string>
+    <string name="insights_show">نمایش تحلیل تراکنش‌های بانکی</string>
+    <string name="insights_hide">پنهان کردن</string>
+    <string name="insights_retry">بارگذاری تحلیل انجام نشد. تلاش دوباره</string>
+    <string name="insights_empty">در ۲۸ روز کامل گذشته تراکنش بانکی ثبت نشده است.</string>
+    <string name="insights_total">۲۸ روز کامل گذشته</string>
+    <string name="insights_net">خالص واریز و برداشت: %1$s</string>
+    <string name="insights_in">واریزها: %1$s</string>
+    <string name="insights_out">برداشت‌ها: %1$s</string>
+    <string name="insights_weeks">واریز و برداشت هفتگی</string>
+    <string name="insights_range">%1$s تا %2$s</string>
+    <string name="insights_patterns">برداشت‌ها در ۲۸ روز گذشته</string>
+    <string name="insights_peak">بیشترین مجموع برداشت بر اساس روز هفته: %1$s (%2$s از کل مبلغ برداشت‌ها).</string>
+    <string name="insights_three">سه برداشت بزرگ، %1$s از کل مبلغ برداشت‌ها را تشکیل دادند.</string>
+    <string name="insights_sparse">تعداد برداشت‌ها برای مقایسهٔ الگوها کافی نیست.</string>
+    <string name="insights_forecast">۷ روز آینده</string>
+    <string name="insights_estimate">برآورد برداشت‌ها: %1$s</string>
+    <string name="insights_error">میانگین قدر مطلق خطا: %1$s. این مقدار میانگین فاصلهٔ برآوردها از مبلغ واقعی برداشت در شش آزمون هفتگی گذشته است. خطای آینده ممکن است بیشتر باشد.</string>
+    <string name="insights_unavailable">برآوردی در دسترس نیست. برای برآورد به سابقهٔ کافی و آزمون موفق با برداشت‌های گذشته نیاز است.</string>
+    <string name="insights_scope">همهٔ تراکنش‌های بانکی ثبت‌شده، از جمله انتقال بین حساب‌های خودتان، محاسبه می‌شوند. تراکنش‌های نقدی دستی لحاظ نمی‌شوند. نبود برخی پیامک‌ها می‌تواند جمع مبالغ و برآوردها را ناقص کند.</string>
+</resources>

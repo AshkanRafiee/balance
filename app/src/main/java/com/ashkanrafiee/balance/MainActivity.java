@@ -2224,6 +2224,10 @@ public class MainActivity extends Activity {
             history.setOnClickListener(v -> startActivity(new Intent(MainActivity.this,
                 HistoryActivity.class)));
             hero.addView(history, new LinearLayout.LayoutParams(-1, -2));
+            TextView insights = ExpressiveUi.button(this, getString(R.string.insights_title), false);
+            insights.setOnClickListener(v -> startActivity(new Intent(MainActivity.this,
+                InsightsActivity.class)));
+            hero.addView(insights, ExpressiveUi.widthMatch(this, 8, 0));
             hero.setClickable(true);
             hero.setFocusable(true);
             hero.setContentDescription(getString(R.string.dashboard_open_history));
