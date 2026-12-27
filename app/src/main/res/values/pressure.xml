@@ -1,0 +1,13 @@
+<resources>
+    <string name="pressure_title">When withdrawals leave little room</string>
+    <string name="pressure_threshold">Check first at %1$s or more</string>
+    <string name="pressure_test">Balance learned this cutoff from older records. Here’s how often later withdrawals used more than half the balance:</string>
+    <string name="pressure_large">At or above the cutoff: %1$d of %2$d</string>
+    <string name="pressure_small">Below the cutoff: %1$d of %2$d</string>
+    <string name="pressure_share">%1$d of %2$d withdrawals used over half the balance. They accounted for %3$s of the money withdrawn.</string>
+    <string name="pressure_severe">Times less than 10%% remained: %1$d. Most recent: %2$s.</string>
+    <string name="pressure_low">After %1$d withdrawals, the remaining balance wouldn’t cover another typical withdrawal of %2$s %3$s.</string>
+    <string name="pressure_limits">%1$d of %2$d withdrawals reported a balance in the last 24 weeks. Starting balances are inferred separately, including for transfers.</string>
+    <string name="pressure_purchase">Before buying, your funds could cover %1$d of %3$d past withdrawals individually. After buying: %2$d of %3$d.</string>
+    <string name="pressure_single">Keeping %1$s would have covered at least 90%% of those withdrawals, one at a time.</string>
+</resources>

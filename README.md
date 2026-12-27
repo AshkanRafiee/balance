@@ -35,7 +35,7 @@ Balance has **no internet permission**. Your messages are processed on your phon
 | --- | --- |
 | **Your money at a glance** | See balances across banks and accounts, choose which count toward your total, and spot out-of-date figures. |
 | **History you can make sense of** | Search and filter deposits and withdrawals, add private notes and tags, and see payment reasons such as transfers or subsidies when the bank provides them. |
-| **Bank insights** | Test a purchase against past weeks, see how late deposits would affect your cash buffer and spot lasting changes in withdrawal habits. Check upcoming bills separately with receipts on time, late or missing. |
+| **Bank insights** | Find withdrawals that left little room, check close repeats and see how much you needed between deposits. Test a purchase against past weeks or check upcoming bills with receipts on time, late or missing. |
 | **Clarity when something is missing** | Check the bank messages behind your figures when available. Spot balance changes the available transactions don't explain, without inventing missing payments. |
 | **A plan for what's next** | Track one-off and recurring payments and money you're expecting, with reminders and separate totals for what you owe and what's owed to you. |
 
@@ -53,7 +53,9 @@ Make it yours with **Persian or English**, Persian or Gregorian calendars, Toman
 
 **Already using biometric unlock?** After updating, unlock with your PIN or password, then turn biometrics back on in Settings. Your balances stay intact.
 
-Balance needs **SMS access** to read supported messages. It does not connect to your bank: missing messages can leave gaps, and the latest SMS balance may not be your current balance. Insights include transfers between accounts. Past weeks cannot guarantee what you can afford. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad. Android restrictions can delay reminders.
+Balance needs **SMS access** to read supported messages. It does not connect to your bank: missing messages can leave gaps, and the latest SMS balance may not be your current balance. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad. Android restrictions can delay reminders.
+
+Bank insights learns from amounts, timing and reported balances on your device, without names or account numbers. Transfers count too. Past patterns cannot guarantee what you can afford.
 
 Android 17 can delay access to certain types of one-time code messages for three hours. Balance picks them up on the next refresh after they become available.
 

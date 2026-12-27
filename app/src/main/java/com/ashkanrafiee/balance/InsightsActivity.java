@@ -251,8 +251,13 @@ public final class InsightsActivity extends Activity {
             return;
         }
         if (!details) {
+            if (summaries.review != null) summaries.review.add(this, body);
+            if (summaries.pressure != null) pressure(summaries.pressure);
+            if (summaries.rhythm != null) summaries.rhythm.add(this, body);
             if (summaries.shift != null) summaries.shift.add(this, body);
-            if (summaries.replay != null) ReplayCard.add(this, section(R.string.replay_title), summaries.replay, data.today);
+            if (summaries.effect != null) summaries.effect.add(this, body);
+            if (summaries.replay != null) ReplayCard.add(this, section(R.string.replay_title), summaries.replay,
+                summaries.pressure, data.today);
             if (summaries.dues != null) summaries.dues.add(this, body);
             if (summaries.duesFailed) line(body, getString(R.string.replay_due_error));
             if (summaries.replay == null) line(body, getString(R.string.replay_short));
@@ -306,17 +311,7 @@ public final class InsightsActivity extends Activity {
                     String name = DayOfWeek.of(day + 1).getDisplayName(TextStyle.FULL, locale);
                     line(patterns, getString(R.string.insights_weekday, name, CurrencyHelper.amountExact(this, value),
                         CurrencyHelper.label(this), share.format(value.doubleValue() / data.withdrawals.doubleValue())));
-                    LinearLayout track = ExpressiveUi.row(this);
-                    track.setBackground(ExpressiveUi.shape(this, color(R.color.expressive_surface_container_high), 4));
-                    track.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-                    track.setWeightSum(1);
-                    View fill = new View(this);
-                    fill.setBackground(ExpressiveUi.shape(this, color(R.color.history_wit_fg), 4));
-                    track.addView(fill, new LinearLayout.LayoutParams(0, -1,
-                        (float) (value.doubleValue() / data.peakAmount.doubleValue())));
-                    LinearLayout.LayoutParams p = ExpressiveUi.widthMatch(this, 4, 2);
-                    p.height = dp(7);
-                    patterns.addView(track, p);
+                    bar(patterns, (float) (value.doubleValue() / data.peakAmount.doubleValue()));
                 }
                 line(patterns, getString(R.string.insights_three,
                     share.format(data.topThree.doubleValue() / data.withdrawals.doubleValue())));
@@ -327,6 +322,43 @@ public final class InsightsActivity extends Activity {
         forecast(data);
         body.addView(ExpressiveUi.label(this, getString(R.string.insights_scope), 14, color(R.color.muted)),
             ExpressiveUi.widthMatch(this, 0, 20));
+    }
+
+    private void bar(LinearLayout card, float fraction) {
+        LinearLayout track = ExpressiveUi.row(this);
+        track.setBackground(ExpressiveUi.shape(this, color(R.color.expressive_surface_container_high), 4));
+        track.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        track.setWeightSum(1);
+        View fill = new View(this);
+        fill.setBackground(ExpressiveUi.shape(this, color(R.color.history_wit_fg), 4));
+        track.addView(fill, new LinearLayout.LayoutParams(0, -1, fraction));
+        LinearLayout.LayoutParams p = ExpressiveUi.widthMatch(this, 4, 2);
+        p.height = dp(7);
+        card.addView(track, p);
+    }
+
+    private void pressure(BalancePressure p) {
+        if (p.observed < 12 || p.strained == 0 && p.belowTypical == 0) return;
+        LinearLayout card = section(R.string.pressure_title);
+        BalancePressure.Warning w = p.warning;
+        if (w != null) {
+            card.addView(ExpressiveUi.heading(this, amount(R.string.pressure_threshold, w.threshold), 22),
+                ExpressiveUi.widthMatch(this, 8, 0));
+            line(card, getString(R.string.pressure_test));
+            line(card, getString(R.string.pressure_large, w.largeHits, w.large));
+            bar(card, (float) w.largeHits / w.large);
+            line(card, getString(R.string.pressure_small, w.smallHits, w.small));
+            bar(card, (float) w.smallHits / w.small);
+        }
+        if (p.strained > 0) {
+            NumberFormat share = NumberFormat.getPercentInstance(getResources().getConfiguration().getLocales().get(0));
+            line(card, getString(R.string.pressure_share, p.strained, p.observed,
+                share.format(p.strainedVolume.doubleValue() / p.volume.doubleValue())));
+        }
+        if (p.nearEmpty > 0) line(card, getString(R.string.pressure_severe, p.nearEmpty, date(p.lastNearEmpty)));
+        if (p.belowTypical > 0) line(card, getString(R.string.pressure_low, p.belowTypical,
+            CurrencyHelper.amountExact(this, p.typical), CurrencyHelper.label(this)));
+        line(card, getString(R.string.pressure_limits, p.observed, p.withdrawals));
     }
 
     private void repeats(Insights data) {

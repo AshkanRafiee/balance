@@ -3,7 +3,7 @@ Balance turns supported SMS into balances, transaction history and payment remin
 Supports Persian SMS from Iranian banks and selected financial services. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad.
 
 See your money clearly:
-- Test a purchase against past weeks, see how late deposits could affect your buffer and spot lasting changes in withdrawal habits. Check upcoming bills with or without expected receipts. Past activity includes transfers and cannot guarantee affordability.
+- Spot withdrawals that left little room, review close repeats and see how much you needed between deposits. Test a purchase or a delay in expected receipts. Insights learn locally without names or account numbers. Transfers count too.
 - Latest balances by bank and account, a combined total, and accounts you can exclude
 - Track cash on the dashboard: adjust your balance or log deposits and withdrawals with optional notes and tags. Hide cash whenever you want and keep your entries
 - Configurable warnings for old balances, plus a home-screen widget

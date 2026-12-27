@@ -10,7 +10,7 @@ import java.math.BigInteger;
 import java.time.LocalDate;
 
 final class ReplayCard {
-    static void add(InsightsActivity a, LinearLayout card, WeekReplay replay, LocalDate today) {
+    static void add(InsightsActivity a, LinearLayout card, WeekReplay replay, BalancePressure pressure, LocalDate today) {
         card.addView(ExpressiveUi.heading(a, money(a, replay.reserve), 26));
         a.line(card, a.getString(R.string.replay_buffer, replay.target, replay.count));
         if (replay.delayedReserve.compareTo(replay.reserve) > 0) {
@@ -50,6 +50,13 @@ final class ReplayCard {
                     money(a, delta.abs())));
                 if (delta.signum() < 0 && available.compareTo(replay.reserve) > 0) {
                     a.line(result, a.getString(R.string.replay_adjust, money(a, available.subtract(replay.reserve))));
+                }
+                if (pressure != null && cost <= opening) {
+                    int before = pressure.covered(available);
+                    int after = pressure.covered(available.subtract(purchase));
+                    a.line(result, a.getString(R.string.pressure_purchase, before, after, pressure.withdrawals));
+                    if (after < pressure.covered(pressure.singleBuffer))
+                        a.line(result, a.getString(R.string.pressure_single, money(a, pressure.singleBuffer)));
                 }
             };
             android.text.TextWatcher watcher = new android.text.TextWatcher() {
