@@ -253,6 +253,12 @@ public final class InsightsActivity extends Activity {
         }
         if (data.count > 0) {
             WeeklyChart.add(this, section(R.string.insights_weeks), data);
+            if (data.currentCovered && data.withdrawals.signum() > 0) {
+                LinearLayout typical = section(R.string.insights_typical);
+                line(typical, getString(R.string.insights_middle, CurrencyHelper.display(this, data.days / 14),
+                    CurrencyHelper.display(this, data.days / 7), CurrencyHelper.amountExact(this, data.middleLow),
+                    CurrencyHelper.amountExact(this, data.middleHigh), CurrencyHelper.label(this)));
+            }
             LinearLayout patterns = section(R.string.insights_patterns, data.days);
             if (data.withdrawalCount > 3 && data.withdrawals.signum() > 0) {
                 Locale locale = getResources().getConfiguration().getLocales().get(0);
@@ -262,6 +268,25 @@ public final class InsightsActivity extends Activity {
                     line(patterns, getString(R.string.insights_peak,
                         DayOfWeek.of(data.peakDay).getDisplayName(TextStyle.FULL, locale),
                         share.format(data.peakAmount.doubleValue() / data.withdrawals.doubleValue())));
+                }
+                int firstDay = RegionHelper.isIran(this) ? 5 : java.time.temporal.WeekFields.of(locale).getFirstDayOfWeek().getValue() - 1;
+                for (int i = 0; i < 7; i++) {
+                    int day = (firstDay + i) % 7;
+                    BigInteger value = data.weekdays[day];
+                    String name = DayOfWeek.of(day + 1).getDisplayName(TextStyle.FULL, locale);
+                    line(patterns, getString(R.string.insights_weekday, name, CurrencyHelper.amountExact(this, value),
+                        CurrencyHelper.label(this), share.format(value.doubleValue() / data.withdrawals.doubleValue())));
+                    LinearLayout track = ExpressiveUi.row(this);
+                    track.setBackground(ExpressiveUi.shape(this, color(R.color.expressive_surface_container_high), 4));
+                    track.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                    track.setWeightSum(1);
+                    View fill = new View(this);
+                    fill.setBackground(ExpressiveUi.shape(this, color(R.color.history_wit_fg), 4));
+                    track.addView(fill, new LinearLayout.LayoutParams(0, -1,
+                        (float) (value.doubleValue() / data.peakAmount.doubleValue())));
+                    LinearLayout.LayoutParams p = ExpressiveUi.widthMatch(this, 4, 2);
+                    p.height = dp(7);
+                    patterns.addView(track, p);
                 }
                 line(patterns, getString(R.string.insights_three,
                     share.format(data.topThree.doubleValue() / data.withdrawals.doubleValue())));

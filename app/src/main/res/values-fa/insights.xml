@@ -1,4 +1,7 @@
 <resources>
+    <string name="insights_typical">بازهٔ معمول برداشت هفتگی</string>
+    <string name="insights_middle">با مرتب کردن %2$s هفته بر اساس مبلغ برداشت‌های ثبت‌شده، مجموع برداشت هفتگی در %1$s هفتهٔ میانی بین %3$s و %4$s %5$s بود.</string>
+    <string name="insights_weekday">%1$s: %2$s %3$s · %4$s</string>
     <string name="insights_repeats">مبالغ تکرارشوندهٔ اخیر</string>
     <string name="insights_credit">%1$s واریز به مبلغ %2$s %3$s با فاصلهٔ %4$s روز. آخرین واریز: %5$s.</string>
     <string name="insights_debit">%1$s برداشت به مبلغ %2$s %3$s با فاصلهٔ %4$s روز. آخرین برداشت: %5$s.</string>

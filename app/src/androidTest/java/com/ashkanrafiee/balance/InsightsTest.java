@@ -16,6 +16,14 @@ import java.time.ZoneId;
 
 @RunWith(AndroidJUnit4.class)
 public class InsightsTest {
+    @Test public void middleWeeksExcludeExtremesWithoutReorderingChart() throws Exception {
+        Insights s = read(new Transaction("A", midnight(1), -1000), new Transaction("A", midnight(8), -20),
+            new Transaction("A", midnight(15), -12), new Transaction("A", midnight(22), -5));
+        assertEquals(BigInteger.valueOf(12), s.middleLow);
+        assertEquals(BigInteger.valueOf(20), s.middleHigh);
+        assertEquals(BigInteger.valueOf(1000), s.out[15]);
+        assertEquals(s.withdrawals, s.weekdays[6]);
+    }
     @Test public void periodsReadOneSnapshotAndKeepOlderCoverageEvidence() throws Exception {
         int[] reads = {0};
         Insights[] results = Insights.periods(TODAY, ZONE, visitor -> {

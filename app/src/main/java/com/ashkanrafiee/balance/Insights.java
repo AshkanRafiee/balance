@@ -16,6 +16,8 @@ final class Insights {
     final int days;
     final boolean priorCovered, currentCovered, forecastHistory;
     final BigInteger[] in = zeros(16), out = zeros(16);
+    final BigInteger[] weekdays = zeros(7);
+    final BigInteger middleLow, middleHigh;
     final BigInteger deposits, withdrawals, topThree, peakAmount;
     final int peakDay, count, withdrawalCount;
     final int activeDays, previousWithdrawalCount, smallCount;
@@ -58,7 +60,6 @@ final class Insights {
         int history = in.length * 7;
         long first = today.minusDays(Math.max(history, days * 2)).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
-        BigInteger[] weekdays = zeros(7);
         BigInteger[] daily = zeros(days);
         Withdrawals current = new Withdrawals(), previous = new Withdrawals();
         RepeatedFlow.Scan recurring = new RepeatedFlow.Scan();
@@ -111,6 +112,10 @@ final class Insights {
         deposits = scan.credits;
         previousDeposits = scan.priorCredits;
         withdrawals = current.total;
+        BigInteger[] ranked = Arrays.copyOfRange(out, out.length - days / 7, out.length);
+        Arrays.sort(ranked);
+        middleLow = ranked[ranked.length / 4];
+        middleHigh = ranked[ranked.length - 1 - ranked.length / 4];
         previousWithdrawals = previous.total;
         medianWithdrawal = current.sortAndMedian();
         previousMedian = previous.sortAndMedian();

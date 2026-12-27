@@ -1,4 +1,7 @@
 <resources>
+    <string name="insights_typical">Typical weekly withdrawals</string>
+    <string name="insights_middle">Ranked by recorded withdrawals, the middle %1$s of %2$s weeks ranged from %3$s to %4$s %5$s.</string>
+    <string name="insights_weekday">%1$s: %2$s %3$s · %4$s</string>
     <string name="insights_repeats">Recent repeating amounts</string>
     <string name="insights_credit">%1$s deposits of %2$s %3$s, %4$s days apart. Latest: %5$s.</string>
     <string name="insights_debit">%1$s withdrawals of %2$s %3$s, %4$s days apart. Latest: %5$s.</string>
