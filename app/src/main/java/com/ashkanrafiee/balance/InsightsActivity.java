@@ -177,8 +177,8 @@ public final class InsightsActivity extends Activity {
         }, "BankInsights").start();
     }
 
-    private int dp(int value) { return ExpressiveUi.dp(this, value); }
-    private int color(int res) { return ExpressiveUi.color(this, res); }
+    int dp(int value) { return ExpressiveUi.dp(this, value); }
+    int color(int res) { return ExpressiveUi.color(this, res); }
 
     private LinearLayout section(int title, Object... args) {
         LinearLayout card = ExpressiveUi.card(this, color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
@@ -189,43 +189,25 @@ public final class InsightsActivity extends Activity {
         return card;
     }
 
-    private void line(LinearLayout parent, String text) {
+    void line(LinearLayout parent, String text) {
         parent.addView(ExpressiveUi.label(this, text, 15, color(R.color.fg)),
             ExpressiveUi.widthMatch(this, 8, 0));
     }
 
-    private String date(LocalDate date) {
+    String date(LocalDate date) {
         boolean iran = RegionHelper.isIran(this), fa = LocaleHelper.isPersian(this);
         CalDate d = CalDate.fromGregorian(date.getYear(), date.getMonthValue(), date.getDayOfMonth(), iran);
         String s = d.day + " " + CalDate.monthName(d.month, iran, fa) + " " + d.year;
         return fa ? HistoryActivity.faDigitsString(s) : s;
     }
 
-    private String range(LocalDate start, int days) {
+    String range(LocalDate start, int days) {
         return getString(R.string.insights_range, date(start), date(start.plusDays(days - 1)));
     }
 
-    private String amount(int label, BigInteger value) {
+    String amount(int label, BigInteger value) {
         return getString(label, "\u2066" + CurrencyHelper.amountExact(this, value) + "\u2069 "
             + CurrencyHelper.label(this));
-    }
-
-    private void flow(LinearLayout parent, boolean deposit, BigInteger value, BigInteger max) {
-        line(parent, amount(deposit ? R.string.insights_in : R.string.insights_out, value));
-        LinearLayout track = ExpressiveUi.row(this);
-        track.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        track.setBackground(ExpressiveUi.shape(this, color(R.color.expressive_surface_container_high), 5));
-        track.setWeightSum(1);
-        if (value.signum() > 0) {
-            View fill = new View(this);
-            fill.setBackground(ExpressiveUi.shape(this,
-                color(deposit ? R.color.history_dep_fg : R.color.history_wit_fg), 5));
-            track.addView(fill, new LinearLayout.LayoutParams(0, -1,
-                (float) (value.doubleValue() / max.doubleValue())));
-        }
-        LinearLayout.LayoutParams p = ExpressiveUi.widthMatch(this, 5, 2);
-        p.height = dp(9);
-        parent.addView(track, p);
     }
 
     private void render(Insights data) {
@@ -258,16 +240,7 @@ public final class InsightsActivity extends Activity {
                 : amount(change.signum() > 0 ? R.string.insights_more : R.string.insights_less, change.abs()));
         }
         if (data.count > 0) {
-            LinearLayout weeks = section(R.string.insights_weeks);
-            BigInteger max = BigInteger.ZERO;
-            int first = data.in.length - data.days / 7;
-            for (int i = first; i < data.in.length; i++) max = max.max(data.in[i]).max(data.out[i]);
-            for (int i = data.in.length - 1; i >= first; i--) {
-                weeks.addView(ExpressiveUi.heading(this, range(data.today.minusWeeks(data.in.length - i), 7), 16),
-                    ExpressiveUi.widthMatch(this, 18, 0));
-                flow(weeks, true, data.in[i], max);
-                flow(weeks, false, data.out[i], max);
-            }
+            WeeklyChart.add(this, section(R.string.insights_weeks), data);
             LinearLayout patterns = section(R.string.insights_patterns, data.days);
             if (data.withdrawalCount > 3 && data.withdrawals.signum() > 0) {
                 Locale locale = getResources().getConfiguration().getLocales().get(0);
@@ -283,6 +256,17 @@ public final class InsightsActivity extends Activity {
             } else line(patterns, getString(R.string.insights_sparse));
         }
         BehaviorCards.add(this, body, data);
+        if (!data.repeats.isEmpty()) {
+            LinearLayout repeats = section(R.string.insights_repeats);
+            for (RepeatedFlow f : data.repeats.subList(0, Math.min(3, data.repeats.size()))) {
+                String gap = CurrencyHelper.display(this, f.minGap);
+                if (f.maxGap != f.minGap) gap += "–" + CurrencyHelper.display(this, f.maxGap);
+                line(repeats, getString(f.amount.signum() > 0 ? R.string.insights_credit : R.string.insights_debit,
+                    CurrencyHelper.display(this, f.count), CurrencyHelper.amountExact(this, f.amount.abs()),
+                    CurrencyHelper.label(this), gap, date(f.latest)));
+            }
+            line(repeats, getString(R.string.insights_repeats_note));
+        }
         LinearLayout forecast = section(R.string.insights_forecast);
         if (data.forecast != null && data.error != null) {
             line(forecast, range(data.today, 7));

@@ -22,6 +22,7 @@ final class Insights {
     final BigInteger medianWithdrawal, busiestDayAmount, largestWithdrawal, smallTotal;
     final LocalDate busiestDay;
     final BigInteger forecast, error;
+    final java.util.List<RepeatedFlow> repeats;
 
     static Insights load(Context context) throws Exception {
         return load(context, 28);
@@ -48,6 +49,7 @@ final class Insights {
         BigInteger[] weekdays = zeros(7);
         BigInteger[] daily = zeros(days);
         Withdrawals current = new Withdrawals(), previous = new Withdrawals();
+        RepeatedFlow.Scan recurring = new RepeatedFlow.Scan();
         class Scan implements TransactionStore.Visitor {
             int oldest, total;
             BigInteger credits = BigInteger.ZERO, priorCredits = BigInteger.ZERO;
@@ -74,6 +76,7 @@ final class Insights {
                     return;
                 }
                 total++;
+                recurring.add(t, age);
                 if (t.amount >= 0) {
                     credits = credits.add(amount);
                     return;
@@ -86,6 +89,7 @@ final class Insights {
         }
         Scan scan = new Scan();
         source.forEach(scan);
+        repeats = recurring.finish(today);
         count = scan.total;
         currentCovered = scan.oldest > days;
         priorCovered = scan.oldest > days * 2;

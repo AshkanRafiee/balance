@@ -1,4 +1,8 @@
 <resources>
+    <string name="insights_repeats">Recent repeating amounts</string>
+    <string name="insights_credit">%1$s deposits of %2$s %3$s, %4$s days apart. Latest: %5$s.</string>
+    <string name="insights_debit">%1$s withdrawals of %2$s %3$s, %4$s days apart. Latest: %5$s.</string>
+    <string name="insights_repeats_note">Each pattern matches amounts on one account. The transactions may be unrelated.</string>
     <string name="insights_title">Bank insights</string>
     <string name="insights_show">Show bank insights</string>
     <string name="insights_hide">Hide</string>
