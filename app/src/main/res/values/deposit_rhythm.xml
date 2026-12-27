@@ -1,0 +1,8 @@
+<resources>
+    <string name="rhythm_title">Between deposits</string>
+    <string name="rhythm_elapsed">Days since the last deposit at the start of today: %1$d. In the past 168 days, %2$d gaps between deposit days lasted at least that long.</string>
+    <string name="rhythm_wait">Median days left at that point: %1$d (0 means the same day).</string>
+    <string name="rhythm_amount">%1$s</string>
+    <string name="rhythm_covered">%1$s covered all recorded withdrawals from that point through the end of the next deposit day in %2$d of %3$d gaps.</string>
+    <string name="rhythm_limits">Includes transfers across all banks. Missing messages can change these figures. Future waits and withdrawals may differ.</string>
+</resources>
