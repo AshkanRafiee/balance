@@ -35,7 +35,7 @@ Balance has **no internet permission**. Your messages are processed on your phon
 | --- | --- |
 | **Your money at a glance** | See balances across banks and accounts, choose which count toward your total, and spot out-of-date figures. |
 | **History you can make sense of** | Search and filter deposits and withdrawals, add private notes and tags, and see payment reasons such as transfers or subsidies when the bank provides them. |
-| **Bank insights** | Compare four weeks of bank activity, see how much your largest withdrawals account for, and get a seven-day withdrawal estimate when past estimates were reliable enough. Transfers count, so withdrawals can exceed spending. |
+| **Bank insights** | Compare up to 12 weeks of bank activity, spot repeating amounts and see whether withdrawals grew in size or frequency. A seven-day estimate appears when recent checks support it. Transfers count, so withdrawals can exceed spending. |
 | **Clarity when something is missing** | Check the bank messages behind your figures when available. Spot balance changes the available transactions don't explain, without inventing missing payments. |
 | **A plan for what's next** | Track one-off and recurring payments and money you're expecting, with reminders and separate totals for what you owe and what's owed to you. |
 
