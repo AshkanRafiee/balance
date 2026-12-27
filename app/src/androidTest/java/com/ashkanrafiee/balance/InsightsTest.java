@@ -26,11 +26,11 @@ public class InsightsTest {
     }
     @Test public void periodsReadOneSnapshotAndKeepOlderCoverageEvidence() throws Exception {
         int[] reads = {0};
-        Insights[] results = Insights.periods(TODAY, ZONE, visitor -> {
+        Insights[] results = Insights.summarize(TODAY, ZONE, Insights.recent(TODAY, ZONE, visitor -> {
             reads[0]++;
             for (int day : new int[]{2, 55, 170, 82, 200, 1})
                 visitor.accept(new Transaction("A", midnight(day), -10));
-        });
+        }));
         assertEquals(1, reads[0]);
         for (int i = 0; i < results.length; i++) {
             assertEquals(28 * (i + 1), results[i].days);

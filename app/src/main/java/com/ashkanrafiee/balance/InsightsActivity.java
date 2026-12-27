@@ -22,12 +22,14 @@ import java.util.Locale;
 public final class InsightsActivity extends Activity {
     private LinearLayout body;
     private RadioGroup periods;
+    private TextView toggle;
     private int days = 28;
     private LockOverlay lock;
     private View hide;
     private boolean resumed, masked, loading;
     private int generation;
-    private Insights[] summaries;
+    private Insights.Report summaries;
+    private boolean details;
     private final Runnable changed = () -> runOnUiThread(() -> {
         summaries = null;
         refresh();
@@ -56,7 +58,10 @@ public final class InsightsActivity extends Activity {
         back.setTextSize(26);
         back.setPadding(0, 0, 0, 0);
         back.setContentDescription(getString(R.string.history_back));
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> {
+            if (details && !masked) toggle.performClick();
+            else finish();
+        });
         bar.addView(back, dp(48), dp(48));
         TextView title = ExpressiveUi.heading(this, getString(R.string.insights_title), 22);
         title.setPadding(dp(10), 0, dp(10), 0);
@@ -69,7 +74,18 @@ public final class InsightsActivity extends Activity {
         root.addView(bar, ExpressiveUi.widthMatch(this, 0, 12));
         ScrollView scroll = new ScrollView(this);
         LinearLayout content = ExpressiveUi.column(this);
-        if (state != null) days = state.getInt("days", 28);
+        if (state != null) {
+            days = state.getInt("days", 28);
+            details = state.getBoolean("details");
+        }
+        toggle = ExpressiveUi.button(this, getString(R.string.replay_details), false);
+        toggle.setVisibility(View.GONE);
+        toggle.setOnClickListener(v -> {
+            details = !details;
+            scroll.scrollTo(0, 0);
+            refresh();
+        });
+        content.addView(toggle, ExpressiveUi.widthMatch(this, 0, 12));
         periods = new RadioGroup(this);
         periods.setOrientation(LinearLayout.HORIZONTAL);
         for (int length : new int[]{28, 56, 84}) {
@@ -105,6 +121,7 @@ public final class InsightsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("masked", masked);
         state.putInt("days", days);
+        state.putBoolean("details", details);
         super.onSaveInstanceState(state);
     }
 
@@ -139,6 +156,7 @@ public final class InsightsActivity extends Activity {
         body.removeAllViews();
         hide.setVisibility(View.GONE);
         periods.setVisibility(View.GONE);
+        toggle.setVisibility(View.GONE);
         if (LockManager.isEnabled(this)) LockManager.scheduleLock(this);
         super.onPause();
     }
@@ -154,7 +172,9 @@ public final class InsightsActivity extends Activity {
         int request = ++generation;
         body.removeAllViews();
         hide.setVisibility(masked ? View.GONE : View.VISIBLE);
-        periods.setVisibility(hide.getVisibility());
+        toggle.setVisibility(hide.getVisibility());
+        toggle.setText(getString(details ? R.string.replay_hide : R.string.replay_details));
+        periods.setVisibility(!masked && details ? View.VISIBLE : View.GONE);
         if (masked) {
             summaries = null;
             TextView show = ExpressiveUi.button(this, getString(R.string.insights_show), true);
@@ -162,28 +182,28 @@ public final class InsightsActivity extends Activity {
             body.addView(show);
             return;
         }
-        if (summaries != null && summaries[0].today.equals(LocalDate.now())) {
-            render(summaries[days / 28 - 1]);
+        if (summaries != null && summaries.periods[0].today.equals(LocalDate.now())) {
+            render(summaries.periods[days / 28 - 1]);
             return;
         }
         line(body, getString(R.string.history_stage_loading));
         if (loading) return;
         loading = true;
         new Thread(() -> {
-            Insights[] data;
+            Insights.Report data;
             try {
                 data = Insights.load(getApplicationContext());
             } catch (Exception e) {
                 data = null;
             }
-            Insights[] result = data;
+            Insights.Report result = data;
             runOnUiThread(() -> {
                 loading = false;
                 if (!resumed || isFinishing() || masked || locked()) return;
                 if (request != generation) refresh();
                 else {
                     summaries = result;
-                    render(result == null ? null : result[days / 28 - 1]);
+                    render(result == null ? null : result.periods[days / 28 - 1]);
                 }
             });
         }, "BankInsights").start();
@@ -230,6 +250,16 @@ public final class InsightsActivity extends Activity {
             body.addView(retry);
             return;
         }
+        if (!details) {
+            if (summaries.shift != null) summaries.shift.add(this, body);
+            if (summaries.replay != null) ReplayCard.add(this, section(R.string.replay_title), summaries.replay, data.today);
+            if (summaries.dues != null) summaries.dues.add(this, body);
+            if (summaries.duesFailed) line(body, getString(R.string.replay_due_error));
+            if (summaries.replay == null) line(body, getString(R.string.replay_short));
+            if (data.forecast != null) forecast(data);
+            repeats(summaries.periods[2]);
+        }
+        if (!details) return;
         LinearLayout total = section(R.string.insights_total);
         LocalDate start = data.today.minusDays(data.days);
         line(total, range(start, data.days));
@@ -293,6 +323,13 @@ public final class InsightsActivity extends Activity {
             } else line(patterns, getString(R.string.insights_sparse));
         }
         BehaviorCards.add(this, body, data);
+        repeats(data);
+        forecast(data);
+        body.addView(ExpressiveUi.label(this, getString(R.string.insights_scope), 14, color(R.color.muted)),
+            ExpressiveUi.widthMatch(this, 0, 20));
+    }
+
+    private void repeats(Insights data) {
         if (!data.repeats.isEmpty()) {
             LinearLayout repeats = section(R.string.insights_repeats);
             for (RepeatedFlow f : data.repeats.subList(0, Math.min(3, data.repeats.size()))) {
@@ -304,6 +341,9 @@ public final class InsightsActivity extends Activity {
             }
             line(repeats, getString(R.string.insights_repeats_note));
         }
+    }
+
+    private void forecast(Insights data) {
         LinearLayout forecast = section(R.string.insights_forecast);
         if (data.forecast != null && data.error != null) {
             line(forecast, range(data.today, 7));
@@ -311,7 +351,5 @@ public final class InsightsActivity extends Activity {
             line(forecast, amount(R.string.insights_error, data.error));
         } else line(forecast, getString(data.forecastHistory
             ? R.string.insights_unstable : R.string.insights_unavailable));
-        body.addView(ExpressiveUi.label(this, getString(R.string.insights_scope), 14, color(R.color.muted)),
-            ExpressiveUi.widthMatch(this, 0, 20));
     }
 }

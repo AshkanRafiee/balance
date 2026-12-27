@@ -22,6 +22,7 @@ public final class InsightsUiTest {
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
             screen.onActivity(activity -> {
                 reveal(activity);
+                action(activity, R.string.replay_details).performClick();
                 assertPeriod(activity, 28);
                 period(activity, 56).performClick();
                 assertPeriod(activity, 56);
@@ -84,6 +85,7 @@ public final class InsightsUiTest {
         assertTrue(matches(activity, R.string.insights_total).isEmpty());
         assertTrue(matches(activity, R.string.insights_weeks).isEmpty());
         assertTrue(matches(activity, R.string.insights_forecast).isEmpty());
+        assertTrue(matches(activity, R.string.replay_title).isEmpty());
     }
 
     private static View action(InsightsActivity activity, int label) {

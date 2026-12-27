@@ -27,13 +27,38 @@ final class Insights {
     final BigInteger forecast, error;
     final java.util.List<RepeatedFlow> repeats;
 
-    static Insights[] load(Context context) throws Exception {
+    static final class Report {
+        final Insights[] periods;
+        final WeekReplay replay;
+        final HabitShift shift;
+        final DueStress dues;
+        final boolean duesFailed;
+
+        Report(Context context, LocalDate today, ZoneId zone, ArrayList<Transaction> recent) throws Exception {
+            periods = summarize(today, zone, recent);
+            replay = WeekReplay.build(recent, today, zone);
+            shift = HabitShift.detect(recent, today, zone);
+            DueStress stress = null;
+            boolean failed = false;
+            try {
+                stress = DueStress.load(context, today);
+            } catch (Exception unavailable) {
+                failed = true;
+            }
+            dues = stress;
+            duesFailed = failed;
+        }
+    }
+
+    static Report load(Context context) throws Exception {
         ZoneId zone = ZoneId.systemDefault();
-        return periods(LocalDate.now(zone), zone, visitor -> TransactionStore.forEach(context, 256, visitor));
+        LocalDate today = LocalDate.now(zone);
+        return new Report(context, today, zone, recent(today, zone,
+            visitor -> TransactionStore.forEach(context, 256, visitor)));
     }
 
     /** Decrypt once per visible session. Only aggregates survive the background task. */
-    static Insights[] periods(LocalDate today, ZoneId zone, TransactionStore.StreamSource source) throws Exception {
+    static ArrayList<Transaction> recent(LocalDate today, ZoneId zone, TransactionStore.StreamSource source) throws Exception {
         long start = today.minusDays(168).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
         ArrayList<Transaction> recent = new ArrayList<>();
@@ -42,6 +67,10 @@ final class Insights {
             if (t.date >= start) recent.add(t);
             else if (recent.isEmpty() || recent.get(0).date >= start) recent.add(0, t);
         });
+        return recent;
+    }
+
+    static Insights[] summarize(LocalDate today, ZoneId zone, ArrayList<Transaction> recent) throws Exception {
         TransactionStore.StreamSource window = visitor -> {
             for (Transaction t : recent) visitor.accept(t);
         };

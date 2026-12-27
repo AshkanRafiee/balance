@@ -1,0 +1,20 @@
+<resources>
+    <string name="replay_adjust">با خرید به مبلغ %1$s کل این ذخیره باقی می‌ماند.</string>
+    <string name="replay_title">چه مبلغی برای شروع هفته کافی بود؟</string>
+    <string name="replay_buffer">با این موجودی اولیه، در دست‌کم %1$d هفته از %2$d هفتهٔ فعال اخیر، موجودی شما منفی نمی‌شد.</string>
+    <string name="replay_late">اگر همهٔ واریزها سه روز دیرتر می‌رسیدند، برای پوشش همان تعداد هفته به %1$s بیشتر نیاز داشتید.</string>
+    <string name="replay_nearest">از نظر مبلغ روزانه و تعداد تراکنش‌ها، پنج هفتهٔ شبیه‌تر به هفتهٔ گذشته را بررسی کردیم. برای دست‌کم چهار هفتهٔ بعد از آن‌ها، %1$s کافی بود.</string>
+    <string name="replay_limits">بررسی حداکثر ۲۴ هفته تراکنش بانکی ثبت‌شده، شامل انتقال بین حساب‌ها. برداشت‌های هر روز پیش از واریزها لحاظ شده‌اند. تعهدات آینده و پیامک‌های ناقص می‌توانند نتیجه را تغییر دهند.</string>
+    <string name="replay_try">بررسی یک خرید</string>
+    <string name="replay_funds">موجودی در دسترس (%1$s)</string>
+    <string name="replay_price">مبلغ خرید (%1$s)</string>
+    <string name="replay_invalid">مبالغ را بررسی کنید. مبلغ خرید باید مثبت باشد.</string>
+    <string name="replay_now">با خرید امروز، در %1$d هفته از %2$d هفتهٔ گذشته موجودی منفی نمی‌شد.</string>
+    <string name="replay_wait">با صبر تا %1$s، در همان بازهٔ هفت‌روزه این تعداد به %2$d هفته از %3$d هفته می‌رسید.</string>
+    <string name="replay_above">پس از خرید امروز، %1$s بیشتر از ذخیرهٔ مورد نیاز در گذشته می‌ماند.</string>
+    <string name="replay_below">پس از خرید امروز، %1$s از ذخیرهٔ مورد نیاز در گذشته کم می‌آید.</string>
+    <string name="replay_short">برای بررسی هفتگی، چهار هفتهٔ دارای تراکنش بانکی لازم است که هفت روز کامل اخیر را هم شامل شود.</string>
+    <string name="replay_details">مشاهدهٔ نمودارها و جمع مبالغ</string>
+    <string name="replay_hide">بستن نمودارها و جمع مبالغ</string>
+    <string name="replay_due_error">بررسی تعهدات ممکن نشد.</string>
+</resources>
