@@ -1,0 +1,5 @@
+<resources>
+    <string name="weekly_deposits">واریزها</string>
+    <string name="weekly_withdrawals">برداشت‌ها</string>
+    <string name="weekly_number">هفته %1$d</string>
+</resources>

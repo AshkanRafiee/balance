@@ -1,0 +1,5 @@
+<resources>
+    <string name="weekly_deposits">Deposits</string>
+    <string name="weekly_withdrawals">Withdrawals</string>
+    <string name="weekly_number">W%1$d</string>
+</resources>
