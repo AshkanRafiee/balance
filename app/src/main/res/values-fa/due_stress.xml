@@ -1,0 +1,9 @@
+<resources>
+    <string name="due_stress_title">ذخیرهٔ اولیه برای ۳۰ روز</string>
+    <string name="due_stress_only">%1$s کنار بگذارید</string>
+    <string name="due_stress_on_time">دریافت‌ها سر موعد: %1$s</string>
+    <string name="due_stress_late">دریافت‌ها با ۷ روز تأخیر: %1$s</string>
+    <string name="due_stress_none">بدون دریافت: %1$s</string>
+    <string name="due_stress_peak">%1$s · کل مبلغ تا %2$s لازم است</string>
+    <string name="due_stress_scope">همهٔ تعهدات تسویه‌نشده یکجا محاسبه می‌شوند. هر روز ابتدا پرداخت‌ها و سپس دریافت‌ها حساب می‌شوند. پرداخت‌های عقب‌افتاده به امروز اضافه می‌شوند و دریافت‌های عقب‌افتاده کنار گذاشته می‌شوند. موجودی حساب‌ها، تراکنش‌های روزمره و برآورد هزینه‌ها جدا هستند.</string>
+</resources>
