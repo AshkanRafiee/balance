@@ -20,7 +20,14 @@ public class WeeklyModelTest {
         Arrays.fill(weeks, BigInteger.valueOf(100));
         weeks[15] = BigInteger.valueOf(160);
         assertArrayEquals(new BigInteger[]{weeks[0], BigInteger.TEN}, WeeklyModel.predict(weeks));
+        weeks[0] = BigInteger.ZERO;
+        assertNull(WeeklyModel.predict(weeks));
+        weeks[0] = weeks[1];
         weeks[15] = BigInteger.valueOf(1000);
+        assertNull(WeeklyModel.predict(weeks));
+        weeks[15] = BigInteger.valueOf(300);
+        assertNull(WeeklyModel.predict(weeks));
+        weeks[14] = BigInteger.valueOf(300);
         assertNull(WeeklyModel.predict(weeks));
         weeks[15] = BigInteger.ZERO;
         assertNull(WeeklyModel.predict(weeks));

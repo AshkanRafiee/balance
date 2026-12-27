@@ -10,12 +10,12 @@ final class WeeklyModel {
     /** Six walk-forward checks. Each prediction sees only the preceding ten weeks. */
     static BigInteger[] predict(BigInteger[] weeks) {
         if (weeks.length != 16) throw new IllegalArgumentException();
+        // A missing week is indistinguishable from no activity. Require at least one
+        // stable weekly, fortnightly or four-week pattern across the whole history.
+        if (!consistent(weeks, 1) && !consistent(weeks, 2) && !consistent(weeks, 4)) return null;
         BigInteger loss = BigInteger.ZERO, baseline = BigInteger.ZERO, actual = BigInteger.ZERO;
         for (int end = 10; end <= weeks.length; end++) {
             BigInteger[] w = Arrays.copyOfRange(weeks, end - 10, end);
-            int inactive = 0;
-            for (BigInteger amount : w) if (amount.signum() == 0) inactive++;
-            if (inactive > 2 || w[9].signum() == 0) return null;
             BigInteger base = median(w);
             BigInteger estimate = estimate(w, base);
             if (end == weeks.length) {
@@ -25,10 +25,21 @@ final class WeeklyModel {
                 return new BigInteger[]{estimate, loss.add(BigInteger.valueOf(3)).divide(BigInteger.valueOf(6))};
             }
             actual = actual.add(weeks[end]);
-            loss = loss.add(estimate.subtract(weeks[end]).abs());
+            BigInteger miss = estimate.subtract(weeks[end]).abs();
+            // A recent shock can be hidden by several accurate weeks before it.
+            if (end >= weeks.length - 2 && miss.multiply(BigInteger.valueOf(5)).compareTo(weeks[end].shiftLeft(1)) > 0) return null;
+            loss = loss.add(miss);
             baseline = baseline.add(base.subtract(weeks[end]).abs());
         }
         throw new AssertionError();
+    }
+
+    private static boolean consistent(BigInteger[] weeks, int lag) {
+        for (int i = lag; i < weeks.length; i++) {
+            BigInteger a = weeks[i], b = weeks[i-lag];
+            if (a.min(b).signum() <= 0 || a.max(b).compareTo(a.min(b).shiftLeft(1)) > 0) return false;
+        }
+        return true;
     }
 
     private static BigInteger median(BigInteger... values) {
@@ -46,13 +57,16 @@ final class WeeklyModel {
             for (int i = lag; i < 10; i++) x[j] += w[i].subtract(w[i-lag]).abs().doubleValue();
             x[j] /= (10-lag) * scale;
         }
-        x[3] = median(w[7], w[8], w[9]).doubleValue() / scale;
+        BigInteger recent = median(w[7], w[8], w[9]);
+        x[3] = recent.doubleValue() / scale;
         x[4] = w[6].doubleValue() / scale;
         x[5] = w[8].doubleValue() / scale;
         switch (select(x)) {
             case 0: return base;
+            case 1: return recent;
             case 2: return w[6].add(w[2]).shiftRight(1);
             case 3: return median(w[0], w[2], w[4], w[6], w[8]);
+            case 4: return recent.add(base).shiftRight(1);
             case 5: return median(w[5], w[6], w[7], w[8], w[9]);
             default: throw new AssertionError();
         }
