@@ -1,0 +1,8 @@
+<resources>
+    <string name="deposit_effect_title">برداشت‌ها پس از واریز</string>
+    <string name="deposit_effect_after">میانهٔ مجموع برداشت‌ها در ۲۴ ساعت بعد: %1$s</string>
+    <string name="deposit_effect_usual">میانه برای همان روز هفته و ساعت در هفته‌های نزدیک، بدون واریز اخیر: %1$s</string>
+    <string name="deposit_effect_more">از %2$s واریز بررسی‌شده، پس از %1$s مورد برداشت‌ها بیشتر بود.</string>
+    <string name="deposit_effect_less">از %2$s واریز بررسی‌شده، پس از %1$s مورد برداشت‌ها کمتر بود.</string>
+    <string name="deposit_effect_note">انتقال وجه هم ممکن است در این مبالغ باشد. این الگو علت تفاوت را نشان نمی‌دهد.</string>
+</resources>
