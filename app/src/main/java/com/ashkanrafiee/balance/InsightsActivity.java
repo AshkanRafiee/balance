@@ -22,14 +22,15 @@ import java.util.Locale;
 public final class InsightsActivity extends Activity {
     private LinearLayout body;
     private RadioGroup periods;
-    private TextView toggle;
+    private RadioGroup pages;
+    private static final int OVERVIEW = 0, PLAN = 1, CHARTS = 2;
+    private int page;
     private int days = 28;
     private LockOverlay lock;
     private View hide;
     private boolean resumed, masked, loading;
     private int generation;
     private Insights.Report summaries;
-    private boolean details;
     private final Runnable changed = () -> runOnUiThread(() -> {
         summaries = null;
         refresh();
@@ -58,10 +59,7 @@ public final class InsightsActivity extends Activity {
         back.setTextSize(26);
         back.setPadding(0, 0, 0, 0);
         back.setContentDescription(getString(R.string.history_back));
-        back.setOnClickListener(v -> {
-            if (details && !masked) toggle.performClick();
-            else finish();
-        });
+        back.setOnClickListener(v -> finish());
         bar.addView(back, dp(48), dp(48));
         TextView title = ExpressiveUi.heading(this, getString(R.string.insights_title), 22);
         title.setPadding(dp(10), 0, dp(10), 0);
@@ -76,16 +74,32 @@ public final class InsightsActivity extends Activity {
         LinearLayout content = ExpressiveUi.column(this);
         if (state != null) {
             days = state.getInt("days", 28);
-            details = state.getBoolean("details");
+            page = state.getInt("page");
         }
-        toggle = ExpressiveUi.button(this, getString(R.string.replay_details), false);
-        toggle.setVisibility(View.GONE);
-        toggle.setOnClickListener(v -> {
-            details = !details;
+        pages = new RadioGroup(this);
+        pages.setOrientation(LinearLayout.HORIZONTAL);
+        pages.setBackground(ExpressiveUi.shape(this, color(R.color.panel), 24));
+        for (int label : new int[]{R.string.insights_overview, R.string.insights_plan, R.string.replay_details}) {
+            RadioButton tab = new RadioButton(this);
+            tab.setId(View.generateViewId());
+            tab.setButtonDrawable(null);
+            tab.setGravity(android.view.Gravity.CENTER);
+            tab.setPadding(dp(4), dp(6), dp(4), dp(6));
+            tab.setMinHeight(dp(48));
+            tab.setTypeface(Fonts.medium(this));
+            tab.setTextSize(15);
+            tab.setText(label);
+            tab.setOnCheckedChangeListener((v, checked) -> styleTab(tab));
+            pages.addView(tab, new RadioGroup.LayoutParams(0, -1, 1));
+            tab.setChecked(pages.getChildCount() - 1 == page);
+            styleTab(tab);
+        }
+        pages.setOnCheckedChangeListener((group, id) -> {
+            page = group.indexOfChild(group.findViewById(id));
             scroll.scrollTo(0, 0);
             refresh();
         });
-        content.addView(toggle, ExpressiveUi.widthMatch(this, 0, 12));
+        root.addView(pages, ExpressiveUi.widthMatch(this, 0, 12));
         periods = new RadioGroup(this);
         periods.setOrientation(LinearLayout.HORIZONTAL);
         for (int length : new int[]{28, 56, 84}) {
@@ -121,7 +135,7 @@ public final class InsightsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("masked", masked);
         state.putInt("days", days);
-        state.putBoolean("details", details);
+        state.putInt("page", page);
         super.onSaveInstanceState(state);
     }
 
@@ -156,7 +170,7 @@ public final class InsightsActivity extends Activity {
         body.removeAllViews();
         hide.setVisibility(View.GONE);
         periods.setVisibility(View.GONE);
-        toggle.setVisibility(View.GONE);
+        pages.setVisibility(View.GONE);
         if (LockManager.isEnabled(this)) LockManager.scheduleLock(this);
         super.onPause();
     }
@@ -172,9 +186,8 @@ public final class InsightsActivity extends Activity {
         int request = ++generation;
         body.removeAllViews();
         hide.setVisibility(masked ? View.GONE : View.VISIBLE);
-        toggle.setVisibility(hide.getVisibility());
-        toggle.setText(getString(details ? R.string.replay_hide : R.string.replay_details));
-        periods.setVisibility(!masked && details ? View.VISIBLE : View.GONE);
+        pages.setVisibility(hide.getVisibility());
+        periods.setVisibility(!masked && page == CHARTS ? View.VISIBLE : View.GONE);
         if (masked) {
             summaries = null;
             TextView show = ExpressiveUi.button(this, getString(R.string.insights_show), true);
@@ -211,6 +224,26 @@ public final class InsightsActivity extends Activity {
 
     int dp(int value) { return ExpressiveUi.dp(this, value); }
     int color(int res) { return ExpressiveUi.color(this, res); }
+
+    private void styleTab(RadioButton tab) {
+        tab.setTextColor(color(tab.isChecked() ? R.color.expressive_on_primary : R.color.fg));
+        tab.setBackground(ExpressiveUi.ripple(this, ExpressiveUi.shape(this,
+            tab.isChecked() ? color(R.color.expressive_primary) : android.graphics.Color.TRANSPARENT, 24)));
+    }
+
+    LinearLayout explanation(LinearLayout card) {
+        TextView button = ExpressiveUi.button(this, getString(R.string.insights_more_info), false);
+        LinearLayout info = ExpressiveUi.column(this);
+        info.setVisibility(View.GONE);
+        button.setOnClickListener(v -> {
+            boolean open = info.getVisibility() == View.GONE;
+            info.setVisibility(open ? View.VISIBLE : View.GONE);
+            button.setText(open ? R.string.insights_less_info : R.string.insights_more_info);
+        });
+        card.addView(button, ExpressiveUi.widthMatch(this, 12, 0));
+        card.addView(info);
+        return info;
+    }
 
     private LinearLayout section(int title, Object... args) {
         LinearLayout card = ExpressiveUi.card(this, color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
@@ -250,21 +283,36 @@ public final class InsightsActivity extends Activity {
             body.addView(retry);
             return;
         }
-        if (!details) {
+        if (page == OVERVIEW) {
+            Insights month = summaries.periods[0];
+            LinearLayout recent = section(R.string.insights_patterns, month.days);
+            if (month.count == 0) line(recent, getString(R.string.insights_empty));
+            else {
+                TextView value = ExpressiveUi.heading(this, amount(R.string.insights_value, month.withdrawals), 28);
+                value.setTextColor(color(R.color.expressive_primary));
+                recent.addView(value, ExpressiveUi.widthMatch(this, 8, 0));
+                if (!month.currentCovered) line(recent, getString(R.string.insights_partial));
+                else if (month.priorCovered) comparison(recent, month);
+                recent.addView(ExpressiveUi.label(this, getString(R.string.insights_scope), 14, color(R.color.muted)),
+                    ExpressiveUi.widthMatch(this, 10, 0));
+            }
             if (summaries.review != null) summaries.review.add(this, body);
             if (summaries.pressure != null) pressure(summaries.pressure);
-            if (summaries.rhythm != null) summaries.rhythm.add(this, body);
             if (summaries.shift != null) summaries.shift.add(this, body);
             if (summaries.effect != null) summaries.effect.add(this, body);
+            repeats(summaries.periods[2]);
+            return;
+        }
+        if (page == PLAN) {
             if (summaries.replay != null) ReplayCard.add(this, section(R.string.replay_title), summaries.replay,
                 summaries.pressure, data.today);
+            else line(body, getString(R.string.replay_short));
             if (summaries.dues != null) summaries.dues.add(this, body);
             if (summaries.duesFailed) line(body, getString(R.string.replay_due_error));
-            if (summaries.replay == null) line(body, getString(R.string.replay_short));
-            if (data.forecast != null) forecast(data);
-            repeats(summaries.periods[2]);
+            if (summaries.rhythm != null) summaries.rhythm.add(this, body);
+            forecast(data);
+            return;
         }
-        if (!details) return;
         LinearLayout total = section(R.string.insights_total);
         LocalDate start = data.today.minusDays(data.days);
         line(total, range(start, data.days));
@@ -282,9 +330,7 @@ public final class InsightsActivity extends Activity {
             line(prior, range(start.minusDays(data.days), data.days));
             line(prior, amount(R.string.insights_in, data.previousDeposits));
             line(prior, amount(R.string.insights_out, data.previousWithdrawals));
-            BigInteger change = data.withdrawals.subtract(data.previousWithdrawals);
-            line(prior, change.signum() == 0 ? getString(R.string.insights_same)
-                : amount(change.signum() > 0 ? R.string.insights_more : R.string.insights_less, change.abs()));
+            comparison(prior, data);
         }
         if (data.count > 0) {
             WeeklyChart.add(this, section(R.string.insights_weeks), data);
@@ -319,9 +365,14 @@ public final class InsightsActivity extends Activity {
         }
         BehaviorCards.add(this, body, data);
         repeats(data);
-        forecast(data);
         body.addView(ExpressiveUi.label(this, getString(R.string.insights_scope), 14, color(R.color.muted)),
             ExpressiveUi.widthMatch(this, 0, 20));
+    }
+
+    private void comparison(LinearLayout card, Insights data) {
+        BigInteger change = data.withdrawals.subtract(data.previousWithdrawals);
+        line(card, change.signum() == 0 ? getString(R.string.insights_same)
+            : amount(change.signum() > 0 ? R.string.insights_more : R.string.insights_less, change.abs()));
     }
 
     private void bar(LinearLayout card, float fraction) {
@@ -344,6 +395,7 @@ public final class InsightsActivity extends Activity {
         if (w != null) {
             card.addView(ExpressiveUi.heading(this, amount(R.string.pressure_threshold, w.threshold), 22),
                 ExpressiveUi.widthMatch(this, 8, 0));
+            card = explanation(card);
             line(card, getString(R.string.pressure_test));
             line(card, getString(R.string.pressure_large, w.largeHits, w.large));
             bar(card, (float) w.largeHits / w.large);

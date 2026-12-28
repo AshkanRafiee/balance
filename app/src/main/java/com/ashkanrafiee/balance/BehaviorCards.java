@@ -33,6 +33,7 @@ final class BehaviorCards {
             if (data.busiestDay == null) line(card, R.string.behavior_tied, peak);
             else line(card, R.string.behavior_peak, date(activity, data.busiestDay), peak);
         }
+        line(activity.explanation(card), R.string.behavior_typical);
         if (!compare || data.withdrawals.signum() <= 0) return;
         if (data.withdrawalCount >= 4 && data.previousWithdrawalCount >= 4) {
             boolean more = data.withdrawalCount > data.previousWithdrawalCount;

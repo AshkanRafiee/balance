@@ -85,6 +85,7 @@ final class DueStress {
             activity.line(card, late.describe(activity, R.string.due_stress_late));
             activity.line(card, none.describe(activity, R.string.due_stress_none));
         }
-        activity.line(card, activity.getString(R.string.due_stress_scope));
+        activity.line(card, activity.getString(R.string.due_stress_summary));
+        activity.line(activity.explanation(card), activity.getString(R.string.due_stress_scope));
     }
 }

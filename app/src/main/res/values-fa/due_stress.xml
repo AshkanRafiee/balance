@@ -1,5 +1,6 @@
 <resources>
-    <string name="due_stress_title">برای ۳۰ روز آینده چقدر کنار بگذارید؟</string>
+    <string name="due_stress_title">پرداخت‌های ۳۰ روز آینده</string>
+    <string name="due_stress_summary">فقط تعهدات ثبت‌شده را حساب کرده‌ایم. برای هزینه‌های روزمره جداگانه پول کنار بگذارید.</string>
     <string name="due_stress_only">مبلغی که باید کنار بگذارید: %1$s</string>
     <string name="due_stress_on_time">اگر پول سر موعد برسد: %1$s</string>
     <string name="due_stress_late">اگر پول ۷ روز دیرتر برسد: %1$s</string>

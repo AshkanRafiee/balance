@@ -76,10 +76,12 @@ final class DepositRhythm {
         var title = ExpressiveUi.heading(a, a.getString(R.string.rhythm_title), 20);
         if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
         card.addView(title);
-        a.line(card, a.getString(R.string.rhythm_elapsed, elapsed, matches));
-        a.line(card, a.getString(R.string.rhythm_wait, waitDays));
-        a.line(card, a.getString(R.string.rhythm_covered, a.amount(R.string.rhythm_amount, buffer), covered, matches));
-        a.line(card, a.getString(R.string.rhythm_limits));
+        card.addView(ExpressiveUi.heading(a, a.amount(R.string.insights_value, buffer), 24));
+        a.line(card, a.getString(R.string.rhythm_covered, covered, matches));
+        LinearLayout info = a.explanation(card);
+        a.line(info, a.getString(R.string.rhythm_elapsed, elapsed, matches));
+        a.line(info, a.getString(R.string.rhythm_wait, waitDays));
+        a.line(info, a.getString(R.string.rhythm_limits));
         body.addView(card, ExpressiveUi.widthMatch(a, 0, 12));
     }
 }

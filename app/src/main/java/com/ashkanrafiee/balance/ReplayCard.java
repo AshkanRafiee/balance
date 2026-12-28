@@ -13,13 +13,15 @@ final class ReplayCard {
     static void add(InsightsActivity a, LinearLayout card, WeekReplay replay, BalancePressure pressure, LocalDate today) {
         card.addView(ExpressiveUi.heading(a, money(a, replay.reserve), 26));
         a.line(card, a.getString(R.string.replay_buffer, replay.target, replay.count));
+        a.line(card, a.getString(R.string.replay_caution));
+        LinearLayout info = a.explanation(card);
+        a.line(info, a.getString(R.string.replay_limits));
         if (replay.delayedReserve.compareTo(replay.reserve) > 0) {
-            a.line(card, a.getString(R.string.replay_late, money(a, replay.delayedReserve.subtract(replay.reserve))));
+            a.line(info, a.getString(R.string.replay_late, money(a, replay.delayedReserve.subtract(replay.reserve))));
         }
         if (replay.matchedReserve != null && !replay.matchedReserve.equals(replay.reserve)) {
-            a.line(card, a.getString(R.string.replay_nearest, money(a, replay.matchedReserve)));
+            a.line(info, a.getString(R.string.replay_nearest, money(a, replay.matchedReserve)));
         }
-        a.line(card, a.getString(R.string.replay_limits));
         TextView tryIt = ExpressiveUi.button(a, a.getString(R.string.replay_try), true);
         card.addView(tryIt, ExpressiveUi.widthMatch(a, 12, 0));
         tryIt.setOnClickListener(v -> {
@@ -37,6 +39,12 @@ final class ReplayCard {
                     return;
                 }
                 BigInteger available = BigInteger.valueOf(opening), purchase = BigInteger.valueOf(cost);
+                BigInteger delta = available.subtract(purchase).subtract(replay.reserve);
+                int label = cost > opening ? R.string.replay_shortfall
+                    : delta.signum() >= 0 ? R.string.replay_above : R.string.replay_below;
+                result.addView(ExpressiveUi.heading(a, a.getString(label,
+                    money(a, cost > opening ? purchase.subtract(available) : delta.abs())), 18),
+                    ExpressiveUi.widthMatch(a, 12, 0));
                 int now = replay.covered(available, purchase, 0);
                 a.line(result, a.getString(R.string.replay_now, now, replay.count));
                 int best = now, wait = 0;
@@ -45,9 +53,6 @@ final class ReplayCard {
                     if (n > best) { best = n; wait = d; }
                 }
                 if (wait != 0) a.line(result, a.getString(R.string.replay_wait, a.date(today.plusDays(wait)), best, replay.count));
-                BigInteger delta = available.subtract(purchase).subtract(replay.reserve);
-                a.line(result, a.getString(delta.signum() >= 0 ? R.string.replay_above : R.string.replay_below,
-                    money(a, delta.abs())));
                 if (delta.signum() < 0 && available.compareTo(replay.reserve) > 0) {
                     a.line(result, a.getString(R.string.replay_adjust, money(a, available.subtract(replay.reserve))));
                 }

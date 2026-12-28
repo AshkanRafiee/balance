@@ -1,20 +1,21 @@
 <resources>
-    <string name="replay_title">What weekly buffer would have worked?</string>
-    <string name="replay_adjust">A price of %1$s would leave that buffer intact.</string>
-    <string name="replay_buffer">This starting amount would have covered at least %1$d of your last %2$d active weeks without going below zero.</string>
-    <string name="replay_late">If every deposit arrived three days late, the same coverage would have taken %1$s more.</string>
-    <string name="replay_nearest">After the five weeks most like last week in daily amounts and activity, %1$s would have covered at least four of the following weeks.</string>
-    <string name="replay_limits">Replays up to 24 weeks of recorded bank activity, including transfers. Each day’s withdrawals come before deposits. Future bills and missing messages can change the result.</string>
-    <string name="replay_try">Test a purchase</string>
+    <string name="replay_title">How much should I set aside for a week?</string>
+    <string name="replay_adjust">A price of %1$s would leave the full weekly amount.</string>
+    <string name="replay_buffer">Starting with this much, you could have covered all withdrawals in at least %1$d of %2$d weeks with bank activity.</string>
+    <string name="replay_late">If deposits came three days late, you would have needed %1$s more to cover as many weeks.</string>
+    <string name="replay_nearest">We found five weeks with activity most like last week. In at least four cases, %1$s was enough for the following week.</string>
+    <string name="replay_limits">We check each week separately, going back up to 24 weeks. Each day we count withdrawals before deposits. Missing bank texts can change the result.</string>
+    <string name="replay_try">Check a purchase</string>
     <string name="replay_funds">Available now (%1$s)</string>
     <string name="replay_price">Purchase price (%1$s)</string>
     <string name="replay_invalid">Check both amounts. Enter a price above zero.</string>
-    <string name="replay_now">Buying today would have kept funds at or above zero in %1$d of %2$d past weeks.</string>
-    <string name="replay_wait">Waiting until %1$s improved that to %2$d of %3$d weeks, over the same seven days.</string>
-    <string name="replay_above">After buying today: %1$s above the historical buffer.</string>
-    <string name="replay_below">After buying today: %1$s short of the historical buffer.</string>
-    <string name="replay_short">Weekly replay needs four active weeks, including the last seven complete days. Only bank records are used.</string>
-    <string name="replay_details">Explore charts and totals</string>
-    <string name="replay_hide">Hide charts and totals</string>
+    <string name="replay_now">Buying today: you would have made it through %1$d of %2$d past weeks without running short.</string>
+    <string name="replay_wait">Buying on %1$s instead: enough for %2$d of %3$d weeks.</string>
+    <string name="replay_above">After buying: %1$s above the weekly estimate.</string>
+    <string name="replay_below">After buying: %1$s short of the weekly estimate.</string>
+    <string name="replay_short">To check a purchase, you need four full weeks with bank transactions, including activity in the past seven days through yesterday.</string>
+    <string name="replay_details">Charts</string>
     <string name="replay_due_error">Scheduled payments couldn’t be checked.</string>
+    <string name="replay_caution">Based on past transactions, including transfers. Check upcoming bills separately.</string>
+    <string name="replay_shortfall">You need %1$s more to buy this today.</string>
 </resources>

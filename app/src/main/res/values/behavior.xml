@@ -1,7 +1,8 @@
 <resources>
     <string name="behavior_title">How often and how much did you withdraw?</string>
     <string name="behavior_days">You withdrew money on %1$s of %2$s days.</string>
-    <string name="behavior_current">This period · Withdrawals: %1$s · Typical amount: %2$s\nThe typical amount is the middle one when sorted by size, or the smaller of the two middle amounts.</string>
+    <string name="behavior_current">This period · Withdrawals: %1$s · Typical amount: %2$s</string>
+    <string name="behavior_typical">We sort withdrawals by amount. The typical amount is the middle one, or the smaller of the two middle amounts.</string>
     <string name="behavior_previous">Previous period · Withdrawals: %1$s · Typical amount: %2$s</string>
     <string name="behavior_peak">Most withdrawn in one day: %2$s on %1$s</string>
     <string name="behavior_tied">Most withdrawn in one day: %1$s. Several days reached this total.</string>

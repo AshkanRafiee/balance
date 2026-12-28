@@ -1,13 +1,13 @@
 <resources>
-    <string name="pressure_title">برداشت‌هایی که موجودی کمی باقی می‌گذارند</string>
-    <string name="pressure_threshold">پیش از برداشت %1$s یا بیشتر، موجودی را بررسی کنید</string>
-    <string name="pressure_test">بالانس این مرز را از سوابق قدیمی‌تر یاد گرفت. در سوابق بعدی، چند برداشت بیش از نیمی از موجودی را مصرف کردند؟</string>
-    <string name="pressure_large">در این حد یا بیشتر: %1$d از %2$d</string>
-    <string name="pressure_small">کمتر از این حد: %1$d از %2$d</string>
-    <string name="pressure_share">%1$d مورد از %2$d برداشت، بیش از نیمی از موجودی را مصرف کردند. سهم آن‌ها از کل مبلغ برداشت‌ها %3$s بود.</string>
-    <string name="pressure_severe">تعداد دفعاتی که کمتر از ۱۰٪ موجودی باقی ماند: %1$d. آخرین مورد: %2$s.</string>
+    <string name="pressure_title">برداشت‌های بزرگ</string>
+    <string name="pressure_threshold">پیش از برداشت %1$s یا بیشتر، موجودی را بررسی کنید.</string>
+    <string name="pressure_test">این مبلغ از بررسی برداشت‌های قدیمی‌تر به دست آمده است. در تراکنش‌های جدیدتر، چند بار بیش از نصف موجودی حساب را برداشت کردید؟</string>
+    <string name="pressure_large">این مبلغ یا بیشتر: %1$d بار از %2$d بار</string>
+    <string name="pressure_small">کمتر از این مبلغ: %1$d بار از %2$d بار</string>
+    <string name="pressure_share">در %1$d مورد از %2$d برداشت، بیش از نصف موجودی حساب را برداشت کردید. سهم این برداشت‌ها از کل مبلغ برداشت‌شده %3$s بود.</string>
+    <string name="pressure_severe">%1$d بار کمتر از ۱۰٪ موجودی باقی ماند. آخرین بار: %2$s.</string>
     <string name="pressure_low">پس از %1$d برداشت، موجودی برای یک برداشت معمول دیگر به مبلغ %2$s %3$s کافی نبود.</string>
-    <string name="pressure_limits">بررسی %1$d مورد دارای موجودی گزارش‌شده از %2$d برداشت در ۲۴ هفتهٔ اخیر، شامل انتقال‌ها. موجودی پیش از هر برداشت جداگانه برآورد شده است.</string>
-    <string name="pressure_purchase">پیش از خرید، موجودی برای %1$d مورد از %3$d برداشت قبلی به‌تنهایی کافی بود. پس از خرید: %2$d مورد از %3$d.</string>
+    <string name="pressure_limits">در ۲۴ هفتهٔ اخیر، پیامک %1$d مورد از %2$d برداشت شامل موجودی بود. برای برآورد موجودی قبل از هر برداشت، مبلغ آن را به مانده اضافه می‌کنیم. انتقال وجه هم حساب می‌شود.</string>
+    <string name="pressure_purchase">اگر هر برداشت قبلی را جداگانه در نظر بگیریم، قبل از خرید موجودی برای %1$d مورد از %3$d برداشت کافی است و بعد از خرید برای %2$d مورد.</string>
     <string name="pressure_single">با حفظ %1$s، موجودی برای دست‌کم ۹۰٪ از این برداشت‌ها به‌صورت جداگانه کافی بود.</string>
 </resources>

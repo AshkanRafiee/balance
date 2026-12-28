@@ -107,6 +107,7 @@ final class DepositEffect {
         a.line(card, a.getString(after.compareTo(usual) > 0 ? R.string.deposit_effect_more
             : R.string.deposit_effect_less, CurrencyHelper.display(a, consistent), CurrencyHelper.display(a, pairs)));
         a.line(card, a.getString(R.string.deposit_effect_note));
+        a.line(a.explanation(card), a.getString(R.string.deposit_effect_match));
         body.addView(card, ExpressiveUi.widthMatch(a, 0, 12));
     }
 }
