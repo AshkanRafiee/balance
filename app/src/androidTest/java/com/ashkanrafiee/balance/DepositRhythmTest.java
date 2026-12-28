@@ -57,6 +57,22 @@ public class DepositRhythmTest {
         assertEquals(5, r.covered);
     }
 
+    @Test public void yesterdayDepositKeepsTransfersAndCountsTiesThroughEndOfDepositDay() {
+        for (int age = 1; age <= 11; age += 2) {
+            add(age, 100);
+            long noon = today.minusDays(age).atTime(12, 0).atZone(zone).toInstant().toEpochMilli();
+            rows.add(new Transaction("B", noon, -100));
+            add(age + 1, -10);
+        }
+        add(0, -1000);
+        DepositRhythm r = detect();
+        assertEquals(1, r.elapsed);
+        assertEquals(1, r.waitDays);
+        assertEquals(BigInteger.valueOf(110), r.buffer);
+        assertEquals(5, r.matches);
+        assertEquals(5, r.covered);
+    }
+
     @Test public void requireRepeatedEvidenceAndSumBeyondLongRange() {
         assertNull(detect());
         for (int age = 1; age <= 5; age++) {
