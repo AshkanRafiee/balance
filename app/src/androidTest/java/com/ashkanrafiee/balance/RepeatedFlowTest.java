@@ -18,11 +18,21 @@ public class RepeatedFlowTest {
         add("two", -70, 2, 15, 29, 44);
         var matches = scan.finish(today);
         assertEquals(3, matches.size());
-        assertEquals(30, matches.get(0).minGap);
-        assertEquals(31, matches.get(0).maxGap);
-        assertEquals(today.minusDays(1), matches.get(0).latest);
-        assertEquals(4, matches.get(2).count);
-        assertEquals(7, matches.get(2).minGap);
+        assertEquals(30, matches.get(2).minGap);
+        assertEquals(31, matches.get(2).maxGap);
+        assertEquals(today.minusDays(1), matches.get(2).latest);
+        assertEquals(4, matches.get(0).count);
+        assertEquals(7, matches.get(0).minGap);
+        assertEquals(today.plusDays(5), matches.get(0).nextStart);
+        assertEquals(today.plusDays(29), matches.get(2).nextStart);
+        assertEquals(today.plusDays(30), matches.get(2).nextEnd);
+    }
+
+    @Test public void nextWindowNeverStartsInPast() {
+        add(null, -90, 8, 14, 21, 29);
+        var match = scan.finish(today).get(0);
+        assertEquals(today, match.nextStart);
+        assertEquals(today, match.nextEnd);
     }
 
     @Test public void ignoresIdentityAndKeepsDirectionsSeparate() {

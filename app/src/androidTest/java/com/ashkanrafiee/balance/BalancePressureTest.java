@@ -23,7 +23,11 @@ public class BalancePressureTest {
         for (int i = 90; i > 30; i--) add(i, i % 3 == 0 ? -1000 : -20, 100L);
         for (int i = 30; i > 0; i--) add(i, i % 3 == 0 ? -2000 : -20, 100L);
         Collections.reverse(rows);
-        var w = fit().warning;
+        var result = fit();
+        var w = result.warning;
+        assertEquals(today.minusDays(3), result.exampleDate);
+        assertEquals(BigInteger.valueOf(2000), result.exampleDebit);
+        assertEquals(BigInteger.valueOf(100), result.exampleLeft);
         assertEquals(BigInteger.valueOf(1000), w.threshold);
         assertEquals(10, w.largeHits);
         assertEquals(0, w.smallHits);

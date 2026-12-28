@@ -29,6 +29,7 @@ final class Insights {
 
     static final class Report {
         final Insights[] periods;
+        final MonthComparison months;
         final WeekReplay replay;
         final HabitShift shift;
         final BalancePressure pressure;
@@ -40,6 +41,7 @@ final class Insights {
 
         Report(Context context, LocalDate today, ZoneId zone, ArrayList<Transaction> recent) throws Exception {
             periods = summarize(today, zone, recent);
+            months = MonthComparison.build(recent, today, zone, RegionHelper.isIran(context));
             replay = WeekReplay.build(recent, today, zone);
             shift = HabitShift.detect(recent, today, zone);
             pressure = BalancePressure.fit(recent, today, zone);

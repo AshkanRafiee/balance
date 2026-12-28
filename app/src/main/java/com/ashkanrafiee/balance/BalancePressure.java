@@ -27,6 +27,8 @@ final class BalancePressure {
     final int withdrawals, observed, strained, nearEmpty, belowTypical;
     final BigInteger typical, singleBuffer, strainedVolume, volume;
     final LocalDate lastNearEmpty;
+    final LocalDate exampleDate;
+    final BigInteger exampleDebit, exampleLeft;
     final Warning warning;
     private final BigInteger[] sizes;
 
@@ -74,6 +76,15 @@ final class BalancePressure {
         belowTypical = low;
         lastNearEmpty = latest;
         warning = Warning.train(samples);
+        Sample example = null;
+        for (Sample sample : samples) {
+            if (sample.strained() && (warning == null || sample.debit.compareTo(warning.threshold) >= 0)) {
+                example = sample;
+            }
+        }
+        exampleDate = example == null ? null : Instant.ofEpochMilli(example.date).atZone(zone).toLocalDate();
+        exampleDebit = example == null ? null : example.debit;
+        exampleLeft = example == null ? null : example.remaining;
     }
 
     /** Number of historical individual withdrawals that fit in a hypothetical remainder. */

@@ -12,7 +12,7 @@ import java.util.Map;
 final class RepeatedFlow {
     final BigInteger amount;
     final int count, minGap, maxGap;
-    final LocalDate latest;
+    final LocalDate latest, nextStart, nextEnd;
 
     private RepeatedFlow(long amount, List<Integer> ages, LocalDate today, int min, int max) {
         this.amount = BigInteger.valueOf(amount);
@@ -20,6 +20,9 @@ final class RepeatedFlow {
         minGap = min;
         maxGap = max;
         latest = today.minusDays(ages.get(0));
+        LocalDate earliest = latest.plusDays(min);
+        nextStart = earliest.isBefore(today) ? today : earliest;
+        nextEnd = latest.plusDays(max);
     }
 
     static final class Scan {
@@ -46,10 +49,8 @@ final class RepeatedFlow {
                     result.add(new RepeatedFlow(entry.getKey(), ages, today, min, max));
                 }
             }
-            result.sort(java.util.Comparator.comparing((RepeatedFlow f) -> f.latest)
-                .thenComparing(f -> f.amount.abs()).thenComparing(f -> f.amount)
-                .thenComparingInt(f -> f.count).thenComparingInt(f -> f.minGap)
-                .thenComparingInt(f -> f.maxGap).reversed());
+            result.sort(java.util.Comparator.comparing((RepeatedFlow f) -> f.nextStart)
+                .thenComparing(f -> f.amount));
             return result;
         }
     }
