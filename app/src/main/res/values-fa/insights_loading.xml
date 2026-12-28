@@ -1,0 +1,6 @@
+<resources>
+    <string name="insights_updating_history">در حال به‌روزرسانی تاریخچه‌ی تراکنش‌های بانکی…</string>
+    <string name="insights_preparing">در حال بررسی تراکنش‌های ذخیره‌شده…</string>
+    <string name="insights_saved_only">دسترسی به پیامک‌ها بسته است. فقط تراکنش‌های ذخیره‌شده را می‌بینید.</string>
+    <string name="insights_update_failed">تاریخچه به‌روز نشد. فقط تراکنش‌های ذخیره‌شده را می‌بینید. تلاش دوباره</string>
+</resources>

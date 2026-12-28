@@ -1,0 +1,6 @@
+<resources>
+    <string name="insights_updating_history">Updating bank transaction history…</string>
+    <string name="insights_preparing">Analyzing saved transactions…</string>
+    <string name="insights_saved_only">SMS access is off. Only saved transactions are included.</string>
+    <string name="insights_update_failed">Couldn’t update history. Only saved transactions are included. Try again</string>
+</resources>
