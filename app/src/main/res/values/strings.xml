@@ -142,8 +142,8 @@
     <string name="onboarding_history_body">Tap “View transaction history” to browse and filter deposits and withdrawals.</string>
     <string name="onboarding_mask_title">Hide balances</string>
     <string name="onboarding_mask_body">Tap the eye icon at the top of the dashboard to hide or show balance amounts.</string>
-    <string name="onboarding_exclude_title">Choose what counts toward the total</string>
-    <string name="onboarding_exclude_body">Choose “Exclude from total” in an account’s three-dot menu. Its balance and history stay visible.</string>
+    <string name="onboarding_exclude_title">Choose which accounts count</string>
+    <string name="onboarding_exclude_body">Use an account’s three-dot menu to exclude it from the total and Bank insights. Its balance and history stay visible.</string>
     <string name="onboarding_cash_title">Cash</string>
     <string name="onboarding_tools_title">Cash and commitments</string>
     <string name="onboarding_cash_body">On the Cash card, use “Adjust balance” to set how much cash you have or “Add transaction” to record cash in or out.</string>
@@ -529,15 +529,15 @@
     <string name="bank_melal_credit_inst">Melal Credit Inst.</string>
     <string name="bank_noor_credit_inst">Noor Credit Inst.</string>
 
-    <string name="action_exclude">Exclude from total</string>
-    <string name="action_include">Include in total</string>
+    <string name="action_exclude">Exclude from total and insights</string>
+    <string name="action_include">Include in total and insights</string>
     <string name="action_copy_balance">Copy balance</string>
     <string name="account_copy_cd">Copy the account number</string>
     <string name="toast_copied_account">Account number copied</string>
     <string name="excluded_label">Excluded from total</string>
     <string name="account_label">Account</string>
-    <string name="toast_excluded">Excluded from total</string>
-    <string name="toast_included">Included in total</string>
+    <string name="toast_excluded">Account excluded from total and Bank insights</string>
+    <string name="toast_included">Account included in total and Bank insights</string>
 
     <string name="action_sort">Sort</string>
     <string name="sort_dialog_title">Sort banks</string>

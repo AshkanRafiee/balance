@@ -3,7 +3,7 @@ Balance turns supported SMS into balances, transaction history and payment remin
 Supports Persian SMS from Iranian banks and selected financial services. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad.
 
 See your money clearly:
-- Compare months and weeks, spot withdrawals that may repeat and see what you needed between deposits. Check a purchase or plan for late deposits. Insights stay on your device and use no names or account numbers. Transfers count too.
+- Compare months and weeks, spot recurring payments and check a purchase against past weeks. Bank insights run on your device and include transfers. Accounts you exclude from the dashboard total also stay out of insights.
 - Latest balances by bank and account, a combined total, and accounts you can exclude
 - Track cash on the dashboard: adjust your balance or log deposits and withdrawals with optional notes and tags. Hide cash whenever you want and keep your entries
 - Configurable warnings for old balances, plus a home-screen widget

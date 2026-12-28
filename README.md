@@ -33,7 +33,7 @@ Balance has **no internet permission**. Your messages are processed on your phon
 
 | Benefit | What you can do |
 | --- | --- |
-| **Your money at a glance** | See balances across banks and accounts, choose which count toward your total, and spot out-of-date figures. |
+| **Your money at a glance** | See balances across banks, choose which accounts count toward your total and Bank insights, and spot out-of-date figures. |
 | **History you can make sense of** | Search and filter deposits and withdrawals, add private notes and tags, and see payment reasons such as transfers or subsidies when the bank provides them. |
 | **Bank insights** | Compare this month with the same days last month, explore full months and weeks, and spot payments that might repeat. Test a purchase against past weeks or plan for late deposits. |
 | **Clarity when something is missing** | Check the bank messages behind your figures when available. Spot balance changes the available transactions don't explain, without inventing missing payments. |
@@ -55,7 +55,7 @@ Make it yours with **Persian or English**, Persian or Gregorian calendars, Toman
 
 Balance needs **SMS access** to read supported messages. It does not connect to your bank: missing messages can leave gaps, and the latest SMS balance may not be your current balance. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad. Android restrictions can delay reminders.
 
-Bank insights learns from amounts, timing and reported balances on your device, without names or account numbers. Transfers count too. Past patterns cannot guarantee what you can afford.
+Bank insights combines transactions from all banks except accounts you exclude from the dashboard total. Their history stays visible. Analysis runs on your device using amounts, dates and reported balances. Transfers count too. Past patterns cannot guarantee what you can afford.
 
 Android 17 can delay access to certain types of one-time code messages for three hours. Balance picks them up on the next refresh after they become available.
 

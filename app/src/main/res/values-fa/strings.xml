@@ -142,8 +142,8 @@
     <string name="onboarding_history_body">برای دیدن و فیلتر کردن واریزها و برداشت‌ها، «دیدن تاریخچه‌ی تراکنش‌ها» را بزنید.</string>
     <string name="onboarding_mask_title">مخفی کردن موجودی‌ها</string>
     <string name="onboarding_mask_body">برای مخفی کردن یا نمایش دوباره‌ی مبلغ موجودی‌ها، روی نماد چشم در بالای صفحه‌ی اصلی بزنید.</string>
-    <string name="onboarding_exclude_title">انتخاب حساب‌هایی که در مجموع لحاظ می‌شوند</string>
-    <string name="onboarding_exclude_body">در منوی سه‌نقطه‌ی حساب، «خارج کردن از مجموع» را بزنید. موجودی و تاریخچه‌ی حساب همچنان قابل مشاهده‌اند.</string>
+    <string name="onboarding_exclude_title">کدام حساب‌ها را در نظر بگیریم؟</string>
+    <string name="onboarding_exclude_body">از منوی سه‌نقطه‌ی هر حساب می‌توانید آن را از مجموع موجودی و تحلیل بانکی کنار بگذارید. موجودی و تاریخچه‌ی حساب همچنان نمایش داده می‌شوند.</string>
     <string name="onboarding_cash_title">پول نقد</string>
     <string name="onboarding_tools_title">پول نقد و تعهدات</string>
     <string name="onboarding_cash_body">در کارت پول نقد، برای تعیین مقدار پول نقدی که دارید «اصلاح موجودی» و برای ثبت واریز یا برداشت نقدی «افزودن تراکنش» را بزنید.</string>
@@ -529,15 +529,15 @@
     <string name="bank_melal_credit_inst">مؤسسه‌ی اعتباری ملل</string>
     <string name="bank_noor_credit_inst">مؤسسه‌ی اعتباری نور</string>
 
-    <string name="action_exclude">خارج کردن از مجموع</string>
-    <string name="action_include">لحاظ کردن در مجموع</string>
+    <string name="action_exclude">خارج کردن از مجموع و تحلیل بانکی</string>
+    <string name="action_include">افزودن به مجموع و تحلیل بانکی</string>
     <string name="action_copy_balance">کپی موجودی</string>
     <string name="account_copy_cd">کپی شماره حساب</string>
     <string name="toast_copied_account">شماره حساب کپی شد</string>
     <string name="excluded_label">خارج‌شده از مجموع</string>
     <string name="account_label">حساب</string>
-    <string name="toast_excluded">از مجموع خارج شد</string>
-    <string name="toast_included">در مجموع لحاظ شد</string>
+    <string name="toast_excluded">این حساب از مجموع موجودی و تحلیل بانکی خارج شد</string>
+    <string name="toast_included">این حساب به مجموع موجودی و تحلیل بانکی اضافه شد</string>
 
     <string name="action_sort">مرتب‌سازی</string>
     <string name="sort_dialog_title">مرتب‌سازی بانک‌ها</string>

@@ -1516,6 +1516,8 @@ final class BalanceData {
                 if (!excluded.add(key)) excluded.remove(key);
                 editExcluded(context, excluded).apply();
             }
+            // Insights may be open alongside the dashboard in multi-window mode.
+            notifyHistoryChanged();
         } catch (Exception e) {
             Log.w(TAG, "excluded entry could not be changed", e);
         }
