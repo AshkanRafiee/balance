@@ -1,13 +1,12 @@
 <resources>
     <string name="behavior_title">How often and how much did you withdraw?</string>
     <string name="behavior_days">You withdrew money on %1$s of %2$s days.</string>
-    <string name="behavior_current">This period · Withdrawals: %1$s · Typical amount: %2$s</string>
+    <string name="behavior_current">%3$s: %1$s withdrawals · Usually %2$s each</string>
     <string name="behavior_typical">We sort withdrawals by amount. The typical amount is the middle one, or the smaller of the two middle amounts.</string>
-    <string name="behavior_previous">Previous period · Withdrawals: %1$s · Typical amount: %2$s</string>
     <string name="behavior_peak">Most withdrawn in one day: %2$s on %1$s</string>
     <string name="behavior_tied">Most withdrawn in one day: %1$s. Several days reached this total.</string>
     <string name="behavior_more">You withdrew money more often. Your typical withdrawal stayed the same or got smaller.</string>
     <string name="behavior_larger">Your typical withdrawal got larger. You withdrew money just as often or less often.</string>
     <string name="behavior_both">You withdrew money more often, and your typical withdrawal got larger.</string>
-    <string name="behavior_small">Withdrawals this period no larger than the previous period’s typical amount: %1$s. Together they came to %2$s (%3$s of all money withdrawn this period).</string>
+    <string name="behavior_small">You withdrew %1$s small amounts of %4$s or less. Together they came to %2$s (%3$s of all withdrawals by amount).</string>
 </resources>

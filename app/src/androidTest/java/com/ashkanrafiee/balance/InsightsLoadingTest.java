@@ -88,7 +88,8 @@ public final class InsightsLoadingTest {
             awaitReport(screen);
             screen.onActivity(activity -> {
                 assertNull(find(activity, R.string.insights_update_failed));
-                assertNotNull(find(activity, R.string.insights_empty));
+                assertNotNull(find(activity, CalDate.today(RegionHelper.isIran(activity)).day == 1
+                    ? R.string.insights_first_day : R.string.insights_empty));
             });
         }
     }
@@ -113,6 +114,35 @@ public final class InsightsLoadingTest {
         }
     }
 
+    @Test public void irregularHistoryShowsWeeklyContextWithoutInventingForecast() {
+        ArrayList<Transaction> rows = new ArrayList<>();
+        LocalDate today = LocalDate.now();
+        for (int i = 0; i < 17; i++) {
+            long date = today.minusDays(1).minusWeeks(i).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+            rows.add(new Transaction("Saman", date, i == 0 ? -500_000L : -10_000L));
+        }
+        assertTrue(BalanceData.writeTransactions(context, rows));
+        Context denied = new ContextWrapper(context) {
+            @Override public int checkSelfPermission(String permission) {
+                return PackageManager.PERMISSION_DENIED;
+            }
+        };
+        try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
+            screen.onActivity(activity -> reveal(activity, denied));
+            awaitReport(screen);
+            screen.onActivity(activity -> {
+                assertNotNull(find(activity, R.string.insights_month));
+                find(activity, R.string.insights_plan).performClick();
+                assertNotNull(find(activity, R.string.insights_forecast));
+                assertNotNull(find(activity, R.string.insights_unstable));
+                assertNull(find(activity, R.string.insights_unavailable));
+                find(activity, R.string.replay_details).performClick();
+                assertNotNull(find(activity, R.string.insights_months));
+                assertNotNull(find(activity, R.string.insights_weeks));
+            });
+        }
+    }
+
     private static void reveal(InsightsActivity activity, Context provider) {
         activity.historyContextForTest = provider;
         assertTrue(find(activity, R.string.insights_show).performClick());
@@ -120,7 +150,7 @@ public final class InsightsLoadingTest {
         assertNull(find(activity, R.string.insights_empty));
     }
 
-    private static void awaitReport(ActivityScenario<InsightsActivity> screen) {
+    static void awaitReport(ActivityScenario<InsightsActivity> screen) {
         AtomicBoolean ready = new AtomicBoolean();
         long deadline = SystemClock.elapsedRealtime() + 15_000;
         do {

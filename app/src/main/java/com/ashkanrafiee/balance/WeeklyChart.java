@@ -43,7 +43,7 @@ final class WeeklyChart {
             String range = activity.range(data.today.minusWeeks(data.in.length - i), 7);
             String deposits = activity.amount(R.string.insights_in, in);
             String withdrawals = activity.amount(R.string.insights_out, out);
-            String net = activity.amount(R.string.insights_net, in.subtract(out));
+            String net = activity.balanceChange(in, out);
             RadioButton week = new RadioButton(activity);
             week.setId(View.generateViewId());
             week.setButtonDrawable(null);

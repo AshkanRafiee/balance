@@ -1,9 +1,9 @@
 <resources>
     <string name="shift_frequency">حالا هفته‌ای چند بار برداشت می‌کنید؟</string>
     <string name="shift_size">حالا هر بار چقدر برداشت می‌کنید؟</string>
-    <string name="shift_counts">از %1$s به بعد معمولاً هفته‌ای %3$s بار برداشت کرده‌اید. در %4$s هفتهٔ پیش از این تاریخ، معمولاً هفته‌ای %2$s بار برداشت می‌کردید.</string>
-    <string name="shift_amounts">از %1$s به بعد معمولاً هر بار %3$s برداشت کرده‌اید. در %4$s هفتهٔ پیش از این تاریخ، معمولاً هر بار %2$s برداشت می‌کردید.</string>
-    <string name="shift_higher">در %1$s هفته از %2$s هفتهٔ اخیر، افزایش چشمگیر بود.</string>
-    <string name="shift_lower">در %1$s هفته از %2$s هفتهٔ اخیر، کاهش چشمگیر بود.</string>
+    <string name="shift_counts">از %1$s به بعد معمولاً هفته‌ای %3$s بار برداشت کرده‌اید. در %4$s هفته‌ی پیش از این تاریخ، معمولاً هفته‌ای %2$s بار برداشت می‌کردید.</string>
+    <string name="shift_amounts">از %1$s به بعد معمولاً هر بار %3$s برداشت کرده‌اید. در %4$s هفته‌ی پیش از این تاریخ، معمولاً هر بار %2$s برداشت می‌کردید.</string>
+    <string name="shift_higher">در %1$s هفته از %2$s هفته‌ی اخیر، افزایش چشمگیر بود.</string>
+    <string name="shift_lower">در %1$s هفته از %2$s هفته‌ی اخیر، کاهش چشمگیر بود.</string>
     <string name="shift_review">در تاریخچه، برداشت‌های قبل و بعد از این تاریخ را مقایسه کنید.</string>
 </resources>

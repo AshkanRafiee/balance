@@ -2,10 +2,10 @@
     <string name="debit_review_title">برداشت‌های هم‌مبلغ را بررسی کنید</string>
     <string name="debit_review_pair">%1$s: %2$s · %3$s</string>
     <string name="debit_review_each">دو برداشت، هر کدام به مبلغ %1$s</string>
-    <string name="debit_review_short">فاصلهٔ دو برداشت: کمتر از یک دقیقه</string>
+    <string name="debit_review_short">فاصله‌ی دو برداشت: کمتر از یک دقیقه</string>
     <plurals name="debit_review_minutes">
-        <item quantity="one">فاصلهٔ دو برداشت: حدود %1$s دقیقه</item>
-        <item quantity="other">فاصلهٔ دو برداشت: حدود %1$s دقیقه</item>
+        <item quantity="one">فاصله‌ی دو برداشت: حدود %1$s دقیقه</item>
+        <item quantity="other">فاصله‌ی دو برداشت: حدود %1$s دقیقه</item>
     </plurals>
     <string name="debit_review_note">هر دو برداشت را در گردش حسابتان بررسی کنید. شاید خودتان قصد داشتید دو بار برداشت کنید یا پول از دو حساب جدا برداشت شده باشد.</string>
 </resources>

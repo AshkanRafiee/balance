@@ -25,8 +25,11 @@ public final class InsightsUiTest {
                 assertTrue(((RadioButton) action(activity, R.string.insights_overview)).isChecked());
                 action(activity, R.string.insights_plan).performClick();
                 assertTrue(((RadioButton) action(activity, R.string.insights_plan)).isChecked());
-                assertTrue(matches(activity, R.string.insights_total).isEmpty());
+                assertTrue(matches(activity, R.string.insights_months).isEmpty());
                 action(activity, R.string.replay_details).performClick();
+            });
+            InsightsLoadingTest.awaitReport(screen);
+            screen.onActivity(activity -> {
                 assertPeriod(activity, 28);
                 period(activity, 56).performClick();
                 assertPeriod(activity, 56);
@@ -39,10 +42,9 @@ public final class InsightsUiTest {
                 assertPeriod(activity, 84);
             });
             screen.recreate();
-            screen.onActivity(activity -> {
-                reveal(activity);
-                assertPeriod(activity, 84);
-            });
+            screen.onActivity(InsightsUiTest::reveal);
+            InsightsLoadingTest.awaitReport(screen);
+            screen.onActivity(activity -> assertPeriod(activity, 84));
         }
     }
 
@@ -55,7 +57,7 @@ public final class InsightsUiTest {
     private static RadioButton period(InsightsActivity activity, int days) {
         ArrayList<View> views = new ArrayList<>();
         activity.getWindow().getDecorView().findViewsWithText(views,
-            activity.getString(R.string.insights_days, days), View.FIND_VIEWS_WITH_TEXT);
+            activity.getString(R.string.insights_weeks_count, days / 7), View.FIND_VIEWS_WITH_TEXT);
         for (View view : views) if (view instanceof RadioButton) return (RadioButton) view;
         throw new AssertionError("Missing period: " + days);
     }
@@ -92,7 +94,7 @@ public final class InsightsUiTest {
     private static void assertMasked(InsightsActivity activity) {
         assertTrue(action(activity, R.string.insights_show).isShown());
         for (View tab : matches(activity, R.string.insights_plan)) assertTrue(!tab.isShown());
-        assertTrue(matches(activity, R.string.insights_total).isEmpty());
+        assertTrue(matches(activity, R.string.insights_months).isEmpty());
         assertTrue(matches(activity, R.string.insights_weeks).isEmpty());
         assertTrue(matches(activity, R.string.insights_forecast).isEmpty());
         assertTrue(matches(activity, R.string.replay_title).isEmpty());
