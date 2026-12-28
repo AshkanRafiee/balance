@@ -22,11 +22,8 @@ import java.time.format.TextStyle;
 import java.util.Locale;
 
 public final class InsightsActivity extends Activity {
-    private LinearLayout body;
+    private LinearLayout body, weekly;
     private RadioGroup periods;
-    private RadioGroup pages;
-    private static final int OVERVIEW = 0, PLAN = 1, CHARTS = 2;
-    private int page;
     private int days = 28;
     private LockOverlay lock;
     private View hide;
@@ -78,35 +75,9 @@ public final class InsightsActivity extends Activity {
         root.addView(bar, ExpressiveUi.widthMatch(this, 0, 12));
         ScrollView scroll = new ScrollView(this);
         LinearLayout content = ExpressiveUi.column(this);
-        if (state != null) {
-            days = state.getInt("days", 28);
-            page = state.getInt("page");
-        }
-        pages = new RadioGroup(this);
-        pages.setOrientation(LinearLayout.HORIZONTAL);
-        pages.setBackground(ExpressiveUi.shape(this, color(R.color.panel), 24));
-        for (int label : new int[]{R.string.insights_overview, R.string.insights_plan, R.string.replay_details}) {
-            RadioButton tab = new RadioButton(this);
-            tab.setId(View.generateViewId());
-            tab.setButtonDrawable(null);
-            tab.setGravity(android.view.Gravity.CENTER);
-            tab.setPadding(dp(4), dp(6), dp(4), dp(6));
-            tab.setMinHeight(dp(48));
-            tab.setTypeface(Fonts.medium(this));
-            tab.setTextSize(15);
-            tab.setText(label);
-            tab.setOnCheckedChangeListener((v, checked) -> styleTab(tab));
-            pages.addView(tab, new RadioGroup.LayoutParams(0, -1, 1));
-            tab.setChecked(pages.getChildCount() - 1 == page);
-            styleTab(tab);
-        }
-        pages.setOnCheckedChangeListener((group, id) -> {
-            page = group.indexOfChild(group.findViewById(id));
-            scroll.scrollTo(0, 0);
-            refresh();
-        });
-        root.addView(pages, ExpressiveUi.widthMatch(this, 0, 12));
+        if (state != null) days = state.getInt("days", 28);
         periods = new RadioGroup(this);
+        periods.setVisibility(View.GONE);
         periods.setOrientation(LinearLayout.HORIZONTAL);
         for (int length : new int[]{28, 56, 84}) {
             RadioButton option = new RadioButton(this);
@@ -119,12 +90,15 @@ public final class InsightsActivity extends Activity {
             option.setOnCheckedChangeListener((button, checked) -> {
                 if (checked && days != length) {
                     days = length;
-                    refresh();
+                    if (summaries != null) renderWeeks();
                 }
             });
         }
         body = ExpressiveUi.column(this);
         content.addView(body);
+        content.addView(periods, ExpressiveUi.widthMatch(this, 0, 8));
+        weekly = ExpressiveUi.column(this);
+        content.addView(weekly);
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         host.addView(root);
@@ -140,7 +114,6 @@ public final class InsightsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("masked", masked);
         state.putInt("days", days);
-        state.putInt("page", page);
         super.onSaveInstanceState(state);
     }
 
@@ -174,9 +147,9 @@ public final class InsightsActivity extends Activity {
         generation++;
         BalanceData.removeHistoryListener(changed);
         body.removeAllViews();
+        weekly.removeAllViews();
         hide.setVisibility(View.GONE);
         periods.setVisibility(View.GONE);
-        pages.setVisibility(View.GONE);
         if (LockManager.isEnabled(this)) LockManager.scheduleLock(this);
         super.onPause();
     }
@@ -190,9 +163,9 @@ public final class InsightsActivity extends Activity {
     private void refresh() {
         if (!resumed || isFinishing() || locked()) return;
         body.removeAllViews();
+        weekly.removeAllViews();
         hide.setVisibility(masked ? View.GONE : View.VISIBLE);
-        pages.setVisibility(hide.getVisibility());
-        periods.setVisibility(!masked && page == CHARTS ? View.VISIBLE : View.GONE);
+        periods.setVisibility(View.GONE);
         if (masked) {
             generation++;
             scanNeeded = true;
@@ -208,7 +181,7 @@ public final class InsightsActivity extends Activity {
             return;
         }
         if (summaries != null && summaries.periods[0].today.equals(LocalDate.now())) {
-            render(summaries.periods[days / 28 - 1]);
+            render();
             if (scanWarning == R.string.insights_saved_only) {
                 body.addView(ExpressiveUi.label(this, getString(scanWarning), 15, color(R.color.fg)),
                     0, ExpressiveUi.widthMatch(this, 0, 12));
@@ -241,7 +214,7 @@ public final class InsightsActivity extends Activity {
                 if (request == generation) {
                     if (result == null) {
                         scanNeeded = true;
-                        render(null);
+                        render();
                         return;
                     }
                     summaries = result;
@@ -298,12 +271,6 @@ public final class InsightsActivity extends Activity {
     int dp(int value) { return ExpressiveUi.dp(this, value); }
     int color(int res) { return ExpressiveUi.color(this, res); }
 
-    private void styleTab(RadioButton tab) {
-        tab.setTextColor(color(tab.isChecked() ? R.color.expressive_on_primary : R.color.fg));
-        tab.setBackground(ExpressiveUi.ripple(this, ExpressiveUi.shape(this,
-            tab.isChecked() ? color(R.color.expressive_primary) : android.graphics.Color.TRANSPARENT, 24)));
-    }
-
     LinearLayout explanation(LinearLayout card) {
         TextView button = ExpressiveUi.button(this, getString(R.string.insights_more_info), false);
         LinearLayout info = ExpressiveUi.column(this);
@@ -318,12 +285,12 @@ public final class InsightsActivity extends Activity {
         return info;
     }
 
-    private LinearLayout section(int title, Object... args) {
+    private LinearLayout section(LinearLayout parent, int title, Object... args) {
         LinearLayout card = ExpressiveUi.card(this, color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
         TextView heading = ExpressiveUi.heading(this, getString(title, args), 20);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         card.addView(heading);
-        body.addView(card, ExpressiveUi.widthMatch(this, 0, 12));
+        parent.addView(card, ExpressiveUi.widthMatch(this, 0, 12));
         return card;
     }
 
@@ -364,7 +331,7 @@ public final class InsightsActivity extends Activity {
     private void monthOverview() {
         MonthComparison months = summaries.months;
         MonthComparison.Period current = months.throughYesterday;
-        LinearLayout card = section(R.string.insights_month);
+        LinearLayout card = section(body, R.string.insights_month);
         if (current.days == 0) {
             line(card, getString(R.string.insights_first_day));
         } else {
@@ -401,7 +368,7 @@ public final class InsightsActivity extends Activity {
 
     private void completedMonths() {
         MonthComparison.Pair months = summaries.months.complete;
-        LinearLayout card = section(R.string.insights_months);
+        LinearLayout card = section(body, R.string.insights_months);
         boolean compare = months.previous.covered && months.previous.count > 0 && months.current.count > 0;
         if (compare) highlight(card, difference(months));
         BigInteger max = months.current.withdrawals.max(months.previous.withdrawals)
@@ -428,36 +395,32 @@ public final class InsightsActivity extends Activity {
             sign > 0 ? R.string.insights_surplus : R.string.insights_deficit, in.subtract(out).abs());
     }
 
-    private void render(Insights data) {
-        body.removeAllViews();
-        if (data == null) {
+    private void render() {
+        if (summaries == null) {
             TextView retry = ExpressiveUi.button(this, getString(R.string.insights_retry), true);
             retry.setOnClickListener(v -> refresh());
             body.addView(retry);
             return;
         }
-        if (page == OVERVIEW) {
-            monthOverview();
-            if (summaries.review != null) summaries.review.add(this, body);
-            if (summaries.pressure != null) pressure(summaries.pressure);
-            if (summaries.shift != null) summaries.shift.add(this, body);
-            if (summaries.effect != null) summaries.effect.add(this, body);
-            repeats(summaries.periods[2]);
-            return;
-        }
-        if (page == PLAN) {
-            if (summaries.replay != null) ReplayCard.add(this, section(R.string.replay_title), summaries.replay,
-                summaries.pressure, data.today);
-            else line(body, getString(R.string.replay_short));
-            forecast(summaries.periods[1]);
-            if (summaries.dues != null) summaries.dues.add(this, body);
-            if (summaries.duesFailed) line(body, getString(R.string.replay_due_error));
-            if (summaries.rhythm != null) summaries.rhythm.add(this, body);
-            return;
-        }
+        monthOverview();
+        if (summaries.review != null) summaries.review.add(this, body);
+        if (summaries.replay != null) ReplayCard.add(this, section(body, R.string.replay_title),
+            summaries.replay, summaries.periods[0].today);
+        else line(body, getString(R.string.replay_short));
+        if (summaries.dues != null) summaries.dues.add(this, body);
+        if (summaries.duesFailed) line(body, getString(R.string.replay_due_error));
+        repeats(summaries.periods[2]);
+        if (summaries.shift != null) summaries.shift.add(this, body);
+        if (summaries.effect != null) summaries.effect.add(this, body);
         completedMonths();
-        body.addView(periods, ExpressiveUi.widthMatch(this, 0, 8));
-        LinearLayout total = section(R.string.insights_weeks);
+        periods.setVisibility(View.VISIBLE);
+        renderWeeks();
+    }
+
+    private void renderWeeks() {
+        weekly.removeAllViews();
+        Insights data = summaries.periods[days / 28 - 1];
+        LinearLayout total = section(weekly, R.string.insights_weeks);
         LocalDate start = data.today.minusDays(data.days);
         line(total, range(start, data.days));
         if (!data.currentCovered) line(total, getString(R.string.insights_partial));
@@ -466,7 +429,7 @@ public final class InsightsActivity extends Activity {
         } else {
             note(total, R.string.insights_tap_week);
             WeeklyChart.add(this, total, data);
-            LinearLayout patterns = section(R.string.insights_patterns, data.days / 7);
+            LinearLayout patterns = section(weekly, R.string.insights_patterns, data.days / 7);
             if (data.withdrawalCount > 3 && data.withdrawals.signum() > 0) {
                 Locale locale = getResources().getConfiguration().getLocales().get(0);
                 NumberFormat share = NumberFormat.getPercentInstance(locale);
@@ -489,9 +452,7 @@ public final class InsightsActivity extends Activity {
                     share.format(data.topThree.doubleValue() / data.withdrawals.doubleValue())));
             } else line(patterns, getString(R.string.insights_sparse));
         }
-        BehaviorCards.add(this, body, data);
-        body.addView(ExpressiveUi.label(this, getString(R.string.insights_scope), 14, color(R.color.muted)),
-            ExpressiveUi.widthMatch(this, 0, 20));
+        BehaviorCards.add(this, weekly, data);
     }
 
     private void bar(LinearLayout card, float fraction, int fillColor) {
@@ -507,35 +468,9 @@ public final class InsightsActivity extends Activity {
         card.addView(track, p);
     }
 
-    private void pressure(BalancePressure p) {
-        if (p.observed < 12 || p.strained == 0 && p.belowTypical == 0) return;
-        LinearLayout card = section(R.string.pressure_title);
-        BalancePressure.Warning w = p.warning;
-        if (w != null) {
-            highlight(card, amount(R.string.pressure_threshold, w.threshold));
-        }
-        if (p.exampleDate != null) {
-            line(card, getString(R.string.pressure_example, date(p.exampleDate), money(p.exampleDebit),
-                money(p.exampleLeft)));
-            note(card, R.string.pressure_advice);
-        } else {
-            line(card, getString(R.string.pressure_low, p.belowTypical,
-                CurrencyHelper.amountExact(this, p.typical), CurrencyHelper.label(this)));
-        }
-        card = explanation(card);
-        if (w != null) {
-            line(card, getString(R.string.pressure_test));
-            NumberFormat share = NumberFormat.getPercentInstance(getResources().getConfiguration().getLocales().get(0));
-            line(card, getString(R.string.pressure_large, money(w.threshold), share.format((double) w.largeHits / w.large), w.large));
-            line(card, getString(R.string.pressure_small, money(w.threshold), share.format((double) w.smallHits / w.small), w.small));
-        }
-        if (p.nearEmpty > 0) line(card, getString(R.string.pressure_severe, p.nearEmpty, date(p.lastNearEmpty)));
-        line(card, getString(R.string.pressure_limits, p.observed, p.withdrawals));
-    }
-
     private void repeats(Insights data) {
         if (!data.repeats.isEmpty()) {
-            LinearLayout repeats = section(R.string.insights_repeats);
+            LinearLayout repeats = section(body, R.string.insights_repeats);
             for (RepeatedFlow f : data.repeats.subList(0, Math.min(3, data.repeats.size()))) {
                 int timing = f.maxGap <= 8 ? R.string.insights_weekly : f.maxGap <= 15
                     ? R.string.insights_fortnight : R.string.insights_monthly;
@@ -548,31 +483,5 @@ public final class InsightsActivity extends Activity {
             }
             note(repeats, R.string.insights_repeats_note);
         }
-    }
-
-    private void forecast(Insights data) {
-        LinearLayout forecast = section(R.string.insights_forecast);
-        line(forecast, range(data.today, 7));
-        if (data.forecast != null && data.error != null) {
-            highlight(forecast, amount(R.string.insights_estimate, data.forecast));
-            line(forecast, amount(R.string.insights_error, data.error));
-        } else {
-            line(forecast, getString(data.forecastHistory ? R.string.insights_unstable : R.string.insights_unavailable));
-            if (data.currentCovered && data.middleLow.signum() > 0) {
-                line(forecast, data.middleLow.equals(data.middleHigh)
-                    ? amount(R.string.insights_recent_same, data.middleLow)
-                    : getString(R.string.insights_recent_range, money(data.middleLow), money(data.middleHigh)));
-            }
-            if (summaries.periods[0].currentCovered) {
-                line(forecast, amount(R.string.insights_last_week, data.out[data.out.length - 1]));
-            }
-        }
-        for (RepeatedFlow f : summaries.periods[2].repeats) {
-            if (f.amount.signum() < 0 && f.nextStart.isBefore(data.today.plusDays(7))) {
-                line(forecast, getString(R.string.insights_check_repeat, money(f.amount.abs()), date(f.nextStart)));
-                break;
-            }
-        }
-        note(forecast, R.string.insights_scope);
     }
 }

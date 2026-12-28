@@ -35,10 +35,9 @@ final class WeeklyChart {
         detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         card.addView(detail);
 
-        int first = data.in.length - data.days / 7;
         BigInteger max = BigInteger.ONE;
-        for (int i = first; i < data.in.length; i++) max = max.max(data.in[i]).max(data.out[i]);
-        for (int i = first; i < data.in.length; i++) {
+        for (int i = 0; i < data.in.length; i++) max = max.max(data.in[i]).max(data.out[i]);
+        for (int i = 0; i < data.in.length; i++) {
             BigInteger in = data.in[i], out = data.out[i];
             String range = activity.range(data.today.minusWeeks(data.in.length - i), 7);
             String deposits = activity.amount(R.string.insights_in, in);
@@ -51,7 +50,7 @@ final class WeeklyChart {
             week.setTypeface(Fonts.medium(activity));
             week.setTextSize(13);
             week.setTextColor(activity.color(R.color.fg));
-            week.setText(activity.getString(R.string.weekly_number, i - first + 1));
+            week.setText(activity.getString(R.string.weekly_number, i + 1));
             week.setContentDescription(String.join("\n", week.getText(), range, deposits, withdrawals, net));
             week.setMinWidth(activity.dp(48));
             week.setPadding(activity.dp(4), activity.dp(10), activity.dp(4), activity.dp(8));

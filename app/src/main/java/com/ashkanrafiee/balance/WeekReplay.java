@@ -70,6 +70,7 @@ final class WeekReplay {
     final BigInteger typical, reserve, delayedReserve;
     final BigInteger matchedReserve;
     private final BigInteger[][] paths;
+    private final List<BigInteger> withdrawals;
 
     static WeekReplay build(List<Transaction> recent, LocalDate today, ZoneId zone) {
         Week[] weeks = new Week[24];
@@ -77,12 +78,14 @@ final class WeekReplay {
         int oldest = 0;
         // Sort a copy of the shared snapshot. At equal timestamps, count withdrawals first.
         List<Transaction> ordered = new ArrayList<>(recent);
+        List<BigInteger> amounts = new ArrayList<>();
         ordered.sort(Comparator.comparingLong((Transaction t) -> t.date).thenComparingLong(t -> t.amount));
         for (Transaction t : ordered) {
             long age = today.toEpochDay() - Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate().toEpochDay();
             if (age <= 0) continue;
             oldest = Math.max(oldest, (int) Math.min(169, age));
             if (age > 168 || t.amount == 0) continue;
+            if (t.amount < 0) amounts.add(BigInteger.valueOf(t.amount).negate());
             int index = 168 - (int) age;
             weeks[index / 7].record(index % 7, t.amount);
         }
@@ -90,10 +93,29 @@ final class WeekReplay {
         List<Integer> active = new ArrayList<>();
         for (int i = first; i < weeks.length; i++) if (weeks[i].count > 0) active.add(i);
         if (active.size() < 4 || weeks[23].count == 0) return null;
-        return new WeekReplay(weeks, active);
+        return new WeekReplay(weeks, active, amounts);
     }
 
-    private WeekReplay(Week[] weeks, List<Integer> active) {
+    int withdrawalCount() { return withdrawals.size(); }
+
+    BigInteger singleBuffer() {
+        int n = withdrawals.size();
+        return withdrawals.get(n - n / 10 - 1);
+    }
+
+    int individuallyCovered(BigInteger funds) {
+        int low = 0, high = withdrawals.size();
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (withdrawals.get(mid).compareTo(funds) <= 0) low = mid + 1;
+            else high = mid;
+        }
+        return low;
+    }
+
+    private WeekReplay(Week[] weeks, List<Integer> active, List<BigInteger> amounts) {
+        amounts.sort(null);
+        withdrawals = amounts;
         count = active.size();
         paths = new BigInteger[count][];
         BigInteger[] required = new BigInteger[count], delayed = new BigInteger[count];

@@ -10,7 +10,7 @@ import java.math.BigInteger;
 import java.time.LocalDate;
 
 final class ReplayCard {
-    static void add(InsightsActivity a, LinearLayout card, WeekReplay replay, BalancePressure pressure, LocalDate today) {
+    static void add(InsightsActivity a, LinearLayout card, WeekReplay replay, LocalDate today) {
         if (replay.typical.signum() == 0) {
             a.line(card, a.getString(R.string.replay_zero, replay.typicalCovered, replay.count));
         } else {
@@ -66,12 +66,12 @@ final class ReplayCard {
                 }
                 LinearLayout details = a.explanation(result);
                 a.line(details, a.getString(R.string.replay_timing));
-                if (pressure != null && cost <= opening) {
-                    int before = pressure.covered(available);
-                    int after = pressure.covered(remaining);
-                    a.line(details, a.getString(R.string.pressure_purchase, before, after, pressure.withdrawals));
-                    if (after < pressure.covered(pressure.singleBuffer))
-                        a.line(details, a.getString(R.string.pressure_single, money(a, pressure.singleBuffer)));
+                if (replay.withdrawalCount() >= 12 && cost <= opening) {
+                    int before = replay.individuallyCovered(available);
+                    int after = replay.individuallyCovered(remaining);
+                    a.line(details, a.getString(R.string.pressure_purchase, before, after, replay.withdrawalCount()));
+                    if (remaining.compareTo(replay.singleBuffer()) < 0)
+                        a.line(details, a.getString(R.string.pressure_single, money(a, replay.singleBuffer())));
                 }
             };
             android.text.TextWatcher watcher = new android.text.TextWatcher() {

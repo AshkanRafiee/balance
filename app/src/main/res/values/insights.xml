@@ -13,7 +13,6 @@
     <string name="insights_more">You withdrew %3$s more in %1$s than in %2$s.</string>
     <string name="insights_less">You withdrew %3$s less in %1$s than in %2$s.</string>
     <string name="insights_same">You withdrew the same amount in %1$s and %2$s.</string>
-    <string name="insights_check_repeat">Check for a possible repeat withdrawal of %1$s as early as %2$s.</string>
     <string name="insights_in">Deposits: %1$s</string>
     <string name="insights_out">Withdrawals: %1$s</string>
     <string name="insights_weeks">Weekly deposits and withdrawals</string>
@@ -22,14 +21,7 @@
     <string name="insights_peak">You withdrew the most on %1$s: %2$s of the total.</string>
     <string name="insights_three">The three largest withdrawals made up %1$s of the total.</string>
     <string name="insights_sparse">Too few withdrawals to compare patterns.</string>
-    <string name="insights_forecast">Next 7 days</string>
-    <string name="insights_estimate">Estimated withdrawals: %1$s</string>
-    <string name="insights_error">In six past weeks, estimates were off by %1$s on average. This week could differ more.</string>
-    <string name="insights_unavailable">A weekly estimate needs 16 full weeks of bank history.</string>
-    <string name="insights_unstable">Weekly withdrawals vary too much for a reliable prediction. Use recent weeks as a guide.</string>
-    <string name="insights_scope">Based on bank texts through yesterday. Includes transfers between your accounts.</string>
-    <string name="insights_overview">Overview</string>
-    <string name="insights_plan">Plan</string>
+    <string name="insights_scope">Uses bank texts through yesterday across all banks, including transfers. Accounts excluded from your dashboard total and manual cash entries don’t count.</string>
     <string name="insights_value">%1$s</string>
     <string name="insights_more_info">Show details</string>
     <string name="insights_less_info">Hide details</string>
@@ -48,7 +40,4 @@
     <string name="insights_fortnight">About every two weeks</string>
     <string name="insights_monthly">About once a month</string>
     <string name="insights_next">If it repeats: %1$s</string>
-    <string name="insights_recent_range">In at least 4 of the past 8 weeks, you withdrew between %1$s and %2$s.</string>
-    <string name="insights_last_week">Withdrawn in the last 7 days: %1$s</string>
-    <string name="insights_recent_same">You withdrew %1$s in each of at least 4 of the last 8 weeks.</string>
 </resources>

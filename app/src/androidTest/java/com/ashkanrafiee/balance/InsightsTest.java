@@ -24,7 +24,7 @@ public class InsightsTest {
             visitor.accept(new Transaction("Melli", "111", midnight(180), -800, "old"));
             visitor.accept(new Transaction("Melli", "111", midnight(2), -900, 999L, "ignored", null));
             visitor.accept(new Transaction("Saman", midnight(2), 500));
-            visitor.accept(new Transaction("Wepod", " 1.2.123456.3 ", midnight(2), 700, null));
+            visitor.accept(new Transaction("Wepod", "1.2.123456.3 ", midnight(2), 700, null));
             visitor.accept(new Transaction("Melli", "222", midnight(2), -20, 80L, "sig", "digest"));
             visitor.accept(new Transaction("Saman", "111", midnight(1), 30, "sig"));
             visitor.accept(new Transaction("Melli", midnight(1), -5));
@@ -53,6 +53,19 @@ public class InsightsTest {
         assertNull(marker.balance);
     }
 
+    @Test public void excludingEveryAccountLeavesNoDataForEstimates() throws Exception {
+        var excluded = new HashSet<>(Arrays.asList("Melli|111", "Saman|111"));
+        var recent = Insights.recent(TODAY, ZONE, excluded, visitor -> {
+            for (int age = 1; age <= 200; age += 7) {
+                visitor.accept(new Transaction("Melli", "111", midnight(age), -100, null));
+                visitor.accept(new Transaction("Saman", "111", midnight(age), 200, null));
+            }
+        });
+        assertTrue(recent.isEmpty());
+        assertNull(WeekReplay.build(recent, TODAY, ZONE));
+        assertTrue(Insights.summarize(TODAY, ZONE, recent)[2].repeats.isEmpty());
+    }
+
     private static void assertAnonymous(Transaction row) {
         assertEquals("", row.bank);
         assertNull(row.account);
@@ -60,12 +73,10 @@ public class InsightsTest {
         assertNull(row.content);
     }
 
-    @Test public void middleWeeksExcludeExtremesWithoutReorderingChart() throws Exception {
+    @Test public void weeklyChartKeepsChronologicalOrder() throws Exception {
         Insights s = read(new Transaction("A", midnight(1), -1000), new Transaction("A", midnight(8), -20),
             new Transaction("A", midnight(15), -12), new Transaction("A", midnight(22), -5));
-        assertEquals(BigInteger.valueOf(12), s.middleLow);
-        assertEquals(BigInteger.valueOf(20), s.middleHigh);
-        assertEquals(BigInteger.valueOf(1000), s.out[15]);
+        assertEquals(BigInteger.valueOf(1000), s.out[3]);
         assertEquals(s.withdrawals, s.weekdays[6]);
     }
     @Test public void periodsReadOneSnapshotAndKeepOlderCoverageEvidence() throws Exception {
@@ -116,12 +127,10 @@ public class InsightsTest {
             assertEquals(days, s.days);
             assertTrue(s.currentCovered);
             assertFalse(s.priorCovered);
-            assertEquals(days == 84, s.forecastHistory);
             assertEquals(BigInteger.valueOf(7), s.withdrawals);
             assertEquals(BigInteger.valueOf(8), s.previousWithdrawals);
             assertEquals(BigInteger.valueOf(4), s.previousDeposits);
-            assertEquals(BigInteger.valueOf(7), s.out[16 - days / 7]);
-            assertEquals(days == 56 ? BigInteger.valueOf(8) : BigInteger.ZERO, s.out[0]);
+            assertEquals(BigInteger.valueOf(7), s.out[0]);
             Insights covered = read(days, prior, new Transaction("B", midnight(2 * days) - 1, 1));
             assertTrue(covered.priorCovered);
             assertEquals(BigInteger.ZERO, covered.previousDeposits);
@@ -185,13 +194,11 @@ public class InsightsTest {
             new Transaction("B", midnight(112), 2),
             new Transaction(CashStore.KEY, midnight(2), -100, "cash:1"));
         assertEquals(TODAY, s.today);
-        assertEquals(16, s.in.length);
-        assertEquals(16, s.out.length);
-        assertEquals(BigInteger.valueOf(2), s.in[0]);
-        assertEquals(BigInteger.valueOf(3), s.out[11]);
-        assertEquals(BigInteger.valueOf(4), s.in[12]);
-        assertEquals(BigInteger.valueOf(5), s.out[14]);
-        assertEquals(BigInteger.valueOf(6), s.out[15]);
+        assertEquals(4, s.in.length);
+        assertEquals(4, s.out.length);
+        assertEquals(BigInteger.valueOf(4), s.in[0]);
+        assertEquals(BigInteger.valueOf(5), s.out[2]);
+        assertEquals(BigInteger.valueOf(6), s.out[3]);
         assertEquals(3, s.count);
         assertEquals(2, s.withdrawalCount);
         assertEquals(BigInteger.valueOf(4), s.deposits);
@@ -214,20 +221,5 @@ public class InsightsTest {
         assertEquals(peak.add(BigInteger.valueOf(3)), s.topThree);
         assertEquals(peak.add(BigInteger.valueOf(5)), s.withdrawals);
         assertEquals(peak.subtract(BigInteger.valueOf(2)), s.deposits);
-    }
-
-    @Test public void forecastRequiresBankHistoryBeforeFirstWeek() throws Exception {
-        Transaction[] rows = new Transaction[17];
-        for (int i = 0; i < 16; i++) rows[i] = new Transaction("A", midnight(7 * (i + 1)), -100);
-        rows[16] = new Transaction(CashStore.KEY, midnight(113), -1, "cash:old");
-        Insights truncated = read(rows);
-        assertNull(truncated.forecast);
-        assertNull(truncated.error);
-        rows[16] = new Transaction("B", midnight(112) - 1, 1);
-        Insights complete = read(rows);
-        BigInteger[] prediction = WeeklyModel.predict(truncated.out);
-        assertEquals(prediction[0], complete.forecast);
-        assertEquals(prediction[1], complete.error);
-        assertEquals(BigInteger.ZERO, complete.in[0]);
     }
 }

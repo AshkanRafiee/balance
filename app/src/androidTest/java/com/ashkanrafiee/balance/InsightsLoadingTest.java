@@ -60,7 +60,7 @@ public final class InsightsLoadingTest {
             screen.onActivity(activity -> reveal(activity, provider));
             awaitReport(screen);
             screen.onActivity(activity -> {
-                assertNull(find(activity, R.string.insights_empty));
+                assertNotNull(find(activity, R.string.insights_tap_week));
                 assertNull(find(activity, R.string.insights_update_failed));
                 BalanceData.notifyHistoryChanged();
                 assertNotNull(find(activity, R.string.insights_preparing));
@@ -108,13 +108,13 @@ public final class InsightsLoadingTest {
             awaitReport(screen);
             screen.onActivity(activity -> {
                 assertNotNull(find(activity, R.string.insights_saved_only));
-                assertNull(find(activity, R.string.insights_empty));
+                assertNotNull(find(activity, R.string.insights_tap_week));
             });
             assertEquals(0, inbox.fullQueries);
         }
     }
 
-    @Test public void irregularHistoryShowsWeeklyContextWithoutInventingForecast() {
+    @Test public void allInsightsAppearTogetherWithoutNavigation() {
         ArrayList<Transaction> rows = new ArrayList<>();
         LocalDate today = LocalDate.now();
         for (int i = 0; i < 17; i++) {
@@ -132,15 +132,44 @@ public final class InsightsLoadingTest {
             awaitReport(screen);
             screen.onActivity(activity -> {
                 assertNotNull(find(activity, R.string.insights_month));
-                find(activity, R.string.insights_plan).performClick();
-                assertNotNull(find(activity, R.string.insights_forecast));
-                assertNotNull(find(activity, R.string.insights_unstable));
-                assertNull(find(activity, R.string.insights_unavailable));
-                find(activity, R.string.replay_details).performClick();
+                assertNotNull(find(activity, R.string.replay_title));
                 assertNotNull(find(activity, R.string.insights_months));
                 assertNotNull(find(activity, R.string.insights_weeks));
             });
         }
+    }
+
+    @Test public void excludedSiblingNeverChangesChartsOrPurchaseEstimates() throws Exception {
+        ArrayList<Transaction> rows = new ArrayList<>();
+        LocalDate today = LocalDate.now();
+        ZoneId zone = ZoneId.systemDefault();
+        for (int i = 0; i < 13; i++) {
+            long time = today.minusDays(1).minusWeeks(i).atStartOfDay(zone).toInstant().toEpochMilli();
+            rows.add(new Transaction("Melli", "111", time, -900_000L, null));
+            rows.add(new Transaction("Melli", "222", time, -50_000L, null));
+            rows.add(new Transaction("Saman", "111", time, -20_000L, null));
+        }
+        assertTrue(BalanceData.writeTransactions(context, rows));
+        String key = BalanceData.storageKey("Melli", "111");
+        BalanceData.toggleExcluded(context, key);
+        try {
+            Insights.Report report = Insights.load(context);
+            assertEquals(70_000L, report.replay.typical.longValueExact());
+            assertEquals(70_000L, report.replay.reserve.longValueExact());
+            assertEquals(26, report.replay.withdrawalCount());
+            assertEquals(13, report.replay.individuallyCovered(java.math.BigInteger.valueOf(20_000)));
+            assertEquals(50_000L, report.replay.singleBuffer().longValueExact());
+            assertEquals(2, report.periods[2].repeats.size());
+            for (Insights period : report.periods) {
+                for (var week : period.out) assertEquals(70_000L, week.longValueExact());
+            }
+            var month = report.months.complete.current;
+            assertEquals(month.withdrawalCount / 2 * 70_000L, month.withdrawals.longValueExact());
+            assertEquals(39, BalanceData.readTransactions(context).size());
+        } finally {
+            BalanceData.toggleExcluded(context, key);
+        }
+        assertEquals(970_000L, Insights.load(context).replay.typical.longValueExact());
     }
 
     private static void reveal(InsightsActivity activity, Context provider) {

@@ -11,21 +11,19 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Set;
 
-/** Sixteen complete rolling weeks, oldest first, plus two equal comparison periods. */
+/** Selected weeks, oldest first, plus two equal comparison periods. */
 final class Insights {
     final LocalDate today;
     final int days;
-    final boolean priorCovered, currentCovered, forecastHistory;
-    final BigInteger[] in = zeros(16), out = zeros(16);
+    final boolean priorCovered, currentCovered;
+    final BigInteger[] in, out;
     final BigInteger[] weekdays = zeros(7);
-    final BigInteger middleLow, middleHigh;
     final BigInteger deposits, withdrawals, topThree, peakAmount;
     final int peakDay, count, withdrawalCount;
     final int activeDays, previousWithdrawalCount, smallCount;
     final BigInteger previousWithdrawals, previousDeposits, previousMedian;
     final BigInteger medianWithdrawal, busiestDayAmount, largestWithdrawal, smallTotal;
     final LocalDate busiestDay;
-    final BigInteger forecast, error;
     final java.util.List<RepeatedFlow> repeats;
 
     static final class Report {
@@ -33,9 +31,7 @@ final class Insights {
         final MonthComparison months;
         final WeekReplay replay;
         final HabitShift shift;
-        final BalancePressure pressure;
         final DebitReview review;
-        final DepositRhythm rhythm;
         final DepositEffect effect;
         final DueStress dues;
         final boolean duesFailed;
@@ -45,9 +41,7 @@ final class Insights {
             months = MonthComparison.build(recent, today, zone, RegionHelper.isIran(context));
             replay = WeekReplay.build(recent, today, zone);
             shift = HabitShift.detect(recent, today, zone);
-            pressure = BalancePressure.fit(recent, today, zone);
             review = DebitReview.detect(recent, today, zone);
-            rhythm = DepositRhythm.detect(recent, today, zone);
             effect = DepositEffect.detect(recent, today, zone);
             DueStress stress = null;
             boolean failed = false;
@@ -104,8 +98,9 @@ final class Insights {
         if (days != 28 && days != 56 && days != 84) throw new IllegalArgumentException("Invalid period: " + days);
         this.today = today;
         this.days = days;
-        int history = in.length * 7;
-        long first = today.minusDays(Math.max(history, days * 2)).atStartOfDay(zone).toInstant().toEpochMilli();
+        in = zeros(days / 7);
+        out = zeros(days / 7);
+        long first = today.minusDays(days * 2).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
         BigInteger[] daily = zeros(days);
         Withdrawals current = new Withdrawals(), previous = new Withdrawals();
@@ -124,17 +119,14 @@ final class Insights {
                 int age = (int) (today.toEpochDay() - date.toEpochDay());
                 oldest = Math.max(oldest, age);
                 BigInteger amount = BigInteger.valueOf(t.amount).abs();
-                if (age <= history) {
-                    int week = (history - age) / 7;
-                    BigInteger[] series = t.amount < 0 ? out : in;
-                    series[week] = series[week].add(amount);
-                }
-                if (age > days * 2) return;
                 if (age > days) {
                     if (t.amount < 0) previous.add(t.amount, amount);
                     else priorCredits = priorCredits.add(amount);
                     return;
                 }
+                int week = (days - age) / 7;
+                BigInteger[] series = t.amount < 0 ? out : in;
+                series[week] = series[week].add(amount);
                 total++;
                 recurring.add(t, age);
                 if (t.amount >= 0) {
@@ -153,16 +145,11 @@ final class Insights {
         count = scan.total;
         currentCovered = scan.oldest > days;
         priorCovered = scan.oldest > days * 2;
-        forecastHistory = scan.oldest > history;
         withdrawalCount = current.size;
         previousWithdrawalCount = previous.size;
         deposits = scan.credits;
         previousDeposits = scan.priorCredits;
         withdrawals = current.total;
-        BigInteger[] ranked = Arrays.copyOfRange(out, out.length - days / 7, out.length);
-        Arrays.sort(ranked);
-        middleLow = ranked[ranked.length / 4];
-        middleHigh = ranked[ranked.length - 1 - ranked.length / 4];
         previousWithdrawals = previous.total;
         medianWithdrawal = current.sortAndMedian();
         previousMedian = previous.sortAndMedian();
@@ -187,9 +174,6 @@ final class Insights {
         busiestDay = busiest < 0 ? null : today.minusDays(busiest + 1);
         peakAmount = Collections.max(Arrays.asList(weekdays));
         peakDay = uniqueIndex(weekdays, peakAmount) + 1;
-        BigInteger[] prediction = forecastHistory ? WeeklyModel.predict(out) : null;
-        forecast = prediction == null ? null : prediction[0];
-        error = prediction == null ? null : prediction[1];
     }
 
     private static int uniqueIndex(BigInteger[] amounts, BigInteger max) {

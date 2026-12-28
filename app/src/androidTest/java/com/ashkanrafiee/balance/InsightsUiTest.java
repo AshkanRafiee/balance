@@ -22,11 +22,6 @@ public final class InsightsUiTest {
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
             screen.onActivity(activity -> {
                 reveal(activity);
-                assertTrue(((RadioButton) action(activity, R.string.insights_overview)).isChecked());
-                action(activity, R.string.insights_plan).performClick();
-                assertTrue(((RadioButton) action(activity, R.string.insights_plan)).isChecked());
-                assertTrue(matches(activity, R.string.insights_months).isEmpty());
-                action(activity, R.string.replay_details).performClick();
             });
             InsightsLoadingTest.awaitReport(screen);
             screen.onActivity(activity -> {
@@ -34,11 +29,6 @@ public final class InsightsUiTest {
                 period(activity, 56).performClick();
                 assertPeriod(activity, 56);
                 period(activity, 84).performClick();
-                assertPeriod(activity, 84);
-                RadioButton selected = period(activity, 84);
-                action(activity, R.string.insights_overview).performClick();
-                assertTrue(!selected.isShown());
-                action(activity, R.string.replay_details).performClick();
                 assertPeriod(activity, 84);
             });
             screen.recreate();
@@ -93,10 +83,9 @@ public final class InsightsUiTest {
 
     private static void assertMasked(InsightsActivity activity) {
         assertTrue(action(activity, R.string.insights_show).isShown());
-        for (View tab : matches(activity, R.string.insights_plan)) assertTrue(!tab.isShown());
+        assertTrue(matches(activity, R.string.insights_month).isEmpty());
         assertTrue(matches(activity, R.string.insights_months).isEmpty());
         assertTrue(matches(activity, R.string.insights_weeks).isEmpty());
-        assertTrue(matches(activity, R.string.insights_forecast).isEmpty());
         assertTrue(matches(activity, R.string.replay_title).isEmpty());
     }
 
