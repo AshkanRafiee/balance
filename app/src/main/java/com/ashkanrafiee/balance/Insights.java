@@ -9,6 +9,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Set;
 
 /** Sixteen complete rolling weeks, oldest first, plus two equal comparison periods. */
 final class Insights {
@@ -63,17 +64,23 @@ final class Insights {
     static Report load(Context context) throws Exception {
         ZoneId zone = ZoneId.systemDefault();
         LocalDate today = LocalDate.now(zone);
-        return new Report(context, today, zone, recent(today, zone,
+        return new Report(context, today, zone, recent(today, zone, BalanceData.readExcluded(context),
             visitor -> TransactionStore.forEach(context, 256, visitor)));
     }
 
-    /** Decrypt once per visible session. Only aggregates survive the background task. */
     static ArrayList<Transaction> recent(LocalDate today, ZoneId zone, TransactionStore.StreamSource source) throws Exception {
+        return recent(today, zone, Collections.emptySet(), source);
+    }
+
+    /** Decrypt once per visible session. Only aggregates survive the background task. */
+    static ArrayList<Transaction> recent(LocalDate today, ZoneId zone, Set<String> excluded,
+            TransactionStore.StreamSource source) throws Exception {
         long start = today.minusDays(168).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
         ArrayList<Transaction> recent = new ArrayList<>();
         source.forEach(t -> {
             if (CashStore.isCash(t) || t.date >= end) return;
+            if (!excluded.isEmpty() && BalanceData.isExcluded(excluded, BalanceData.storageKey(t.bank, t.account))) return;
             // Project at the store boundary. No bank, account, SMS fingerprints or user metadata.
             if (t.date >= start) recent.add(new Transaction("", null, t.date, t.amount, t.balance, null, null));
             else if (recent.isEmpty() || recent.get(0).date >= start) recent.add(0, new Transaction("", t.date, 0));

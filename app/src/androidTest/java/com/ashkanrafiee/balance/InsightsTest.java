@@ -13,9 +13,53 @@ import org.junit.runner.RunWith;
 import java.math.BigInteger;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Arrays;
+import java.util.HashSet;
 
 @RunWith(AndroidJUnit4.class)
 public class InsightsTest {
+    @Test public void dashboardExclusionsApplyBeforeProjectionAcrossBanksAndPeriods() throws Exception {
+        var excluded = new HashSet<>(Arrays.asList("Melli|111", "Saman", "Pasargad|1.2.123456.3"));
+        var recent = Insights.recent(TODAY, ZONE, excluded, visitor -> {
+            visitor.accept(new Transaction("Melli", "111", midnight(180), -800, "old"));
+            visitor.accept(new Transaction("Melli", "111", midnight(2), -900, 999L, "ignored", null));
+            visitor.accept(new Transaction("Saman", midnight(2), 500));
+            visitor.accept(new Transaction("Wepod", " 1.2.123456.3 ", midnight(2), 700, null));
+            visitor.accept(new Transaction("Melli", "222", midnight(2), -20, 80L, "sig", "digest"));
+            visitor.accept(new Transaction("Saman", "111", midnight(1), 30, "sig"));
+            visitor.accept(new Transaction("Melli", midnight(1), -5));
+        });
+        assertEquals(3, recent.size());
+        assertEquals(Long.valueOf(80), recent.get(0).balance);
+        for (Transaction row : recent) assertAnonymous(row);
+        for (Insights period : Insights.summarize(TODAY, ZONE, recent)) {
+            assertEquals(BigInteger.valueOf(25), period.withdrawals);
+            assertEquals(BigInteger.valueOf(30), period.deposits);
+            assertFalse(period.priorCovered);
+            assertFalse(period.currentCovered);
+        }
+    }
+
+    @Test public void onlyIncludedHistoryCanSupplyAnonymousCoverageMarker() throws Exception {
+        var recent = Insights.recent(TODAY, ZONE, java.util.Collections.singleton("Melli|111"), visitor -> {
+            visitor.accept(new Transaction("Melli", "111", midnight(200), -50, "ignored"));
+            visitor.accept(new Transaction("Melli", "222", midnight(190), -60, 70L, "sig", "digest"));
+        });
+        assertEquals(1, recent.size());
+        Transaction marker = recent.get(0);
+        assertAnonymous(marker);
+        assertEquals(midnight(190), marker.date);
+        assertEquals(0, marker.amount);
+        assertNull(marker.balance);
+    }
+
+    private static void assertAnonymous(Transaction row) {
+        assertEquals("", row.bank);
+        assertNull(row.account);
+        assertNull(row.sig);
+        assertNull(row.content);
+    }
+
     @Test public void middleWeeksExcludeExtremesWithoutReorderingChart() throws Exception {
         Insights s = read(new Transaction("A", midnight(1), -1000), new Transaction("A", midnight(8), -20),
             new Transaction("A", midnight(15), -12), new Transaction("A", midnight(22), -5));

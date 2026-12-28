@@ -1378,10 +1378,7 @@ final class BalanceData {
      *  account: {@code bank} for an account-less bank, {@code bank|account} for a specific one. */
     static Set<String> getExcluded(Context context) {
         try {
-            Set<String> losers = exclusionLosers(context);
-            synchronized (EXCLUSIONS_LOCK) {
-                return readExcluded(context, losers);
-            }
+            return readExcluded(context);
         } catch (Exception e) {
             Log.w(TAG, "excluded entries unreadable; treating as none", e);
             return new HashSet<>();
@@ -1389,6 +1386,14 @@ final class BalanceData {
     }
 
     private static final Object EXCLUSIONS_LOCK = new Object();
+
+    /** Callers that must not include excluded rows if preferences are unreadable. */
+    static Set<String> readExcluded(Context context) throws Exception {
+        Set<String> losers = exclusionLosers(context);
+        synchronized (EXCLUSIONS_LOCK) {
+            return readExcluded(context, losers);
+        }
+    }
 
     static void prepareExclusions(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE);
