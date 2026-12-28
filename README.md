@@ -35,7 +35,7 @@ Balance has **no internet permission**. Your messages are processed on your phon
 | --- | --- |
 | **Your money at a glance** | See balances across banks and accounts, choose which count toward your total, and spot out-of-date figures. |
 | **History you can make sense of** | Search and filter deposits and withdrawals, add private notes and tags, and see payment reasons such as transfers or subsidies when the bank provides them. |
-| **Bank insights** | Review large or repeated withdrawals and compare weeks in interactive charts. Check a purchase against past weeks, or see what you’d need for upcoming bills if money arrived late. |
+| **Bank insights** | Compare this month with the same days last month, explore full months and weeks, and spot payments that might repeat. Test a purchase against past weeks or plan for late deposits. |
 | **Clarity when something is missing** | Check the bank messages behind your figures when available. Spot balance changes the available transactions don't explain, without inventing missing payments. |
 | **A plan for what's next** | Track one-off and recurring payments and money you're expecting, with reminders and separate totals for what you owe and what's owed to you. |
 
