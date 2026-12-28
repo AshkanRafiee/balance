@@ -2,6 +2,6 @@
     <string name="rhythm_title">How much did you need until your next deposit?</string>
     <string name="rhythm_elapsed">Days since your last deposit when today began: %1$d. In the past 168 days, %2$d gaps between deposit days lasted at least as long.</string>
     <string name="rhythm_wait">Typical wait from that point until the next deposit (in days): %1$d. Zero means the same day.</string>
-    <string name="rhythm_covered">This covered withdrawals through the next deposit day in %1$d of %2$d past cases where you had waited at least as long as today.</string>
+    <string name="rhythm_covered">When you’d gone this long without a deposit, this amount covered withdrawals through the next deposit day %1$d out of %2$d times.</string>
     <string name="rhythm_limits">Includes transfers and covers all banks. Missing messages can change the results. Your next wait and withdrawals may differ.</string>
 </resources>

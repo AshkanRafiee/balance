@@ -1,5 +1,6 @@
 <resources>
     <string name="pressure_title">برداشت‌های بزرگ</string>
+    <string name="pressure_reason">در %1$d مورد از %2$d برداشت اخیر با این مبلغ یا بیشتر، بیش از نصف موجودی حساب را برداشت کردید.</string>
     <string name="pressure_threshold">پیش از برداشت %1$s یا بیشتر، موجودی را بررسی کنید.</string>
     <string name="pressure_test">این مبلغ از بررسی برداشت‌های قدیمی‌تر به دست آمده است. در تراکنش‌های جدیدتر، چند بار بیش از نصف موجودی حساب را برداشت کردید؟</string>
     <string name="pressure_large">این مبلغ یا بیشتر: %1$d بار از %2$d بار</string>

@@ -6,8 +6,8 @@
     <string name="insights_credit">%1$s واریز به مبلغ %2$s %3$s با فاصلهٔ %4$s روز. آخرین واریز: %5$s.</string>
     <string name="insights_debit">%1$s برداشت به مبلغ %2$s %3$s با فاصلهٔ %4$s روز. آخرین برداشت: %5$s.</string>
     <string name="insights_repeats_note">فقط زمان و مبلغ بررسی شده‌اند. تراکنش‌ها ممکن است نامرتبط یا از حساب‌های مختلف باشند.</string>
-    <string name="insights_title">تحلیل تراکنش‌های بانکی</string>
-    <string name="insights_show">نمایش تحلیل تراکنش‌های بانکی</string>
+    <string name="insights_title">تحلیل بانکی</string>
+    <string name="insights_show">نمایش تحلیل بانکی</string>
     <string name="insights_hide">پنهان کردن</string>
     <string name="insights_retry">بارگذاری تحلیل انجام نشد. تلاش دوباره</string>
     <string name="insights_days">%1$d روز</string>

@@ -395,6 +395,7 @@ public final class InsightsActivity extends Activity {
         if (w != null) {
             card.addView(ExpressiveUi.heading(this, amount(R.string.pressure_threshold, w.threshold), 22),
                 ExpressiveUi.widthMatch(this, 8, 0));
+            line(card, getString(R.string.pressure_reason, w.largeHits, w.large));
             card = explanation(card);
             line(card, getString(R.string.pressure_test));
             line(card, getString(R.string.pressure_large, w.largeHits, w.large));
