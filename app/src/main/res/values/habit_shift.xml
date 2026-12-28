@@ -1,9 +1,9 @@
 <resources>
-    <string name="shift_frequency">How often you withdraw</string>
-    <string name="shift_size">Typical withdrawal amount</string>
-    <string name="shift_counts">Since %1$s, your typical week has had %3$s withdrawals, compared with %2$s in the previous %4$s weeks.</string>
-    <string name="shift_amounts">Since %1$s, your typical withdrawal has been %3$s, compared with %2$s in the previous %4$s weeks.</string>
-    <string name="shift_higher">The increase stood out in %1$s of the last %2$s weeks.</string>
-    <string name="shift_lower">The decrease stood out in %1$s of the last %2$s weeks.</string>
-    <string name="shift_review">Check withdrawals around that date in History to see what changed.</string>
+    <string name="shift_frequency">How often do you withdraw money now?</string>
+    <string name="shift_size">How much do you usually withdraw now?</string>
+    <string name="shift_counts">Typical number of withdrawals per week since %1$s: %3$s. In the %4$s weeks before that date: %2$s per week.</string>
+    <string name="shift_amounts">Typical amount per withdrawal since %1$s: %3$s. In the %4$s weeks before that date: %2$s per withdrawal.</string>
+    <string name="shift_higher">The increase was noticeable in %1$s of the last %2$s weeks.</string>
+    <string name="shift_lower">The decrease was noticeable in %1$s of the last %2$s weeks.</string>
+    <string name="shift_review">Open History to compare withdrawals before and after the change.</string>
 </resources>

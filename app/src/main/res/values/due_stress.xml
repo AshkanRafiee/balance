@@ -1,9 +1,9 @@
 <resources>
-    <string name="due_stress_title">Starting reserve for 30 days</string>
-    <string name="due_stress_only">Set aside %1$s</string>
-    <string name="due_stress_on_time">Receipts on time: %1$s</string>
-    <string name="due_stress_late">Receipts 7 days late: %1$s</string>
-    <string name="due_stress_none">No receipts: %1$s</string>
-    <string name="due_stress_peak">%1$s · needed in full by %2$s</string>
-    <string name="due_stress_scope">All unpaid commitments share one pool. Payments come first each day. Overdue payments count today; overdue receipts are excluded. Account balances, everyday transactions and spending estimates are separate.</string>
+    <string name="due_stress_title">How much should you set aside for the next 30 days?</string>
+    <string name="due_stress_only">Amount to set aside: %1$s</string>
+    <string name="due_stress_on_time">If money comes in on time: %1$s</string>
+    <string name="due_stress_late">If money comes in 7 days late: %1$s</string>
+    <string name="due_stress_none">If no money comes in: %1$s</string>
+    <string name="due_stress_peak">%1$s · full amount needed by %2$s</string>
+    <string name="due_stress_scope">All unpaid commitments draw on the same funds. Money coming in can cover payments starting the next day. Overdue payments count today. Overdue money owed to you, account balances, everyday transactions and spending estimates are excluded.</string>
 </resources>

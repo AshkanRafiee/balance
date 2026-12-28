@@ -1,12 +1,12 @@
 <resources>
-    <string name="behavior_title">Withdrawal frequency and size</string>
-    <string name="behavior_days">Days with withdrawals: %1$s of %2$s</string>
-    <string name="behavior_current">Withdrawals this period: %1$s · lower median: %2$s</string>
-    <string name="behavior_previous">Withdrawals last period: %1$s · lower median: %2$s</string>
-    <string name="behavior_peak">Highest daily total: %2$s on %1$s</string>
-    <string name="behavior_tied">Highest daily total: %1$s (multiple days tied)</string>
-    <string name="behavior_more">Withdrawals were more frequent. The lower median did not rise.</string>
-    <string name="behavior_larger">The lower median rose. Withdrawals were no more frequent.</string>
-    <string name="behavior_both">Withdrawals were more frequent and the lower median rose.</string>
-    <string name="behavior_small">Withdrawals at or below the previous lower median: %1$s. Total: %2$s (%3$s of this period’s withdrawal amount).</string>
+    <string name="behavior_title">How often and how much did you withdraw?</string>
+    <string name="behavior_days">You withdrew money on %1$s of %2$s days.</string>
+    <string name="behavior_current">This period · Withdrawals: %1$s · Typical amount: %2$s\nThe typical amount is the middle one when sorted by size, or the smaller of the two middle amounts.</string>
+    <string name="behavior_previous">Previous period · Withdrawals: %1$s · Typical amount: %2$s</string>
+    <string name="behavior_peak">Most withdrawn in one day: %2$s on %1$s</string>
+    <string name="behavior_tied">Most withdrawn in one day: %1$s. Several days reached this total.</string>
+    <string name="behavior_more">You withdrew money more often. Your typical withdrawal stayed the same or got smaller.</string>
+    <string name="behavior_larger">Your typical withdrawal got larger. You withdrew money just as often or less often.</string>
+    <string name="behavior_both">You withdrew money more often, and your typical withdrawal got larger.</string>
+    <string name="behavior_small">Withdrawals this period no larger than the previous period’s typical amount: %1$s. Together they came to %2$s (%3$s of all money withdrawn this period).</string>
 </resources>

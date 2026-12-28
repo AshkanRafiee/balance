@@ -1,9 +1,9 @@
 <resources>
-    <string name="due_stress_title">ذخیرهٔ اولیه برای ۳۰ روز</string>
-    <string name="due_stress_only">%1$s کنار بگذارید</string>
-    <string name="due_stress_on_time">دریافت‌ها سر موعد: %1$s</string>
-    <string name="due_stress_late">دریافت‌ها با ۷ روز تأخیر: %1$s</string>
-    <string name="due_stress_none">بدون دریافت: %1$s</string>
-    <string name="due_stress_peak">%1$s · کل مبلغ تا %2$s لازم است</string>
-    <string name="due_stress_scope">همهٔ تعهدات تسویه‌نشده یکجا محاسبه می‌شوند. هر روز ابتدا پرداخت‌ها و سپس دریافت‌ها حساب می‌شوند. پرداخت‌های عقب‌افتاده به امروز اضافه می‌شوند و دریافت‌های عقب‌افتاده کنار گذاشته می‌شوند. موجودی حساب‌ها، تراکنش‌های روزمره و برآورد هزینه‌ها جدا هستند.</string>
+    <string name="due_stress_title">برای ۳۰ روز آینده چقدر کنار بگذارید؟</string>
+    <string name="due_stress_only">مبلغی که باید کنار بگذارید: %1$s</string>
+    <string name="due_stress_on_time">اگر پول سر موعد برسد: %1$s</string>
+    <string name="due_stress_late">اگر پول ۷ روز دیرتر برسد: %1$s</string>
+    <string name="due_stress_none">اگر پولی نرسد: %1$s</string>
+    <string name="due_stress_peak">%1$s · تا %2$s به کل مبلغ نیاز دارید</string>
+    <string name="due_stress_scope">همهٔ تعهدات تسویه‌نشده یکجا حساب می‌شوند. در این محاسبه، پولی که می‌گیرید از روز بعد برای پرداخت‌ها در دسترس است. پرداخت‌های عقب‌افتاده را برای امروز حساب می‌کنیم. دریافت‌های عقب‌افتاده، موجودی حساب‌ها، تراکنش‌های روزمره و برآورد هزینه‌ها را در نظر نمی‌گیریم.</string>
 </resources>

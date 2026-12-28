@@ -1,12 +1,12 @@
 <resources>
-    <string name="behavior_title">تعداد و مبلغ برداشت‌ها</string>
-    <string name="behavior_days">روزهای دارای برداشت: %1$s از %2$s روز</string>
-    <string name="behavior_current">این دوره: %1$s برداشت · میانهٔ پایین: %2$s</string>
-    <string name="behavior_previous">دورهٔ قبل: %1$s برداشت · میانهٔ پایین: %2$s</string>
-    <string name="behavior_peak">بیشترین مجموع برداشت روزانه: %2$s در %1$s</string>
-    <string name="behavior_tied">بیشترین مجموع برداشت روزانه: %1$s (در چند روز برابر بود)</string>
-    <string name="behavior_more">تعداد برداشت‌ها بیشتر شد، اما میانهٔ پایین مبلغ برداشت‌ها افزایش نیافت.</string>
-    <string name="behavior_larger">میانهٔ پایین مبلغ برداشت‌ها بیشتر شد، اما تعداد برداشت‌ها افزایش نیافت.</string>
-    <string name="behavior_both">تعداد برداشت‌ها و میانهٔ پایین مبلغ آن‌ها هر دو افزایش یافتند.</string>
-    <string name="behavior_small">برداشت‌های کمتر یا مساوی میانهٔ پایین دورهٔ قبل: %1$s برداشت به مجموع %2$s (%3$s از کل مبلغ برداشت‌های این دوره).</string>
+    <string name="behavior_title">چند بار و هر بار چقدر برداشت کردید؟</string>
+    <string name="behavior_days">از %2$s روز، در %1$s روز برداشت داشتید.</string>
+    <string name="behavior_current">این دوره: %1$s برداشت · مبلغ معمول هر برداشت: %2$s\nبرداشت‌ها را از کم به زیاد مرتب می‌کنیم. مبلغ معمول، مبلغ وسط است و اگر دو مبلغ در وسط باشند، مبلغ کوچک‌تر را در نظر می‌گیریم.</string>
+    <string name="behavior_previous">دورهٔ قبل: %1$s برداشت · مبلغ معمول هر برداشت: %2$s</string>
+    <string name="behavior_peak">بیشترین مجموع برداشت در یک روز: %2$s در تاریخ %1$s</string>
+    <string name="behavior_tied">بیشترین مجموع برداشت در یک روز %1$s بود. در چند روز به همین مبلغ رسیدید.</string>
+    <string name="behavior_more">تعداد برداشت‌ها بیشتر شد، ولی مبلغ معمول هر برداشت ثابت ماند یا کمتر شد.</string>
+    <string name="behavior_larger">مبلغ معمول هر برداشت بیشتر شد، ولی تعداد برداشت‌ها ثابت ماند یا کمتر شد.</string>
+    <string name="behavior_both">هم تعداد برداشت‌ها بیشتر شد و هم مبلغ معمول هر برداشت.</string>
+    <string name="behavior_small">در این دوره، مبلغ %1$s برداشت برابر با مبلغ معمول دورهٔ قبل یا کمتر از آن بود. مجموع این برداشت‌ها %2$s بود، یعنی %3$s از کل مبلغ برداشت‌های این دوره.</string>
 </resources>

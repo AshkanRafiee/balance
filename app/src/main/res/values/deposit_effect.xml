@@ -1,8 +1,8 @@
 <resources>
-    <string name="deposit_effect_title">Withdrawals after deposits</string>
-    <string name="deposit_effect_after">Median total in the next 24 hours: %1$s</string>
-    <string name="deposit_effect_usual">Median for the same weekday and time in nearby weeks without a recent deposit: %1$s</string>
-    <string name="deposit_effect_more">Withdrawals were higher after %1$s of %2$s matched deposits.</string>
-    <string name="deposit_effect_less">Withdrawals were lower after %1$s of %2$s matched deposits.</string>
-    <string name="deposit_effect_note">Transfers may be included. This pattern cannot tell us why withdrawals differed.</string>
+    <string name="deposit_effect_title">How much did you withdraw after a deposit?</string>
+    <string name="deposit_effect_after">Typical total withdrawn in the 24 hours after a deposit: %1$s</string>
+    <string name="deposit_effect_usual">Typical 24-hour total in nearby weeks: %1$s. Each comparison starts on the same weekday at the same time, with no deposits for 24 hours before or after the start.</string>
+    <string name="deposit_effect_more">For %1$s of %2$s deposits compared, you withdrew more after the deposit than in the other week.</string>
+    <string name="deposit_effect_less">For %1$s of %2$s deposits compared, you withdrew less after the deposit than in the other week.</string>
+    <string name="deposit_effect_note">Totals may include transfers. The comparison can’t tell you why the amounts differed.</string>
 </resources>
