@@ -669,7 +669,7 @@ public class ScanOutcomeRepairTest {
         return withProvider(new FixtureProvider(mode));
     }
 
-    private static final class FixtureProvider extends ContentProvider {
+    static final class FixtureProvider extends ContentProvider {
         final int mode;
         int queries, fullQueries, emptyIncrementalQueries;
         int newerNoiseRows, failAtRow = -1;
@@ -729,6 +729,10 @@ public class ScanOutcomeRepairTest {
     }
 
     private Context withProvider(FixtureProvider provider) {
+        return withProvider(context, provider);
+    }
+
+    static Context withProvider(Context context, FixtureProvider provider) {
         ProviderInfo info = new ProviderInfo();
         info.authority = "sms";
         provider.attachInfo(context, info);
