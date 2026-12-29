@@ -316,27 +316,35 @@ public final class DashboardUiTest {
         try {
             launch();
             scenario.onActivity(activity -> openDashboardDialog(activity, R.string.footer_display));
-            for (int button : new int[]{AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_POSITIVE}) {
-                scenario.onActivity(activity -> {
-                    View root = activeDialog(activity).getWindow().getDecorView();
-                    CheckBox toggle = (CheckBox) findText(root, activity.getString(R.string.settings_detect_transfers));
-                    assertFalse(toggle.isChecked());
-                    toggle.performClick();
-                    assertFalse(toggle.isChecked());
-                    assertFalse(BalanceData.getDetectInternalTransfers(activity));
-                    AlertDialog warning = dialogField(activity, "transferConfirmation");
-                    assertTrue(hasText(warning.getWindow().getDecorView(),
-                        activity.getString(R.string.settings_detect_transfers_warning)));
-                    warning.getButton(button).performClick();
-                });
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-                assertEquals(button == AlertDialog.BUTTON_POSITIVE, BalanceData.getDetectInternalTransfers(context));
+            for (boolean enable : new boolean[]{true, false}) {
+                int message = enable ? R.string.settings_detect_transfers_warning
+                    : R.string.settings_detect_transfers_disable_warning;
+                int action = enable ? R.string.settings_detect_transfers_enable
+                    : R.string.settings_detect_transfers_disable;
+                for (int button : new int[]{AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_POSITIVE}) {
+                    scenario.onActivity(activity -> {
+                        View root = activeDialog(activity).getWindow().getDecorView();
+                        CheckBox toggle = (CheckBox) findText(root, activity.getString(R.string.settings_detect_transfers));
+                        assertEquals(!enable, toggle.isChecked());
+                        toggle.performClick();
+                        assertEquals(!enable, toggle.isChecked());
+                        assertEquals(!enable, BalanceData.getDetectInternalTransfers(activity));
+                        AlertDialog warning = dialogField(activity, "transferConfirmation");
+                        assertTrue(hasText(warning.getWindow().getDecorView(), activity.getString(message)));
+                        assertEquals(activity.getString(action),
+                            warning.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+                        warning.getButton(button).performClick();
+                    });
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                    boolean expected = button == AlertDialog.BUTTON_POSITIVE ? enable : !enable;
+                    scenario.onActivity(activity -> {
+                        View root = activeDialog(activity).getWindow().getDecorView();
+                        CheckBox toggle = (CheckBox) findText(root, activity.getString(R.string.settings_detect_transfers));
+                        assertEquals(expected, toggle.isChecked());
+                        assertEquals(expected, BalanceData.getDetectInternalTransfers(activity));
+                    });
+                }
             }
-            scenario.onActivity(activity -> {
-                View root = activeDialog(activity).getWindow().getDecorView();
-                findText(root, activity.getString(R.string.settings_detect_transfers)).performClick();
-                assertFalse(BalanceData.getDetectInternalTransfers(activity));
-            });
         } finally {
             BalanceData.setDetectInternalTransfers(context, original);
         }
