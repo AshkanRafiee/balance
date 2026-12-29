@@ -144,6 +144,8 @@ public final class DashboardUiTest {
     }
 
     private void assertCommitmentsCardColor(int expected) {
+        // The dashboard attaches this card when the asynchronous balance read completes.
+        await(() -> currentRoot().findViewById(R.id.dashboard_commitments_card) != null, 10_000);
         scenario.onActivity(activity -> {
             View card = activity.findViewById(R.id.dashboard_commitments_card);
             assertNotNull(card);
@@ -528,9 +530,10 @@ public final class DashboardUiTest {
         await(() -> hasTextContaining(currentRoot(), "1234"), 10_000);
         scenario.onActivity(activity -> {
             ViewGroup total = activity.findViewById(R.id.dashboard_total_card);
-            assertEquals("only the label, amount, check status and history action", 4,
+            assertEquals("label, amount, check status, history and insights actions", 5,
                 total.getChildCount());
             assertNotNull(findText(total, activity.getString(R.string.dashboard_open_history)));
+            assertTrue(findText(total, activity.getString(R.string.insights_title)).isClickable());
             assertTrue(findText(total, activity.getString(R.string.figure_title)) == null);
             String age = activity.getResources().getQuantityString(R.plurals.stale_days, 8, 8);
             assertNotNull("individual account freshness warnings remain", findText(
