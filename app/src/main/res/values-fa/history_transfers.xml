@@ -1,0 +1,4 @@
+<resources>
+    <string name="history_transfer_income_excluded">مبلغ انتقال در درآمد روزانه حساب نشده است.</string>
+    <string name="history_transfer_expense_excluded">اصل مبلغ انتقال در هزینه‌های روزانه حساب نشده است.</string>
+</resources>

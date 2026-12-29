@@ -1,0 +1,4 @@
+<resources>
+    <string name="history_transfer_income_excluded">Transfer excluded from daily income.</string>
+    <string name="history_transfer_expense_excluded">Transferred amount excluded from daily expenses.</string>
+</resources>

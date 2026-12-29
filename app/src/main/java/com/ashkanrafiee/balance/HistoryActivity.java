@@ -4676,6 +4676,7 @@ public final class HistoryActivity extends Activity {
 
         String amountText = cash ? signedCashAmount(t.amount) : signedAmount(t.amount);
         TextView amt = bold(amountText, 17, valueColor(t.amount));
+        if (t.ownTransfer()) amt.setPaintFlags(amt.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
         amt.setGravity(Gravity.END);
         fitToWidth(amt, 17, 12, 0);
         boolean stacked = useStackedAmounts();
@@ -4691,6 +4692,12 @@ public final class HistoryActivity extends Activity {
         // facts, so all of them are shown. The reason and the channel are quiet and uneditable — they
         // are the bank's own words, read out of the message, not a note anyone can change here.
         int inset = perBank ? 0 : 42;
+        String excluded = t.ownTransfer() ? getString(t.amount > 0
+            ? R.string.history_transfer_income_excluded : R.string.history_transfer_expense_excluded) : null;
+        String fee = t.ownTransfer() && t.countedAmount < 0
+            ? getString(R.string.transfer_fee_counted, signedAmount(t.countedAmount)) : null;
+        if (excluded != null) addBankFact(cell, excluded, inset);
+        if (fee != null) addBankFact(cell, fee, inset);
         String key = BalanceData.noteKey(t);
         HistoryReader.Metadata metadata = pageMetadata.get(key);
         String caption = BankRules.reasonCaption(this, metadata == null ? null : metadata.reason);
@@ -4704,9 +4711,6 @@ public final class HistoryActivity extends Activity {
         String note = metadata == null ? null : metadata.note;
         if (note != null) addNotePreview(cell, note, true, inset);
         List<String> tagValues = displayTags(this, t, metadata == null ? null : metadata.tags);
-        String fee = t.ownTransfer() && t.countedAmount < 0
-            ? getString(R.string.transfer_fee_counted, signedAmount(t.countedAmount)) : null;
-        if (fee != null) addBankFact(cell, fee, inset);
         if (tagValues != null && !tagValues.isEmpty()) tagFlow(cell, tagValues, inset);
         // The row is a single clickable node, so a screen reader announces this description and never
         // reaches the chips below it. Everything the row says therefore belongs here rather than on a
@@ -4719,11 +4723,12 @@ public final class HistoryActivity extends Activity {
         said.add(getString(R.string.history_row_amount,
             t.amount >= 0 ? getString(R.string.history_deposit)
                 : getString(R.string.history_withdrawal), amountText));
+        if (excluded != null) said.add(excluded);
+        if (fee != null) said.add(fee);
         if (caption != null) said.add(getString(R.string.row_fact_reason, caption));
         if (channel != null) said.add(getString(R.string.row_fact_channel, channel));
         if (merchant != null) said.add(getString(R.string.row_fact_merchant, merchant));
         if (note != null) said.add(getString(R.string.row_fact_note, note));
-        if (fee != null) said.add(fee);
         if (tagValues != null && !tagValues.isEmpty()) {
             said.add(getString(R.string.row_fact_tags,
                 android.text.TextUtils.join(", ", tagValues)));

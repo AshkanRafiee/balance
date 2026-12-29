@@ -93,11 +93,13 @@ public class HistoryRowFactsUiTest {
      *  changed for a test: the screen follows the app's language, and a test comparing it against the
      *  old one would be looking for a string the app has no reason to show. */
     private void launch(Context stringsIn) {
-        Intent i = new Intent(ctx, HistoryActivity.class)
+        launch(stringsIn, new Intent(ctx, HistoryActivity.class)
             .putExtra(HistoryActivity.EXTRA_BANK, BANK)
-            .putExtra(HistoryActivity.EXTRA_ACCOUNT, ACCOUNT)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        scenario = androidx.test.core.app.ActivityScenario.launch(i);
+            .putExtra(HistoryActivity.EXTRA_ACCOUNT, ACCOUNT));
+    }
+
+    private void launch(Context stringsIn, Intent intent) {
+        scenario = androidx.test.core.app.ActivityScenario.launch(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         // Export belongs to the synchronous header, not the asynchronous history result. It can
         // already exist while the body is still blank or showing its delayed cold placeholder.
         // Wait for the accepted row after catch-up/validation, without depending on the reason,
@@ -120,6 +122,31 @@ public class HistoryRowFactsUiTest {
             });
             return ready[0];
         }, 20_000);
+    }
+
+    @Test public void ownTransferStrikesBothOriginalAmountsAndSpeaksOnlyFeeAsCounted() {
+        boolean enabled = BalanceData.getDetectInternalTransfers(ctx);
+        try {
+            BalanceData.setDetectInternalTransfers(ctx, true);
+            assertTrue(BalanceData.writeTransactions(ctx, Arrays.asList(
+                new Transaction(BANK, ACCOUNT, movement.date, -10_009_000L, null),
+                new Transaction("Saman", "222", movement.date, 10_000_000L, null))));
+            launch(ctx, new Intent(ctx, HistoryActivity.class));
+            String expense = ctx.getString(R.string.history_transfer_expense_excluded);
+            String income = ctx.getString(R.string.history_transfer_income_excluded);
+            String fee = ctx.getString(R.string.transfer_fee_counted, "−9,000");
+            assertNotNull(findByText(expense));
+            assertNotNull(findByText(income));
+            assertTrue(findByText("−10,009,000").getPaint().isStrikeThruText());
+            assertTrue(findByText("+10,000,000").getPaint().isStrikeThruText());
+            assertFalse(findByText(fee).getPaint().isStrikeThruText());
+            assertSpeaksInOrder(findByDescriptionContaining(expense), "−10,009,000", expense, fee);
+            View received = findByDescriptionContaining(income);
+            assertSpeaksInOrder(received, "+10,000,000", income);
+            assertFalse(spoken(received).contains(fee));
+        } finally {
+            BalanceData.setDetectInternalTransfers(ctx, enabled);
+        }
     }
 
     @Test public void aMovementWithAReason_showsTheCaptionAndSpeaksIt() {
@@ -243,6 +270,8 @@ public class HistoryRowFactsUiTest {
         assertTrue(said.contains(time));
         assertTrue(said.contains("Withdrawal"));
         assertTrue(said.contains("−220,000"));
+        assertFalse(findByText("−220,000").getPaint().isStrikeThruText());
+        assertFalse(said.contains(ctx.getString(R.string.history_transfer_expense_excluded)));
         assertTrue(said.contains(ctx.getString(R.string.row_fact_note, "rent for Ali")));
         assertTrue(said.endsWith(ctx.getString(R.string.figure_row_hint)));
         assertFalse("a row that already has a note must not be heard as inviting one",
