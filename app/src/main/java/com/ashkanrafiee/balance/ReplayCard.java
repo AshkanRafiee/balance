@@ -50,8 +50,7 @@ final class ReplayCard {
                 BigInteger available = BigInteger.valueOf(opening), purchase = BigInteger.valueOf(cost);
                 BigInteger remaining = available.subtract(purchase);
                 int label = cost > opening ? R.string.replay_shortfall : R.string.replay_left;
-                result.addView(ExpressiveUi.heading(a, a.getString(label, money(a, remaining.abs())), 18),
-                    ExpressiveUi.widthMatch(a, 12, 0));
+                a.highlight(result, a.getString(label, money(a, remaining.abs())), remaining.signum(), 18);
                 int now = replay.covered(available, purchase, 0);
                 a.line(result, a.getString(R.string.replay_now, replay.covered(available, BigInteger.ZERO, 0), now, replay.count));
                 int best = now, wait = 0;

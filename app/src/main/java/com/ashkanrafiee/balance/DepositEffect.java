@@ -98,16 +98,12 @@ final class DepositEffect {
     }
 
     void add(InsightsActivity a, LinearLayout body) {
-        LinearLayout card = ExpressiveUi.card(a, a.color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
-        var title = ExpressiveUi.heading(a, a.getString(R.string.deposit_effect_title), 20);
-        if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
-        card.addView(title);
+        LinearLayout card = a.section(body, R.string.deposit_effect_title);
         a.line(card, a.amount(R.string.deposit_effect_after, after));
         a.line(card, a.amount(R.string.deposit_effect_usual, usual));
         a.line(card, a.getString(after.compareTo(usual) > 0 ? R.string.deposit_effect_more
             : R.string.deposit_effect_less, CurrencyHelper.display(a, consistent), CurrencyHelper.display(a, pairs)));
         a.line(card, a.getString(R.string.deposit_effect_note));
         a.line(a.explanation(card), a.getString(R.string.deposit_effect_match));
-        body.addView(card, ExpressiveUi.widthMatch(a, 0, 12));
     }
 }

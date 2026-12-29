@@ -68,9 +68,9 @@ final class WeeklyChart {
                 if (!checked) return;
                 detail.removeAllViews();
                 detail.addView(ExpressiveUi.heading(activity, range, 16));
-                activity.line(detail, deposits);
-                activity.line(detail, withdrawals);
-                activity.line(detail, net);
+                activity.highlight(detail, deposits, in.signum(), 17);
+                activity.highlight(detail, withdrawals, -out.signum(), 17);
+                activity.highlight(detail, net, in.compareTo(out), 17);
             });
             weeks.addView(week, new RadioGroup.LayoutParams(-2, -2, 1));
             if (i == data.in.length - 1) week.setChecked(true);
@@ -82,7 +82,7 @@ final class WeeklyChart {
     }
 
     private static TextView key(InsightsActivity activity, int label, int color) {
-        TextView text = ExpressiveUi.label(activity, activity.getString(label), 14, activity.color(R.color.fg));
+        TextView text = ExpressiveUi.label(activity, activity.getString(label), 15, activity.color(color));
         Drawable dot = ExpressiveUi.shape(activity, activity.color(color), 6);
         dot.setBounds(0, 0, activity.dp(12), activity.dp(12));
         text.setCompoundDrawablesRelative(dot, null, null, null);

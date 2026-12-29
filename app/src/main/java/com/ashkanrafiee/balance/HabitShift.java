@@ -111,15 +111,11 @@ final class HabitShift {
     }
 
     void add(InsightsActivity a, LinearLayout body) {
-        LinearLayout card = ExpressiveUi.card(a, a.color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
-        var title = ExpressiveUi.heading(a, a.getString(frequency ? R.string.shift_frequency : R.string.shift_size), 20);
-        if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
-        card.addView(title);
+        LinearLayout card = a.section(body, frequency ? R.string.shift_frequency : R.string.shift_size);
         a.line(card, a.getString(frequency ? R.string.shift_counts : R.string.shift_amounts,
             a.date(since), value(a, before), value(a, after), CurrencyHelper.display(a, baseline)));
         a.line(card, a.getString(after > before ? R.string.shift_higher : R.string.shift_lower,
             CurrencyHelper.display(a, sustained), CurrencyHelper.display(a, weeks)));
         a.line(card, a.getString(R.string.shift_review));
-        body.addView(card, ExpressiveUi.widthMatch(a, 0, 12));
     }
 }

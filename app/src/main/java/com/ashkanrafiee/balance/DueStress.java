@@ -2,7 +2,6 @@ package com.ashkanrafiee.balance;
 
 import android.content.Context;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import java.math.BigInteger;
 import java.time.LocalDate;
@@ -73,11 +72,7 @@ final class DueStress {
     }
 
     void add(InsightsActivity activity, LinearLayout body) {
-        LinearLayout card = ExpressiveUi.card(activity, activity.color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
-        TextView heading = ExpressiveUi.heading(activity, activity.getString(R.string.due_stress_title), 20);
-        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        card.addView(heading);
-        body.addView(card, ExpressiveUi.widthMatch(activity, 0, 12));
+        LinearLayout card = activity.section(body, R.string.due_stress_title);
         if (onTime.amount.equals(none.amount)) {
             activity.line(card, none.describe(activity, R.string.due_stress_only));
         } else {

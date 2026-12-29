@@ -60,10 +60,7 @@ final class DebitReview {
     }
 
     void add(InsightsActivity a, LinearLayout body) {
-        LinearLayout card = ExpressiveUi.card(a, a.color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
-        var title = ExpressiveUi.heading(a, a.getString(R.string.debit_review_title), 20);
-        if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
-        card.addView(title);
+        LinearLayout card = a.section(body, R.string.debit_review_title);
         for (Example e : examples) {
             long minutes = Math.round(e.gap / 60_000.0);
             String gap = e.gap < 60_000 ? a.getString(R.string.debit_review_short)
@@ -73,6 +70,5 @@ final class DebitReview {
                 a.amount(R.string.debit_review_each, e.amount), gap));
         }
         a.line(card, a.getString(R.string.debit_review_note));
-        body.addView(card, ExpressiveUi.widthMatch(a, 0, 12));
     }
 }

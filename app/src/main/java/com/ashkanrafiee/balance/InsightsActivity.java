@@ -254,7 +254,7 @@ public final class InsightsActivity extends Activity {
         return info;
     }
 
-    private LinearLayout section(LinearLayout parent, int title, Object... args) {
+    LinearLayout section(LinearLayout parent, int title, Object... args) {
         LinearLayout card = ExpressiveUi.card(this, color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
         TextView heading = ExpressiveUi.heading(this, getString(title, args), 20);
         heading.setTextColor(color(R.color.expressive_primary));
@@ -288,7 +288,7 @@ public final class InsightsActivity extends Activity {
 
     private String money(BigInteger value) { return amount(R.string.insights_value, value); }
 
-    private void highlight(LinearLayout card, String text, int direction, int size) {
+    void highlight(LinearLayout card, String text, int direction, int size) {
         TextView value = ExpressiveUi.heading(this, text, size);
         value.setTextColor(color(direction > 0 ? R.color.history_dep_fg
             : direction < 0 ? R.color.history_wit_fg : R.color.fg));

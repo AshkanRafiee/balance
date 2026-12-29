@@ -4,8 +4,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.view.View;
+import android.widget.LinearLayout;
 import android.widget.RadioButton;
+import android.widget.TextView;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -18,6 +21,42 @@ import java.util.ArrayList;
 
 @RunWith(AndroidJUnit4.class)
 public final class InsightsUiTest {
+    @Test public void readableAmountsAndPeriodControlsInBothDirections() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String language = LocaleHelper.currentTag(context), theme = ThemeHelper.theme(context);
+        try {
+            for (boolean rtl : new boolean[]{false, true}) {
+                LocaleHelper.setLanguage(context, rtl ? "fa" : "en");
+                ThemeHelper.setTheme(context, rtl ? ThemeHelper.THEME_DARK : ThemeHelper.THEME_LIGHT);
+                try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
+                    InsightsLoadingTest.awaitReport(screen);
+                    screen.onActivity(a -> {
+                        RadioButton option = period(a, 84);
+                        assertEquals(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR,
+                            option.getLayoutDirection());
+                        assertTrue(option.getHeight() >= a.dp(48));
+                        LinearLayout card = a.section(new LinearLayout(a), R.string.insights_month);
+                        a.highlight(card, a.getString(R.string.weekly_deposits), 1, 17);
+                        a.highlight(card, a.getString(R.string.weekly_withdrawals), -1, 17);
+                        a.highlight(card, a.getString(R.string.insights_even), 0, 17);
+                        int[] colors = {R.color.expressive_primary, R.color.history_dep_fg,
+                            R.color.history_wit_fg, R.color.fg};
+                        double panel = Color.luminance(a.color(R.color.panel)) + .05;
+                        for (int i = 0; i < colors.length; i++) {
+                            TextView text = (TextView) card.getChildAt(i);
+                            assertEquals(a.color(colors[i]), text.getCurrentTextColor());
+                            double ink = Color.luminance(text.getCurrentTextColor()) + .05;
+                            assertTrue(Math.max(ink, panel) / Math.min(ink, panel) >= 4.5);
+                        }
+                    });
+                }
+            }
+        } finally {
+            LocaleHelper.setLanguage(context, language);
+            ThemeHelper.setTheme(context, theme);
+        }
+    }
+
     @Test public void periodIsExclusiveAndSurvivesRecreation() {
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
             InsightsLoadingTest.awaitReport(screen);

@@ -1,7 +1,6 @@
 package com.ashkanrafiee.balance;
 
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import java.math.BigInteger;
 import java.text.NumberFormat;
@@ -11,12 +10,7 @@ final class BehaviorCards {
 
     static void add(InsightsActivity activity, LinearLayout body, Insights data) {
         if (data.withdrawalCount == 0) return;
-        LinearLayout card = ExpressiveUi.card(activity, ExpressiveUi.color(activity, R.color.panel),
-            ExpressiveUi.RADIUS_CARD, 18);
-        TextView heading = ExpressiveUi.heading(activity, activity.getString(R.string.behavior_title), 20);
-        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        card.addView(heading);
-        body.addView(card, ExpressiveUi.widthMatch(activity, 0, 12));
+        LinearLayout card = activity.section(body, R.string.behavior_title);
 
         line(card, R.string.behavior_days, CurrencyHelper.display(activity, data.activeDays),
             CurrencyHelper.display(activity, data.days));
@@ -53,7 +47,7 @@ final class BehaviorCards {
 
     private static void line(LinearLayout card, int text, Object... args) {
         android.content.Context context = card.getContext();
-        card.addView(ExpressiveUi.label(context, context.getString(text, args), 15,
+        card.addView(ExpressiveUi.label(context, context.getString(text, args), 16,
             ExpressiveUi.color(context, R.color.fg)), ExpressiveUi.widthMatch(context, 8, 0));
     }
 
