@@ -125,7 +125,9 @@ public class HistoryRowFactsUiTest {
     }
 
     @Test public void ownTransferStrikesBothOriginalAmountsAndSpeaksOnlyFeeAsCounted() {
-        boolean enabled = BalanceData.getDetectInternalTransfers(ctx);
+        var prefs = ctx.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
+        String key = BalanceData.KEY_DETECT_INTERNAL_TRANSFERS;
+        Boolean enabled = prefs.contains(key) ? BalanceData.getDetectInternalTransfers(ctx) : null;
         try {
             BalanceData.setDetectInternalTransfers(ctx, true);
             assertTrue(BalanceData.writeTransactions(ctx, Arrays.asList(
@@ -145,7 +147,8 @@ public class HistoryRowFactsUiTest {
             assertSpeaksInOrder(received, "+10,000,000", income);
             assertFalse(spoken(received).contains(fee));
         } finally {
-            BalanceData.setDetectInternalTransfers(ctx, enabled);
+            if (enabled == null) prefs.edit().remove(key).apply();
+            else BalanceData.setDetectInternalTransfers(ctx, enabled);
         }
     }
 
