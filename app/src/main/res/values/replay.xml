@@ -4,7 +4,7 @@
     <string name="replay_harder">Tougher weeks: %1$s</string>
     <string name="replay_buffer">Enough for every withdrawal in %1$d of %2$d weeks.</string>
     <string name="replay_zero">In %1$d of %2$d weeks, you could have started with zero and still covered every withdrawal.</string>
-    <string name="replay_caution">Transfers count too. Check upcoming bills separately.</string>
+    <string name="replay_caution">Check upcoming bills separately.</string>
     <string name="replay_limits">We combined the bank accounts in your dashboard total and checked up to 24 weeks through yesterday. We skipped weeks with no transactions.</string>
     <string name="replay_levels">The typical amount covers at least half the weeks. The higher amount covers at least four in five.</string>
     <string name="replay_order">Each deposit helps cover later withdrawals. If times match, withdrawals come first. Missing bank messages can change the result.</string>

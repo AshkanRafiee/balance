@@ -1705,6 +1705,7 @@ final class BalanceData {
     static void setDetectInternalTransfers(Context context, boolean on) {
         context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_DETECT_INTERNAL_TRANSFERS, on).apply();
+        notifyHistoryChanged();
     }
 
     static boolean getShowCommitments(Context context) {

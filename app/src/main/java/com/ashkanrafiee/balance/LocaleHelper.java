@@ -65,6 +65,16 @@ public final class LocaleHelper {
         }
         LocaleList localeList = new LocaleList(new Locale(tag));
         LocaleList.setDefault(localeList);
+        return withLocales(base, localeList);
+    }
+
+    /** Background searches must not change the process locale. */
+    static Context forSearch(Context base) {
+        String tag = currentTag(base);
+        return tag == null || tag.isEmpty() ? base : withLocales(base, new LocaleList(new Locale(tag)));
+    }
+
+    private static Context withLocales(Context base, LocaleList localeList) {
         Configuration config = new Configuration(base.getResources().getConfiguration());
         config.setLocales(localeList);
         return base.createConfigurationContext(config);

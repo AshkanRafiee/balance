@@ -37,7 +37,7 @@ final class MonthComparison {
             for (Transaction t : recent) {
                 if (t.date < first) {
                     earlier = true; // Includes the older-history marker, as in Insights.
-                } else if (t.date < end) {
+                } else if (t.date < end && t.amount != 0) {
                     total++;
                     if (t.amount < 0) {
                         debits++;

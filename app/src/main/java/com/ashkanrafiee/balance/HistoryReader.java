@@ -756,15 +756,15 @@ final class HistoryReader {
         private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm", Locale.US);
 
         Matcher(Context context, Request request, MetadataStore.LookupSession metadata) {
-            this.context = context;
+            this.context = LocaleHelper.forSearch(context);
             this.request = request;
             this.metadata = metadata;
             this.tokens = HistoryActivity.searchTokens(request.searchQuery);
             this.persian = LocaleHelper.isPersian(context);
             this.toman = CurrencyHelper.CURRENCY_TOMAN.equals(CurrencyHelper.currency(context));
-            this.deposit = context.getString(R.string.history_deposit);
-            this.withdrawal = context.getString(R.string.history_withdrawal);
-            this.residualLabel = context.getString(R.string.residual_label);
+            this.deposit = this.context.getString(R.string.history_deposit);
+            this.withdrawal = this.context.getString(R.string.history_withdrawal);
+            this.residualLabel = this.context.getString(R.string.residual_label);
         }
 
         boolean empty() { return tokens.isEmpty(); }

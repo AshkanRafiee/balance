@@ -95,8 +95,10 @@ final class Insights {
             }
             if (!excluded.isEmpty() && BalanceData.isExcluded(excluded, BalanceData.storageKey(t.bank, t.account))) return;
             // Project at the store boundary. No bank, account, SMS fingerprints or user metadata.
-            if (t.ownTransfer() && t.countedAmount == 0) return;
-            if (t.date >= start) recent.add(new Transaction("", null, t.date, t.countedAmount, t.balance, null, null));
+            // Zero markers preserve history coverage. Estimated fees have no standalone
+            // balance evidence, so cannot corroborate a duplicate debit.
+            if (t.date >= start) recent.add(new Transaction("", null, t.date, t.countedAmount,
+                t.ownTransfer() ? null : t.balance, null, null));
             else if (recent.isEmpty() || recent.get(0).date >= start) recent.add(0, new Transaction("", t.date, 0));
         });
         return recent;
@@ -138,6 +140,7 @@ final class Insights {
                 LocalDate date = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate();
                 int age = (int) (today.toEpochDay() - date.toEpochDay());
                 oldest = Math.max(oldest, age);
+                if (t.amount == 0) return;
                 BigInteger amount = BigInteger.valueOf(t.amount).abs();
                 if (age > days) {
                     if (t.amount < 0) previous.add(t.amount, amount);

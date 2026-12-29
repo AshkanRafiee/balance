@@ -1152,6 +1152,7 @@ public final class HistoryActivity extends Activity {
                     // dropping a row here would corrupt the bracketing walk like a page-local
                     // residual calculation would.
                     final HistoryCsvExport.CombinedSource both = (movements, residuals) -> {
+                        Context localized = LocaleHelper.forSearch(app);
                         try (HistoryResidualReader.Staging staging =
                                 HistoryResidualReader.Staging.open(app)) {
                             if (!(banks.size() == 1 && banks.contains(CashStore.KEY))) {
@@ -1161,7 +1162,7 @@ public final class HistoryActivity extends Activity {
                                                 && (banks.isEmpty() || banks.contains("Zamin")))) {
                                         staging.add(transaction);
                                     }
-                                    if (exportMovementMatches(app, transaction, banks, accounts,
+                                    if (exportMovementMatches(localized, transaction, banks, accounts,
                                             activeFilter, iran, tagSelection, tokens, lookup)) {
                                         movements.accept(transaction);
                                     }
@@ -1172,14 +1173,14 @@ public final class HistoryActivity extends Activity {
                             }
                             if (includeCash) {
                                 CashStore.forEachVisible(app, transaction -> {
-                                    if (exportMovementMatches(app, transaction, banks, accounts,
+                                    if (exportMovementMatches(localized, transaction, banks, accounts,
                                             activeFilter, iran, tagSelection, tokens, lookup)) {
                                         movements.accept(transaction);
                                     }
                                 });
                             }
                             staging.emit(residual -> {
-                                if (!tagSelection.isEmpty() || !exportResidualMatches(app, residual,
+                                if (!tagSelection.isEmpty() || !exportResidualMatches(localized, residual,
                                         activeFilter, iran, tokens, lookup)) return;
                                 residuals.accept(residual);
                             }, CsvExport.STREAM_PAGE_SIZE);

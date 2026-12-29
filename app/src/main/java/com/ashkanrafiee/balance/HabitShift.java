@@ -36,7 +36,7 @@ final class HabitShift {
         for (Transaction t : recent) {
             long age = today.toEpochDay() - Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate().toEpochDay();
             oldest = Math.max(oldest, age);
-            if (age < 1 || age > 168) continue;
+            if (age < 1 || age > 168 || t.amount == 0) continue;
             int i = (int) (age - 1) / 7;
             seen[i] = true;
             if (t.amount < 0) blocks.get(i).add(t.amount);

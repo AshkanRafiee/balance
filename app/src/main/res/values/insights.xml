@@ -19,7 +19,7 @@
     <string name="insights_peak">You withdrew the most on %1$s: %2$s of the total.</string>
     <string name="insights_three">The three largest withdrawals made up %1$s of the total.</string>
     <string name="insights_sparse">Too few withdrawals to compare patterns.</string>
-    <string name="insights_scope">Includes bank texts through yesterday, including transfers. Cash and accounts excluded from your total don’t count. Excluding an Iran Zamin or Pasargad account also skips texts from that bank without an account number. Wepod counts as Pasargad.</string>
+    <string name="insights_scope">Includes bank texts through yesterday. Transfers count unless marked as likely own transfers. Cash and accounts excluded from your total don’t count. Excluding an Iran Zamin or Pasargad account also skips texts from that bank without an account number. Wepod counts as Pasargad.</string>
     <string name="insights_value">%1$s</string>
     <string name="insights_more_info">Show details</string>
     <string name="insights_less_info">Hide details</string>

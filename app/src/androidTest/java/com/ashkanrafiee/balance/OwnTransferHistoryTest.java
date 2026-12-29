@@ -135,4 +135,52 @@ public class OwnTransferHistoryTest {
             }
         }
     }
+
+    @Test public void purchaseAndPosEvidenceVetoMatching() throws Exception {
+        seed(midnight());
+        BalanceData.setDetectInternalTransfers(context, true);
+        String key = BalanceData.noteKey(new Transaction("Mellat", "111", midnight(),
+            -PRINCIPAL - FEE, 9_991_000L, "sent", null));
+        BalanceData.writeReasons(context, Collections.singletonMap(key, "خرید"));
+        assertTotals(PRINCIPAL, PRINCIPAL + FEE);
+        BalanceData.writeReasons(context, Collections.singletonMap(key, "انتقال"));
+        assertTotals(0, FEE);
+        BalanceData.writeChannels(context, Collections.singletonMap(key, "پایانه فروش"));
+        assertTotals(PRINCIPAL, PRINCIPAL + FEE);
+    }
+
+    @Test public void coverageSurvivesWithoutCountingPrincipalOrFlaggingFees() throws Exception {
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = LocalDate.now(zone);
+        long start = today.minusDays(60).atStartOfDay(zone).toInstant().toEpochMilli();
+        ArrayList<Transaction> rows = Insights.recent(today, zone, visitor -> {
+            visitor.accept(new Transaction(new Transaction("Melli", start, PRINCIPAL), 0));
+            visitor.accept(new Transaction(new Transaction("Melli", "111", midnight(),
+                -PRINCIPAL - FEE, 100_000L, "sent", null), -FEE));
+            visitor.accept(new Transaction("Melli", "111", midnight() + 60_000L,
+                -FEE, 100_000L - FEE, "other", null));
+        });
+        Insights period = Insights.summarize(today, zone, rows)[0];
+        assertTrue(period.priorCovered);
+        assertEquals(2, period.count);
+        assertEquals(BigInteger.valueOf(2 * FEE), period.withdrawals);
+        assertTrue(DebitReview.detect(rows, today, zone) == null);
+    }
+
+    @Test public void encryptedSortKeepsTimeTiesAndMatchesOutOfOrderRows() throws Exception {
+        ArrayList<Transaction> rows = new ArrayList<>();
+        OwnTransfers scan = new OwnTransfers(null, rows::add);
+        try (HistoryResidualReader.Staging stage = HistoryResidualReader.Staging.open(context)) {
+            stage.add(new Transaction("Mellat", midnight() + 1000, -PRINCIPAL));
+            stage.add(new Transaction("Saman", midnight(), PRINCIPAL));
+            stage.add(new Transaction("Blu", midnight(), -FEE));
+            stage.chronological(scan::add, null);
+            scan.flush();
+        }
+        assertEquals(3, rows.size());
+        assertEquals("Saman", rows.get(0).bank);
+        assertEquals(0, rows.get(0).countedAmount);
+        assertEquals(-FEE, rows.get(1).countedAmount);
+        assertEquals(0, rows.get(2).countedAmount);
+    }
 }
