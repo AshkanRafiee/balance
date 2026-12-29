@@ -85,6 +85,8 @@ public class MainActivity extends Activity {
     private DashboardScreen dashboard;
     private boolean smsRequested;
     private boolean onboardingPending;
+    static final String LAST_OPENED_VERSION = "last_opened_version";
+    private int upgradeFrom;
     private boolean mainResumed;
     private boolean batchingInitialDashboard;
     private boolean historyWarmPending;
@@ -112,6 +114,7 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        upgradeFrom = pendingUpgrade();
         if (state != null) {
             onboardingPending = state.getBoolean(STATE_ONBOARDING_PENDING);
             smsRequested = state.getBoolean(STATE_SMS_REQUESTED);
@@ -146,6 +149,7 @@ public class MainActivity extends Activity {
             pendingLockAction = null;
             updateSecureFlag();
             if (action != null) action.run();
+            showUpgradeNotes();
             view.ensureCommitmentSummary();
             warmHistoryWhenIdle();
         });
@@ -158,6 +162,45 @@ public class MainActivity extends Activity {
         lockOverlay.setVisibility(View.GONE);
         updateSecureFlag();
         startOnboardingIfFirstRun();
+    }
+
+    private int pendingUpgrade() {
+        var prefs = getPreferences(MODE_PRIVATE);
+        try {
+            var info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            int previous = prefs.getInt(LAST_OPENED_VERSION, 0);
+            int from = upgradeFrom(previous, info.versionCode, info.lastUpdateTime > info.firstInstallTime,
+                BalanceData.isOnboardingSeen(this));
+            if (previous == 0 && from == 0) prefs.edit().putInt(LAST_OPENED_VERSION, info.versionCode).apply();
+            return from;
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // Leave the marker untouched when the installed version is unavailable.
+        }
+        return 0;
+    }
+
+    static int upgradeFrom(int previous, int current, boolean updated, boolean onboarded) {
+        if (previous > 0) return previous < current ? previous : 0;
+        // Versions before 1.28 did not record their version. Never interrupt first-run setup.
+        return updated && onboarded ? AboutActivity.UNKNOWN_PREVIOUS : 0;
+    }
+
+    private void showUpgradeNotes() {
+        if (upgradeFrom == 0 || !hasWindowFocus() || activeDialog != null || !isResumedAndUnlocked()) return;
+        int version = ScanDiagnostics.appVersionCode(this);
+        var prefs = getPreferences(MODE_PRIVATE);
+        if (version <= 0 || prefs.getInt(LAST_OPENED_VERSION, 0) >= version) return;
+        var dialog = AboutActivity.releaseNotesDialog(this, upgradeFrom);
+        if (upgradeFrom == AboutActivity.UNKNOWN_PREVIOUS) {
+            dialog.setButton(android.app.AlertDialog.BUTTON_NEUTRAL, getString(R.string.about_earlier_releases),
+                (d, which) -> {
+                    if (activeDialog == d && isResumedAndUnlocked())
+                        showDialog(AboutActivity.releaseNotesDialog(this, 0));
+                });
+        }
+        showDialog(dialog);
+        upgradeFrom = 0;
+        prefs.edit().putInt(LAST_OPENED_VERSION, version).apply();
     }
 
     /** On a fresh install, let the guide handle SMS permission before the dashboard refreshes. */
@@ -287,6 +330,7 @@ public class MainActivity extends Activity {
             pendingLockAction = null;
             lockOverlay.showLock();
         }
+        showUpgradeNotes();
     }
 
     private String commitmentMagnitude(BigInteger amount) {
@@ -318,6 +362,7 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && view != null) view.invalidate();
+        if (hasFocus) showUpgradeNotes();
     }
 
     private void requestSms() {
@@ -774,7 +819,7 @@ public class MainActivity extends Activity {
         section.addView(row, ExpressiveUi.widthMatch(this, section.getChildCount() == 0 ? 0 : 4, 0));
     }
 
-    private boolean canUseCashUi() {
+    private boolean isResumedAndUnlocked() {
         return mainResumed && !isFinishing() && !isDestroyed()
             && !lockOverlay.isShowing()
             && (!LockManager.isEnabled(this) || !LockManager.isSessionLocked());
@@ -814,7 +859,7 @@ public class MainActivity extends Activity {
                 });
             } catch (RuntimeException e) {
                 runOnUiThread(() -> {
-                    if (activeDialog == display && canUseCashUi())
+                    if (activeDialog == display && isResumedAndUnlocked())
                         toast(R.string.cash_dashboard_load_failed);
                 });
             }
@@ -822,7 +867,7 @@ public class MainActivity extends Activity {
         check.setOnClickListener(v -> {
             boolean target = check.isChecked();
             check.setChecked(!target);
-            if (cashBusy || !canUseCashUi()) return;
+            if (cashBusy || !isResumedAndUnlocked()) return;
             cashBusy = true;
             check.setEnabled(false);
             CASH_WORKER.execute(() -> {
@@ -831,7 +876,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         cashBusy = false;
                         if (activeDialog != display) return;
-                        if (!canUseCashUi()) {
+                        if (!isResumedAndUnlocked()) {
                             check.setEnabled(true);
                             return;
                         }
@@ -850,7 +895,7 @@ public class MainActivity extends Activity {
                         cashBusy = false;
                         if (activeDialog != display) return;
                         check.setEnabled(true);
-                        if (canUseCashUi()) toast(R.string.cash_dashboard_load_failed);
+                        if (isResumedAndUnlocked()) toast(R.string.cash_dashboard_load_failed);
                     });
                 }
             });
@@ -881,7 +926,7 @@ public class MainActivity extends Activity {
     }
 
     private void openCashRelatedHistory(boolean cashOnly) {
-        if (!canUseCashUi()) return;
+        if (!isResumedAndUnlocked()) return;
         Intent history = new Intent(this, HistoryActivity.class);
         if (cashOnly) {
             // The all-accounts warmup cannot satisfy a Cash-only request and shares its store lock.
@@ -892,11 +937,11 @@ public class MainActivity extends Activity {
     }
 
     private void addCashTransaction() {
-        if (cashBusy || view.cash == null || !canUseCashUi()) return;
+        if (cashBusy || view.cash == null || !isResumedAndUnlocked()) return;
         HistoryWarmup.cancelWarm();
         if (cashEditor == null) {
             cashEditor = new CashTransactionEditor(this, () -> {
-                if (canUseCashUi()) reloadCashBalance();
+                if (isResumedAndUnlocked()) reloadCashBalance();
             }, () -> {}, () -> view.hidden);
         }
         cashEditor.showNew();
@@ -912,7 +957,7 @@ public class MainActivity extends Activity {
     }
 
     private void adjustCashBalanceDialog() {
-        if (cashBusy || view.cash == null || !canUseCashUi()) return;
+        if (cashBusy || view.cash == null || !isResumedAndUnlocked()) return;
         LinearLayout body = ExpressiveUi.column(this);
         body.setPadding(dp(24), dp(12), dp(24), 0);
         body.addView(ExpressiveUi.label(this, getString(R.string.cash_dashboard_adjust_message),
@@ -948,7 +993,7 @@ public class MainActivity extends Activity {
         showDialog(dialog);
         View save = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
         save.setOnClickListener(v -> {
-            if (cashBusy || !canUseCashUi()) return;
+            if (cashBusy || !isResumedAndUnlocked()) return;
             Long parsed = CashStore.parseAmount(this, amount.getText().toString());
             if (parsed == null) {
                 amount.setError(getString(R.string.cash_dashboard_amount_error));
@@ -970,7 +1015,7 @@ public class MainActivity extends Activity {
     }
 
     private void changeCash(Runnable write, Consumer<Boolean> onComplete) {
-        if (cashBusy || !canUseCashUi()) return;
+        if (cashBusy || !isResumedAndUnlocked()) return;
         cashBusy = true;
         int epoch = cashUiEpoch;
         Context app = getApplicationContext();
@@ -997,7 +1042,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 cashBusy = false;
                 if (isFinishing() || isDestroyed()) return;
-                if (showFailure && canUseCashUi()) toast(R.string.cash_dashboard_save_failed);
+                if (showFailure && isResumedAndUnlocked()) toast(R.string.cash_dashboard_save_failed);
                 if (onComplete != null) onComplete.accept(success);
             });
             if (saved) BalanceWidgetProvider.push(app);
@@ -2382,7 +2427,7 @@ public class MainActivity extends Activity {
                 }
             });
             card.setOnLongClickListener(v -> {
-                if (canUseCashUi()) view.copyBalance(getString(R.string.cash_label),
+                if (isResumedAndUnlocked()) view.copyBalance(getString(R.string.cash_label),
                     BigInteger.valueOf(cash.amount), true);
                 return true;
             });

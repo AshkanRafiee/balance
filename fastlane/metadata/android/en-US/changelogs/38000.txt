@@ -1,4 +1,4 @@
-- Transfer detection is on by default. History crosses out both withdrawal and deposit. Totals and insights skip both. Estimated fees still count as spending. Balances stay unchanged.
+- New: transfers between your accounts are detected by default. History crosses out both amounts. Totals and insights skip them. Estimated fees count as spending. Balances stay unchanged.
 - Matches can be wrong or missed. In Display, turn off “Detect transfers between my accounts” to count both again.
 - Opt into experimental Bank insights in Display. It runs on your phone and shows amounts hidden on the dashboard.
 - What’s new opens after updates. Read the last 10 releases offline in About.

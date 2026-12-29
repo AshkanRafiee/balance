@@ -310,6 +310,32 @@ public final class DashboardUiTest {
         }
     }
 
+    @Test public void upgradeShowsOnlyMissedReleasesOnce() {
+        launch();
+        scenario.onActivity(activity -> activity.getPreferences(Context.MODE_PRIVATE).edit()
+            .putInt(MainActivity.LAST_OPENED_VERSION, 36003).apply());
+        scenario.recreate();
+        await(() -> {
+            boolean[] showing = {false};
+            scenario.onActivity(a -> showing[0] = activeDialog(a) != null);
+            return showing[0];
+        }, 5_000);
+        scenario.onActivity(activity -> {
+            AlertDialog dialog = activeDialog(activity);
+            TextView notes = dialog.findViewById(android.R.id.message);
+            String text = notes.getText().toString();
+            assertTrue(text.contains(ScanDiagnostics.appVersion(activity)));
+            assertTrue(text.contains("1.27.0"));
+            assertTrue(text.contains("1.26.4"));
+            assertFalse(text.contains("1.26.3"));
+            assertEquals(ScanDiagnostics.appVersionCode(activity), activity.getPreferences(Context.MODE_PRIVATE)
+                .getInt(MainActivity.LAST_OPENED_VERSION, 0));
+            dialog.dismiss();
+        });
+        scenario.recreate();
+        scenario.onActivity(activity -> assertTrue(activeDialog(activity) == null));
+    }
+
     @Test public void transfersDefaultOnAndRequireConfirmationForBothChanges() {
         var prefs = context.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
         String key = BalanceData.KEY_DETECT_INTERNAL_TRANSFERS;

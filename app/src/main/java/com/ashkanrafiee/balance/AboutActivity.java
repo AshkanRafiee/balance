@@ -290,23 +290,29 @@ public final class AboutActivity extends Activity {
     private void showReleaseNotes() {
         if (isFinishing() || isDestroyed()
                 || (LockManager.isEnabled(this) && LockManager.isSessionLocked())) return;
-        showDialog(new AlertDialog.Builder(this)
+        showDialog(releaseNotesDialog(this, 0));
+    }
+
+    static AlertDialog releaseNotesDialog(Activity activity, int previous) {
+        return new AlertDialog.Builder(activity)
             .setTitle(R.string.about_whats_new)
-            .setMessage(readReleaseNotes())
-            .setPositiveButton(R.string.about_whats_new_close, null)
-            .create());
+            .setMessage(readReleaseNotes(activity, previous))
+            .setPositiveButton(R.string.about_whats_new_close, null).create();
     }
 
     AlertDialog activeDialogForTest() {
         return activeDialog;
     }
 
-    private CharSequence readReleaseNotes() {
+    static final int UNKNOWN_PREVIOUS = -1;
+
+    private static CharSequence readReleaseNotes(Activity activity, int previous) {
+        Resources resources = activity.getResources();
         SpannableStringBuilder notes = new SpannableStringBuilder();
         BidiFormatter bidi = BidiFormatter.getInstance(
-            getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+            resources.getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                getResources().openRawResource(R.raw.release_notes), StandardCharsets.UTF_8))) {
+                resources.openRawResource(R.raw.release_notes), StandardCharsets.UTF_8))) {
             String line;
             boolean paragraphBreak = false;
             while ((line = reader.readLine()) != null) {
@@ -317,9 +323,12 @@ public final class AboutActivity extends Activity {
                 }
                 if (notes.length() == 0 || line.startsWith("## ")) {
                     boolean installed = notes.length() == 0;
-                    if (!installed) notes.append("\n\n");
-                    String version = installed ? appVersion() : line.substring(3);
-                    notes.append(getString(R.string.about_whats_new_in_version,
+                    String version = installed ? ScanDiagnostics.appVersion(activity) : line.substring(3);
+                    if (!installed) {
+                        if (previous == UNKNOWN_PREVIOUS || version.equals(previousVersion(previous))) break;
+                        notes.append("\n\n");
+                    }
+                    notes.append(activity.getString(R.string.about_whats_new_in_version,
                         bidi.unicodeWrap(version, TextDirectionHeuristics.LTR)),
                         new StyleSpan(Typeface.BOLD), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
                     paragraphBreak = false;
@@ -330,7 +339,7 @@ public final class AboutActivity extends Activity {
                 int start = notes.length();
                 notes.append(bullet ? line.substring(2) : line);
                 if (bullet) {
-                    notes.setSpan(new BulletSpan(dp(8)), start, notes.length(),
+                    notes.setSpan(new BulletSpan(ExpressiveUi.dp(activity, 8)), start, notes.length(),
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
                 paragraphBreak = false;
@@ -339,7 +348,12 @@ public final class AboutActivity extends Activity {
             Log.w(TAG, "Could not read bundled release notes", e);
             notes.clear();
         }
-        return notes.length() > 0 ? notes : getString(R.string.about_whats_new_unavailable);
+        return notes.length() > 0 ? notes : activity.getString(R.string.about_whats_new_unavailable);
+    }
+
+    // Same 1.x version codes as GenerateReleaseNotes.
+    private static String previousVersion(int code) {
+        return "1." + (code / 1000 - 10) + "." + (code % 1000);
     }
 
     /** Hidden diagnostics menu: currently only the expand-everything history switch, which is

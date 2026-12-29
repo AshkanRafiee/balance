@@ -38,6 +38,18 @@ time printed in the message from when the phone received it. If the bank event
 time is unknown, Balance may use SMS arrival instead. Older or restored figures
 can lack a source, and Balance does not pick one when several messages match.
 
+### Transfers between your accounts
+
+Balance looks for matching withdrawals and deposits by default, including
+in older history and accounts excluded from the dashboard total. History
+crosses out both amounts and labels what it leaves out of daily income and
+spending. Any estimated fee shown separately still counts as spending.
+Your transactions and balances stay unchanged.
+
+Balance may miss a transfer or pair unrelated transactions. To count both
+entries again, turn off **Display → Detect transfers between my accounts**
+and confirm. You can turn detection back on at any time.
+
 ### What “Unaccounted” means
 
 An **Unaccounted** row is the net change between two reported balances minus
@@ -164,3 +176,12 @@ or recover history from missing SMS.
 Use **Display** to choose Persian or English, Persian or Gregorian dates,
 theme and amount units. One toman is ten rials. A custom unit name only labels
 the stored rial amount; it does not apply a currency conversion.
+
+Enable **Show Bank insights (experimental)** to compare months and weeks.
+Insights skips excluded accounts and shows amounts even when you hide them
+on the dashboard.
+
+After an update, **What’s new** shows releases since your last recorded
+version, up to 10 releases. If the previous version is unknown, it shows
+the latest changes first. **About → What’s new** always opens the full
+bundled list offline.

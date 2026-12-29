@@ -32,6 +32,15 @@ import java.util.stream.Collectors;
 
 @RunWith(AndroidJUnit4.class)
 public class AboutReleaseNotesTest {
+    @Test public void onlyUpgradesShowNotes() {
+        assertEquals(0, MainActivity.upgradeFrom(0, 38000, false, false));
+        assertEquals(0, MainActivity.upgradeFrom(0, 38000, true, false));
+        assertEquals(0, MainActivity.upgradeFrom(38000, 38000, true, true));
+        assertEquals(0, MainActivity.upgradeFrom(38000, 37000, true, true));
+        assertEquals(37000, MainActivity.upgradeFrom(37000, 38000, true, true));
+        assertEquals(AboutActivity.UNKNOWN_PREVIOUS, MainActivity.upgradeFrom(0, 38000, true, true));
+    }
+
     @Test public void opensInstalledVersionNotesInBothLanguagesAndCloses() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String originalLanguage = LocaleHelper.currentTag(context);
