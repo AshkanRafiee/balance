@@ -279,6 +279,8 @@
     <string name="settings_detect_transfers">تشخیص انتقال وجه بین حساب‌های خودم</string>
     <string name="settings_detect_transfers_warning">با فعال کردن این گزینه، برنامه انتقال‌های بین حساب‌های شما را شناسایی می‌کند و کارمزد بانکی را بر اساس مبلغ انتقال، حتی برای مبالغ بالا، تخمین می‌زند. ممکن است بعضی انتقال‌ها را تشخیص ندهد یا تراکنش‌های نامرتبط را به اشتباه انتقال وجه بداند.\n\nانتقال‌های احتمالی در تاریخچه برچسب می‌خورند. در مجموع‌های تاریخچه و تحلیل بانکی، مبلغ انتقال کنار گذاشته می‌شود اما کارمزد تخمینی هزینه محسوب می‌شود. موجودی حساب‌ها تغییر نمی‌کند.</string>
     <string name="settings_detect_transfers_enable">فعال‌سازی تشخیص</string>
+    <string name="settings_detect_transfers_disable_warning">با غیرفعال کردن تشخیص، برچسب‌های خودکار انتقال وجه دیگر در تاریخچه نمایش داده نمی‌شوند. در مجموع‌های تاریخچه و تحلیل بانکی، دوباره کل مبلغ برداشت به‌عنوان هزینه و مبلغ واریز به‌عنوان درآمد محاسبه می‌شود.\n\nتراکنش‌ها و موجودی حساب‌هایتان تغییر نمی‌کنند.</string>
+    <string name="settings_detect_transfers_disable">غیرفعال‌سازی تشخیص</string>
     <string name="commitments_mark_paid">ثبت پرداخت</string>
     <string name="commitments_mark_received">ثبت دریافت</string>
     <string name="commitments_undo">لغو ثبت</string>

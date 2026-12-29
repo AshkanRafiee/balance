@@ -681,14 +681,7 @@ public class MainActivity extends Activity {
         detectTransfers.setText(R.string.settings_detect_transfers);
         detectTransfers.setMinHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
         detectTransfers.setChecked(BalanceData.getDetectInternalTransfers(this));
-        detectTransfers.setOnClickListener(v -> {
-            if (!detectTransfers.isChecked()) {
-                BalanceData.setDetectInternalTransfers(this, false);
-                return;
-            }
-            detectTransfers.setChecked(false);
-            confirmTransferDetection(detectTransfers);
-        });
+        detectTransfers.setOnClickListener(v -> confirmTransferDetection(detectTransfers));
         historySettings.addView(detectTransfers, ExpressiveUi.widthMatch(this, 0, 0));
 
         ScrollView displayScroll = new ScrollView(this);
@@ -716,14 +709,18 @@ public class MainActivity extends Activity {
 
     // Keep Display open so pending custom currency edits survive cancellation.
     private void confirmTransferDetection(CheckBox check) {
+        boolean enable = check.isChecked();
+        check.setChecked(!enable);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
             .setTitle(R.string.settings_detect_transfers)
-            .setMessage(R.string.settings_detect_transfers_warning)
+            .setMessage(enable ? R.string.settings_detect_transfers_warning
+                : R.string.settings_detect_transfers_disable_warning)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.settings_detect_transfers_enable, (d, w) -> {
+            .setPositiveButton(enable ? R.string.settings_detect_transfers_enable
+                : R.string.settings_detect_transfers_disable, (d, w) -> {
                 if (transferConfirmation != d || !check.isAttachedToWindow()) return;
-                BalanceData.setDetectInternalTransfers(this, true);
-                check.setChecked(true);
+                BalanceData.setDetectInternalTransfers(this, enable);
+                check.setChecked(enable);
             }).create();
         transferConfirmation = dialog;
         dialog.setOnDismissListener(d -> {
