@@ -25,8 +25,7 @@ import java.time.format.TextStyle;
 import java.util.Locale;
 
 public final class InsightsActivity extends Activity {
-    private LinearLayout body, weekly;
-    private RadioGroup periods;
+    private LinearLayout body;
     private int days = 28;
     private LockOverlay lock;
     private boolean resumed, loading, scanNeeded, scanning;
@@ -77,32 +76,9 @@ public final class InsightsActivity extends Activity {
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(bar, ExpressiveUi.widthMatch(this, 0, 12));
         ScrollView scroll = new ScrollView(this);
-        LinearLayout content = ExpressiveUi.column(this);
         if (state != null) days = state.getInt("days", 28);
-        periods = new RadioGroup(this);
-        periods.setVisibility(View.GONE);
-        periods.setOrientation(LinearLayout.HORIZONTAL);
-        for (int length : new int[]{28, 56, 84}) {
-            RadioButton option = new RadioButton(this);
-            option.setId(View.generateViewId());
-            option.setText(getString(R.string.insights_weeks_count, length / 7));
-            option.setTextColor(color(R.color.fg));
-            option.setMinHeight(dp(48));
-            periods.addView(option, new RadioGroup.LayoutParams(0, -2, 1));
-            option.setChecked(days == length);
-            option.setOnCheckedChangeListener((button, checked) -> {
-                if (checked && days != length) {
-                    days = length;
-                    if (summaries != null) renderWeeks();
-                }
-            });
-        }
         body = ExpressiveUi.column(this);
-        content.addView(body);
-        content.addView(periods, ExpressiveUi.widthMatch(this, 0, 8));
-        weekly = ExpressiveUi.column(this);
-        content.addView(weekly);
-        scroll.addView(content);
+        scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         host.addView(root);
         lock = new LockOverlay(this);
@@ -154,8 +130,6 @@ public final class InsightsActivity extends Activity {
         generation++;
         BalanceData.removeHistoryListener(changed);
         body.removeAllViews();
-        weekly.removeAllViews();
-        periods.setVisibility(View.GONE);
         if (LockManager.isEnabled(this)) LockManager.scheduleLock(this);
         super.onPause();
     }
@@ -169,8 +143,6 @@ public final class InsightsActivity extends Activity {
     private void refresh() {
         if (!resumed || isFinishing() || locked()) return;
         body.removeAllViews();
-        weekly.removeAllViews();
-        periods.setVisibility(View.GONE);
         if (scanning || scanNeeded) {
             showProgress(R.string.insights_updating_history);
             if (!scanning && !loading) startHistoryScan();
@@ -179,7 +151,7 @@ public final class InsightsActivity extends Activity {
         if (summaries != null && summaries.periods[0].today.equals(LocalDate.now())) {
             render();
             if (scanWarning == R.string.insights_saved_only) {
-                body.addView(ExpressiveUi.label(this, getString(scanWarning), 15, color(R.color.fg)),
+                body.addView(ExpressiveUi.label(this, getString(scanWarning), 16, color(R.color.warn)),
                     0, ExpressiveUi.widthMatch(this, 0, 12));
             } else if (scanWarning != 0) {
                 TextView retry = ExpressiveUi.button(this, getString(scanWarning), false);
@@ -285,15 +257,17 @@ public final class InsightsActivity extends Activity {
     private LinearLayout section(LinearLayout parent, int title, Object... args) {
         LinearLayout card = ExpressiveUi.card(this, color(R.color.panel), ExpressiveUi.RADIUS_CARD, 18);
         TextView heading = ExpressiveUi.heading(this, getString(title, args), 20);
+        heading.setTextColor(color(R.color.expressive_primary));
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         card.addView(heading);
-        parent.addView(card, ExpressiveUi.widthMatch(this, 0, 12));
+        parent.addView(card, ExpressiveUi.widthMatch(this, 0, 16));
         return card;
     }
 
     void line(LinearLayout parent, String text) {
-        parent.addView(ExpressiveUi.label(this, text, 15, color(R.color.fg)),
-            ExpressiveUi.widthMatch(this, 8, 0));
+        TextView label = ExpressiveUi.label(this, text, 16, color(R.color.fg));
+        label.setLineSpacing(0, 1.1f);
+        parent.addView(label, ExpressiveUi.widthMatch(this, 8, 0));
     }
 
     String date(LocalDate date) {
@@ -314,15 +288,22 @@ public final class InsightsActivity extends Activity {
 
     private String money(BigInteger value) { return amount(R.string.insights_value, value); }
 
-    private void highlight(LinearLayout card, String text) {
-        TextView value = ExpressiveUi.heading(this, text, 23);
-        value.setTextColor(color(R.color.expressive_primary));
-        card.addView(value, ExpressiveUi.widthMatch(this, 8, 0));
+    private void highlight(LinearLayout card, String text, int direction, int size) {
+        TextView value = ExpressiveUi.heading(this, text, size);
+        value.setTextColor(color(direction > 0 ? R.color.history_dep_fg
+            : direction < 0 ? R.color.history_wit_fg : R.color.fg));
+        card.addView(value, ExpressiveUi.widthMatch(this, 12, 0));
     }
 
     private void note(LinearLayout card, int text) {
-        card.addView(ExpressiveUi.label(this, getString(text), 14, color(R.color.muted)),
-            ExpressiveUi.widthMatch(this, 10, 0));
+        TextView note = ExpressiveUi.label(this, getString(text), 15, color(R.color.muted));
+        note.setLineSpacing(0, 1.1f);
+        card.addView(note, ExpressiveUi.widthMatch(this, 10, 0));
+    }
+
+    private void partial(LinearLayout card) {
+        card.addView(ExpressiveUi.label(this, getString(R.string.insights_partial), 16, color(R.color.warn)),
+            ExpressiveUi.widthMatch(this, 8, 0));
     }
 
     private void monthOverview() {
@@ -334,9 +315,9 @@ public final class InsightsActivity extends Activity {
         } else {
             line(card, range(current.start, current.days));
             if (current.count == 0) line(card, getString(R.string.insights_empty));
-            else highlight(card, money(current.withdrawals));
+            else highlight(card, money(current.withdrawals), -current.withdrawals.signum(), 24);
             MonthComparison.Pair pair = months.toDate;
-            if (!current.covered) line(card, getString(R.string.insights_partial));
+            if (!current.covered) partial(card);
             else if (pair.previous.covered && pair.previous.count > 0 && pair.current.count > 0) {
                 if (pair.current.days < current.days) {
                     line(card, getString(R.string.insights_short_month, range(pair.current.start, pair.current.days),
@@ -344,7 +325,7 @@ public final class InsightsActivity extends Activity {
                 }
                 line(card, getString(R.string.insights_then, range(pair.previous.start, pair.previous.days),
                     money(pair.previous.withdrawals)));
-                line(card, difference(pair));
+                difference(card, pair);
             }
         }
         note(card, R.string.insights_scope);
@@ -356,18 +337,19 @@ public final class InsightsActivity extends Activity {
         return CalDate.monthName(d.month, iran, LocaleHelper.isPersian(this));
     }
 
-    private String difference(MonthComparison.Pair months) {
+    private void difference(LinearLayout card, MonthComparison.Pair months) {
         BigInteger change = months.current.withdrawals.subtract(months.previous.withdrawals);
         int label = change.signum() == 0 ? R.string.insights_same
             : change.signum() > 0 ? R.string.insights_more : R.string.insights_less;
-        return getString(label, monthName(months.current.start), monthName(months.previous.start), money(change.abs()));
+        highlight(card, getString(label, monthName(months.current.start), monthName(months.previous.start),
+            money(change.abs())), -change.signum(), 18);
     }
 
     private void completedMonths() {
         MonthComparison.Pair months = summaries.months.complete;
         LinearLayout card = section(body, R.string.insights_months);
         boolean compare = months.previous.covered && months.previous.count > 0 && months.current.count > 0;
-        if (compare) highlight(card, difference(months));
+        if (compare) difference(card, months);
         BigInteger max = months.current.withdrawals.max(months.previous.withdrawals)
             .max(months.current.deposits).max(months.previous.deposits).max(BigInteger.ONE);
         for (MonthComparison.Period m : new MonthComparison.Period[]{months.current, months.previous}) {
@@ -377,12 +359,12 @@ public final class InsightsActivity extends Activity {
                 line(card, getString(R.string.insights_empty));
                 continue;
             }
-            if (!m.covered) line(card, getString(R.string.insights_partial));
-            line(card, amount(R.string.insights_out, m.withdrawals));
+            if (!m.covered) partial(card);
+            highlight(card, amount(R.string.insights_out, m.withdrawals), -m.withdrawals.signum(), 17);
             bar(card, (float) (m.withdrawals.doubleValue() / max.doubleValue()), R.color.history_wit_fg);
-            line(card, amount(R.string.insights_in, m.deposits));
+            highlight(card, amount(R.string.insights_in, m.deposits), m.deposits.signum(), 17);
             bar(card, (float) (m.deposits.doubleValue() / max.doubleValue()), R.color.history_dep_fg);
-            line(card, balanceChange(m.deposits, m.withdrawals));
+            highlight(card, balanceChange(m.deposits, m.withdrawals), m.deposits.compareTo(m.withdrawals), 17);
         }
     }
 
@@ -410,17 +392,55 @@ public final class InsightsActivity extends Activity {
         if (summaries.shift != null) summaries.shift.add(this, body);
         if (summaries.effect != null) summaries.effect.add(this, body);
         completedMonths();
-        periods.setVisibility(View.VISIBLE);
-        renderWeeks();
+        weeks();
     }
 
-    private void renderWeeks() {
+    private void weeks() {
+        LinearLayout card = section(body, R.string.insights_weeks);
+        RadioGroup periods = new RadioGroup(this);
+        LinearLayout total = ExpressiveUi.column(this);
+        LinearLayout weekly = ExpressiveUi.column(this);
+        card.addView(periods, ExpressiveUi.widthMatch(this, 8, 0));
+        card.addView(total);
+        body.addView(weekly);
+        int widest = 0;
+        for (int length : new int[]{28, 56, 84}) {
+            RadioButton option = new RadioButton(this);
+            option.setId(View.generateViewId());
+            option.setText(getString(R.string.insights_weeks_count, length / 7));
+            option.setTextColor(color(R.color.fg));
+            option.setMinHeight(dp(48));
+            option.measure(0, 0);
+            widest = Math.max(widest, option.getMeasuredWidth());
+            periods.addView(option, new RadioGroup.LayoutParams(-1, -2));
+            option.setChecked(days == length);
+            option.setOnCheckedChangeListener((button, checked) -> {
+                if (checked && days != length && summaries != null) {
+                    days = length;
+                    renderWeeks(total, weekly);
+                }
+            });
+        }
+        int rowWidth = widest * periods.getChildCount();
+        periods.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            boolean fits = r - l >= rowWidth;
+            int orientation = fits ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL;
+            if (periods.getOrientation() == orientation) return;
+            periods.setOrientation(orientation);
+            for (int i = 0; i < periods.getChildCount(); i++) {
+                periods.getChildAt(i).setLayoutParams(new RadioGroup.LayoutParams(fits ? 0 : -1, -2, fits ? 1 : 0));
+            }
+        });
+        renderWeeks(total, weekly);
+    }
+
+    private void renderWeeks(LinearLayout total, LinearLayout weekly) {
+        total.removeAllViews();
         weekly.removeAllViews();
         Insights data = summaries.periods[days / 28 - 1];
-        LinearLayout total = section(weekly, R.string.insights_weeks);
         LocalDate start = data.today.minusDays(data.days);
         line(total, range(start, data.days));
-        if (!data.currentCovered) line(total, getString(R.string.insights_partial));
+        if (!data.currentCovered) partial(total);
         if (data.count == 0) {
             line(total, getString(R.string.insights_empty));
         } else {
@@ -472,7 +492,7 @@ public final class InsightsActivity extends Activity {
                 int timing = f.maxGap <= 8 ? R.string.insights_weekly : f.maxGap <= 15
                     ? R.string.insights_fortnight : R.string.insights_monthly;
                 highlight(repeats, amount(f.amount.signum() > 0 ? R.string.insights_credit : R.string.insights_debit,
-                    f.amount.abs()));
+                    f.amount.abs()), f.amount.signum(), 19);
                 line(repeats, getString(R.string.insights_seen, getString(timing), f.count, date(f.latest)));
                 String next = f.nextStart.equals(f.nextEnd) ? date(f.nextStart)
                     : getString(R.string.insights_range, date(f.nextStart), date(f.nextEnd));
