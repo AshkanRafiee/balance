@@ -136,6 +136,18 @@ public class OwnTransferHistoryTest {
         }
     }
 
+    @Test public void generatedLabelsAndFeeAreSearchableAndInvalidateWarmResults() throws Exception {
+        seed(midnight());
+        HistoryReader.RevisionStamp before = HistoryReader.RevisionStamp.current(context, false);
+        BalanceData.setDetectInternalTransfers(context, true);
+        assertFalse(before.sameData(HistoryReader.RevisionStamp.current(context, false)));
+        String label = LocaleHelper.forSearch(context).getString(R.string.likely_own_transfer);
+        assertHistory(new HistoryReader.Request(false, 1, (String) null, null,
+            HistoryActivity.Filter.ALL, label, null, null, 0, 0), 2, 0, -FEE);
+        assertHistory(new HistoryReader.Request(false, 1, (String) null, null,
+            HistoryActivity.Filter.ALL, label + " 9000", null, null, 0, 0), 1, 0, -FEE);
+    }
+
     @Test public void purchaseAndPosEvidenceVetoMatching() throws Exception {
         seed(midnight());
         BalanceData.setDetectInternalTransfers(context, true);

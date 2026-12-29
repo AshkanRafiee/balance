@@ -281,6 +281,38 @@ public final class DashboardUiTest {
         });
     }
 
+    @Test public void transfersRequireConfirmationEveryTimeTheyAreEnabled() {
+        boolean original = BalanceData.getDetectInternalTransfers(context);
+        BalanceData.setDetectInternalTransfers(context, false);
+        try {
+            launch();
+            scenario.onActivity(activity -> openDashboardDialog(activity, R.string.footer_display));
+            for (int button : new int[]{AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_POSITIVE}) {
+                scenario.onActivity(activity -> {
+                    View root = activeDialog(activity).getWindow().getDecorView();
+                    CheckBox toggle = (CheckBox) findText(root, activity.getString(R.string.settings_detect_transfers));
+                    assertFalse(toggle.isChecked());
+                    toggle.performClick();
+                    assertFalse(toggle.isChecked());
+                    assertFalse(BalanceData.getDetectInternalTransfers(activity));
+                    AlertDialog warning = dialogField(activity, "transferConfirmation");
+                    assertTrue(hasText(warning.getWindow().getDecorView(),
+                        activity.getString(R.string.settings_detect_transfers_warning)));
+                    warning.getButton(button).performClick();
+                });
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertEquals(button == AlertDialog.BUTTON_POSITIVE, BalanceData.getDetectInternalTransfers(context));
+            }
+            scenario.onActivity(activity -> {
+                View root = activeDialog(activity).getWindow().getDecorView();
+                findText(root, activity.getString(R.string.settings_detect_transfers)).performClick();
+                assertFalse(BalanceData.getDetectInternalTransfers(activity));
+            });
+        } finally {
+            BalanceData.setDetectInternalTransfers(context, original);
+        }
+    }
+
     @Test public void displayKeepsImmediateChoicesAndSavesCustomCurrencyOnlyOnOk() {
         launch();
         scenario.onActivity(activity -> {
@@ -605,8 +637,12 @@ public final class DashboardUiTest {
     }
 
     private static android.app.AlertDialog activeDialog(MainActivity activity) {
+        return dialogField(activity, "activeDialog");
+    }
+
+    private static AlertDialog dialogField(MainActivity activity, String name) {
         try {
-            java.lang.reflect.Field field = MainActivity.class.getDeclaredField("activeDialog");
+            java.lang.reflect.Field field = MainActivity.class.getDeclaredField(name);
             field.setAccessible(true);
             return (android.app.AlertDialog) field.get(activity);
         } catch (ReflectiveOperationException error) {

@@ -5538,8 +5538,11 @@ public final class HistoryActivity extends Activity {
     /** Cash rows display fractional Toman; bank rows keep their whole-Toman format. */
     static String transactionSearchAmount(Context context, boolean toman, boolean persian,
             Transaction transaction) {
-        return CashStore.isCash(transaction) ? cashSearchAmount(context, transaction.amount)
-            : CurrencyHelper.amount(toman, persian, transaction.amount);
+        if (CashStore.isCash(transaction)) return cashSearchAmount(context, transaction.amount);
+        String amount = CurrencyHelper.amount(toman, persian, transaction.amount);
+        if (!transaction.ownTransfer() || transaction.countedAmount == 0) return amount;
+        return amount + " " + -transaction.countedAmount + " " + context.getString(
+            R.string.transfer_fee_counted, CurrencyHelper.amount(toman, persian, transaction.countedAmount));
     }
 
     private static String cashSearchAmount(Context context, long amount) {
