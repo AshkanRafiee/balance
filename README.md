@@ -55,7 +55,9 @@ Make it yours with **Persian or English**, Persian or Gregorian calendars, Toman
 
 Balance needs **SMS access** to read supported messages. It does not connect to your bank: missing messages can leave gaps, and the latest SMS balance may not be your current balance. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad. Android restrictions can delay reminders.
 
-Bank insights opens with amounts visible, even when dashboard balances are hidden. It runs on your device and includes transfers. Excluded accounts stay in History but don’t count toward insights. For Iran Zamin and Pasargad (including Wepod), excluding an account also skips that bank’s texts without an account number. Past patterns cannot guarantee what you can afford.
+Transfers count by default. In **Display**, you can turn on detection of transfers between your own accounts. Both entries stay marked in History. Transaction totals and Bank insights skip the transferred amount but count any small fee included in the withdrawal as spending. Matches can be wrong or missed.
+
+Bank insights runs on your device and shows amounts even when dashboard balances are hidden. Excluded accounts stay in History but don’t count toward insights. For Iran Zamin and Pasargad (including Wepod), excluding an account also skips that bank’s texts without an account number. Past patterns cannot guarantee what you can afford.
 
 Android 17 can delay access to certain types of one-time code messages for three hours. Balance picks them up on the next refresh after they become available.
 
