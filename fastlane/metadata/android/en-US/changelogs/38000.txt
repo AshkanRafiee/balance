@@ -1,0 +1,3 @@
+Bank insights now compares months and weeks, highlights recurring payments and shows how much money you needed each week. Check how a purchase or a late deposit would have affected past weeks.
+
+Analysis stays on your device. Accounts excluded from your total stay out of insights. Opening insights shows amounts even when dashboard balances are hidden.
