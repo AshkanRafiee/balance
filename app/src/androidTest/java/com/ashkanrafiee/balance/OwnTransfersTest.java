@@ -1,11 +1,56 @@
 package com.ashkanrafiee.balance;
 
 import static org.junit.Assert.*;
+import static com.ashkanrafiee.balance.TransferFees.Route.*;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
 
 public class OwnTransfersTest {
+    private static final long RATES = Instant.parse("2026-08-14T20:30:00Z").toEpochMilli();
+    private static final long LIMITS = Instant.parse("2026-11-08T20:30:00Z").toEpochMilli();
+
+    private static void ceiling(TransferFees.Route route, long principal, long maximum) {
+        assertTrue(TransferFees.accepts(LIMITS, principal, maximum, route));
+        assertFalse(TransferFees.accepts(LIMITS, principal, maximum + 1, route));
+    }
+
+    @Test public void singleTransferTariffsInRials() {
+        ceiling(CARD, 10_000_000, 11_000);
+        ceiling(CARD, 10_000_001, 14_500);
+        ceiling(CARD, 150_000_000, 60_000);
+        assertFalse(TransferFees.accepts(LIMITS, 150_000_001, 60_000, CARD));
+        ceiling(PAYA, 100_000, 4_000);
+        ceiling(PAYA, 500_000_000, 50_000);
+        ceiling(PAYA, 2_000_000_000, 120_000);
+        ceiling(PAYA, 5_000_000_000L, 160_000);
+        ceiling(POL, 1_000_000, 8_000);
+        ceiling(POL, 2_000_000_000, 400_000);
+        ceiling(POL, 3_000_000_000L, 640_000);
+        ceiling(SATNA, 2_000_000_000, 440_000);
+        ceiling(SATNA, Long.MAX_VALUE, 540_000);
+        assertTrue(TransferFees.accepts(RATES - 1, 2_000_000_000, 375_000, SATNA));
+        assertFalse(TransferFees.accepts(LIMITS, 2_000_000_001, 0, POL, true));
+        assertFalse(TransferFees.accepts(LIMITS, 2_000_000_000, 440_000, UNKNOWN, true));
+        assertFalse(TransferFees.accepts(LIMITS, 3_000_000_001L, 0, PAYA, true));
+        assertFalse(TransferFees.accepts(LIMITS, 1_999_999_999, 300_000, SATNA));
+        assertFalse(TransferFees.accepts(LIMITS, 3_000_000_001L, 600_000, UNKNOWN));
+    }
+
+    @Test public void tariffChangesFollowDebitMidnightInTehran() throws Exception {
+        long principal = 2_000_000_000L;
+        Transaction credit = row("Melli", "1", RATES - 1, principal);
+        unchanged(credit, row("Blu", "2", RATES - 1, -principal - 400_000));
+        assertEquals(-400_000, scan(credit, row("Blu", "2", RATES, -principal - 400_000))
+            .get(1).countedAmount);
+        assertFalse(TransferFees.accepts(LIMITS - 1, principal, 400_000, POL));
+        assertTrue(TransferFees.accepts(LIMITS, principal, 400_000, POL));
+        unchanged(row("Melli", "1", LIMITS, principal), row("Blu", "2", LIMITS, -principal - 600_000));
+        assertEquals(-600_000, scan(row("Melli", "1", LIMITS, 3_000_000_000L),
+            row("Blu", "2", LIMITS, -3_000_600_000L)).get(1).countedAmount);
+    }
+
     private static Transaction row(String bank, String account, long date, long amount) {
         return new Transaction(bank, account, date, amount, null);
     }

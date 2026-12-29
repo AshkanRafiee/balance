@@ -148,6 +148,21 @@ public class OwnTransferHistoryTest {
             HistoryActivity.Filter.ALL, label + " 9000", null, null, 0, 0), 1, 0, -FEE);
     }
 
+    @Test public void explicitRouteRestrictsBundledFeeInHistoryAndInsights() throws Exception {
+        long date = java.time.Instant.parse("2026-11-10T12:00:00Z").toEpochMilli();
+        Transaction debit = new Transaction("Mellat", "111", date, -2_000_400_000L, null);
+        Transaction credit = new Transaction("Saman", "222", date + 1, 2_000_000_000L, null);
+        assertTrue(BalanceData.writeTransactions(context, Arrays.asList(debit, credit)));
+        BalanceData.setDetectInternalTransfers(context, true);
+        String key = BalanceData.noteKey(debit);
+        BalanceData.writeChannels(context, Collections.singletonMap(key, "پایا"));
+        assertHistory(request(null, HistoryActivity.Filter.ALL), 2, credit.amount, debit.amount);
+        BalanceData.writeChannels(context, Collections.singletonMap(key, "سامانه پل (پرداخت لحظه ای)"));
+        assertHistory(request(null, HistoryActivity.Filter.ALL), 2, 0, -400_000);
+        BalanceData.writeReasons(context, Collections.singletonMap(BalanceData.noteKey(credit), "خرید"));
+        assertHistory(request(null, HistoryActivity.Filter.ALL), 2, credit.amount, debit.amount);
+    }
+
     @Test public void purchaseAndPosEvidenceVetoMatching() throws Exception {
         seed(midnight());
         BalanceData.setDetectInternalTransfers(context, true);

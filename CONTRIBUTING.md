@@ -6,6 +6,18 @@ contribution you can make.
 
 For everyday use, see the [Balance user guide](docs/USER-GUIDE.md).
 
+## Before release: check transfer fees
+
+Check the latest Central Bank [electronic fees](https://cbi.ir/showitem/35888.aspx)
+and [transfer limits](https://way2pay.ir/satna-paya-pol-transfer-limits) separately.
+Check card tiers, individual Paya, Pol and Satna rates, minimums, caps, branch
+surcharges and remote limits. Record each new effective date in `TransferFees`
+at Tehran midnight, in rials, keeping earlier schedules for older debits.
+Test both sides of each date and amount boundary in `OwnTransfersTest` and
+verify History and Bank insights in `OwnTransferHistoryTest`. Rate changes
+apply when reports are rebuilt from stored movements. If SMS channel formats
+also change, check `BankRules` and scan tests separately.
+
 ## What Balance can and cannot detect
 
 See [supported bank SMS](docs/USER-GUIDE.md#get-started-with-bank-sms) and

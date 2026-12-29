@@ -84,8 +84,8 @@ final class OwnTransfers {
             int j = partner[i];
             if (j <= i || partner[j] != i) continue;
             Transaction a = group.get(i), b = group.get(j);
-            if (incompatible(a) || incompatible(b)) continue;
-            long fee = a.amount + b.amount; // Opposite signs; zero or a small debit.
+            if (metadata != null && !compatible(a.amount < 0 ? a : b, a.amount < 0 ? b : a)) continue;
+            long fee = a.amount + b.amount;
             group.set(i, new Transaction(a, a.amount < 0 ? fee : 0));
             group.set(j, new Transaction(b, b.amount < 0 ? fee : 0));
         }
@@ -93,22 +93,38 @@ final class OwnTransfers {
         group.clear();
     }
 
-    private boolean incompatible(Transaction t) throws Exception {
-        if (metadata == null) return false;
-        String key = BalanceData.noteKey(t);
+    private boolean compatible(Transaction debit, Transaction credit) throws Exception {
+        String out = BalanceData.noteKey(debit), in = BalanceData.noteKey(credit);
+        String channel = metadata.text(MetadataStore.CHANNELS, out);
+        TransferFees.Route from = route(out, channel);
+        TransferFees.Route to = route(in, metadata.text(MetadataStore.CHANNELS, in));
+        if (from == null || to == null) return false;
+        if (from == TransferFees.Route.UNKNOWN) from = to;
+        if (to != TransferFees.Route.UNKNOWN && from != to) return false;
+        return TransferFees.accepts(debit.date, credit.amount, -debit.amount - credit.amount,
+            from, "همراه بانک".equals(channel));
+    }
+
+    // null vetoes the pair; UNKNOWN permits inference from the amounts.
+    private TransferFees.Route route(String key, String channel) throws Exception {
         String reason = metadata.text(MetadataStore.REASONS, key);
-        if (reason != null && !BankRules.isTransferReason(reason)) return true;
-        return "پایانه فروش".equals(metadata.text(MetadataStore.CHANNELS, key))
-            || metadata.text(MetadataStore.MERCHANTS, key) != null;
+        if (reason != null && !BankRules.isTransferReason(reason)) return null;
+        if ("پایانه فروش".equals(channel) || metadata.text(MetadataStore.MERCHANTS, key) != null)
+            return null;
+        boolean pol = "دریافت پل".equals(reason) || "انتقال پل".equals(reason)
+            || "حواله پل".equals(reason) || "سامانه پل (پرداخت لحظه ای)".equals(channel);
+        if ("پایا".equals(channel)) return pol ? null : TransferFees.Route.PAYA;
+        if ("ساتنا".equals(channel)) return pol ? null : TransferFees.Route.SATNA;
+        if ("کارت به کارت".equals(channel)) return pol ? null : TransferFees.Route.CARD;
+        return pol ? TransferFees.Route.POL : TransferFees.Route.UNKNOWN;
     }
 
     private static boolean candidate(Transaction a, Transaction b) {
         Transaction debit = a.amount < 0 ? a : b, credit = a.amount < 0 ? b : a;
         if (debit.amount >= 0 || debit.amount == Long.MIN_VALUE || credit.amount <= 0
                 || CashStore.KEY.equals(a.bank) || CashStore.KEY.equals(b.bank)) return false;
-        long fee = -debit.amount - credit.amount;
-        // Rials. Bound both relative and absolute error; never infer a fee on the credit.
-        if (fee != 0 && (fee < 1_000 || fee > 50_000 || fee > credit.amount / 50)) return false;
+        if (!TransferFees.accepts(debit.date, credit.amount, -debit.amount - credit.amount,
+                TransferFees.Route.UNKNOWN)) return false;
         if (a.bank == null || b.bank == null || a.bank.isEmpty() || b.bank.isEmpty()) return false;
         String first = "Wepod".equals(a.bank) ? "Pasargad" : a.bank;
         String second = "Wepod".equals(b.bank) ? "Pasargad" : b.bank;
