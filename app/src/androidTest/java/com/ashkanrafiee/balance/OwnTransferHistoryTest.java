@@ -1,0 +1,138 @@
+package com.ashkanrafiee.balance;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.math.BigInteger;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+
+@RunWith(AndroidJUnit4.class)
+public class OwnTransferHistoryTest {
+    private static final long PRINCIPAL = 10_000_000L;
+    private static final long FEE = 9_000L;
+    private static final String KEY = BalanceData.KEY_DETECT_INTERNAL_TRANSFERS;
+    private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final SharedPreferences prefs = context.getSharedPreferences(
+        BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
+    private Boolean original;
+    private LocalDate day;
+
+    @Before public void setUp() {
+        original = prefs.contains(KEY) ? BalanceData.getDetectInternalTransfers(context) : null;
+        prefs.edit().remove(KEY).apply();
+        BalanceData.reset(context, true);
+        day = LocalDate.now().minusDays(2);
+    }
+
+    @After public void tearDown() {
+        if (original == null) prefs.edit().remove(KEY).apply();
+        else BalanceData.setDetectInternalTransfers(context, original);
+        BalanceData.reset(context, true);
+    }
+
+    private long midnight() {
+        return day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+    }
+
+    private void seed(long sent, Transaction... earlier) {
+        ArrayList<Transaction> rows = new ArrayList<>(Arrays.asList(earlier));
+        rows.add(new Transaction("Mellat", "111", sent, -PRINCIPAL - FEE, 9_991_000L, "sent", null));
+        rows.add(new Transaction("Saman", "222", sent + 20_000L, PRINCIPAL, 15_000_000L, "received", null));
+        assertTrue(BalanceData.writeTransactions(context, rows));
+    }
+
+    private static HistoryReader.Request request(String bank, HistoryActivity.Filter filter) {
+        return new HistoryReader.Request(false, 1, bank == null ? Arrays.asList("Mellat", "Saman")
+            : Collections.singleton(bank), null, filter, "", null, null, 0, 0);
+    }
+
+    private void assertHistory(HistoryReader.Request request, int rows, long deposits, long withdrawals)
+            throws Exception {
+        try (HistoryReader.Result summary = HistoryReader.summaryWithResiduals(context, request);
+             HistoryReader.Result reference = HistoryReader.reference(context, request)) {
+            for (HistoryReader.Result result : Arrays.asList(summary, reference)) {
+                assertEquals(rows, result.movementCount);
+                assertEquals(BigInteger.valueOf(deposits), result.totalDeposits);
+                assertEquals(BigInteger.valueOf(withdrawals), result.totalWithdrawals);
+                assertEquals(BigInteger.valueOf(deposits + withdrawals), result.total);
+            }
+        }
+    }
+
+    private void assertTotals(long deposits, long withdrawals) throws Exception {
+        assertHistory(request(null, HistoryActivity.Filter.ALL), 2, deposits, -withdrawals);
+        for (Insights period : Insights.load(context).periods) {
+            assertEquals(BigInteger.valueOf(deposits), period.deposits);
+            assertEquals(BigInteger.valueOf(withdrawals), period.withdrawals);
+        }
+    }
+
+    @Test public void detectionDefaultsOffAndTogglesWithoutRewritingHistory() throws Exception {
+        seed(midnight());
+        assertFalse(BalanceData.getDetectInternalTransfers(context));
+        assertTotals(PRINCIPAL, PRINCIPAL + FEE);
+        BalanceData.setDetectInternalTransfers(context, true);
+        assertTotals(0, FEE);
+        BalanceData.setDetectInternalTransfers(context, false);
+        assertTotals(PRINCIPAL, PRINCIPAL + FEE);
+    }
+
+    @Test public void matchingPrecedesBankAndDateFilters() throws Exception {
+        seed(midnight() - 10_000L);
+        BalanceData.setDetectInternalTransfers(context, true);
+        assertHistory(request("Mellat", HistoryActivity.Filter.ALL), 1, 0, -FEE);
+        CalDate received = CalDate.of(day.getYear(), day.getMonthValue(), day.getDayOfMonth());
+        assertHistory(request(null, new HistoryActivity.Filter(HistoryActivity.DIR_ALL,
+            HistoryActivity.RANGE_CUSTOM, received, received)), 1, 0, 0);
+    }
+
+    @Test public void encryptedPagesPreserveRawAndCountedAmounts() throws Exception {
+        seed(midnight());
+        BalanceData.setDetectInternalTransfers(context, true);
+        String key = CalDate.of(day.getYear(), day.getMonthValue(), day.getDayOfMonth()).key();
+        HistoryReader.Request request = request(null, HistoryActivity.Filter.ALL)
+            .withRequestedDays(Collections.singleton(key), 1);
+        try (HistoryReader.Result result = HistoryReader.summaryWithResiduals(context, request)) {
+            HistoryReader.DayRows first = result.requestedDayRows.get(key);
+            Transaction received = first.transactions.get(0);
+            assertEquals(PRINCIPAL, received.amount);
+            assertEquals(0, received.countedAmount);
+            Transaction sent = HistoryReader.readPage(context, result, key, first.lastCursor,
+                false, 1).transactions.get(0);
+            assertEquals(-PRINCIPAL - FEE, sent.amount);
+            assertEquals(-FEE, sent.countedAmount);
+        }
+    }
+
+    @Test public void residualUsesRawDebitEvenWhenOnlyFeeCounts() throws Exception {
+        long sent = midnight();
+        seed(sent, new Transaction("Mellat", "111", sent - 60_000L, 500L, 20_000_100L, "prior", null));
+        HistoryReader.Request request = request("Mellat", HistoryActivity.Filter.ALL);
+        for (boolean enabled : new boolean[]{false, true}) {
+            BalanceData.setDetectInternalTransfers(context, enabled);
+            try (HistoryReader.Result summary = HistoryReader.summaryWithResiduals(context, request);
+                 HistoryReader.Result reference = HistoryReader.reference(context, request)) {
+                assertEquals(1, summary.residualCount);
+                assertEquals(-100L, reference.visibleResiduals().get(0).amount);
+                assertEquals(BigInteger.valueOf(500 - 100 - FEE - (enabled ? 0 : PRINCIPAL)), summary.total);
+                assertEquals(reference.total, summary.total);
+            }
+        }
+    }
+}
