@@ -34,6 +34,6 @@ Stay in control:
 
 Balance does not upload your data. Report, sharing, CSV export and backup hand selected data only to the app or location you choose.
 
-Free and open source. Find the guide and what’s new offline in About.
+Free and open source. Read the guide and the last 10 release notes offline in About.
 
 Support development: https://github.com/AshkanRafiee/balance#donate

@@ -7,6 +7,8 @@ abstract class GenerateReleaseNotes extends DefaultTask {
     @Input abstract Property<Boolean> getRequireTranslations()
     @Input abstract Property<String> getEnglish()
     @Input abstract Property<String> getPersian()
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getChangelogs()
     @OutputDirectory abstract DirectoryProperty getOutputDirectory()
 
     @TaskAction
@@ -19,16 +21,31 @@ abstract class GenerateReleaseNotes extends DefaultTask {
         }
 
         // Keep the default resource ID available in development builds without notes.
-        write('raw', english)
+        write('raw', 'en-US', english)
         File localized = outputDirectory.file('raw-fa/release_notes.txt').get().asFile
         if (persian.isEmpty()) {
             Files.deleteIfExists(localized.toPath())
         } else {
-            write('raw-fa', persian)
+            write('raw-fa', 'fa', persian)
         }
     }
 
-    private void write(String directory, String text) {
+    private void write(String directory, String language, String text) {
+        // Balance 1.x: 10000 + minor * 1000 + patch. Keep the installed version first.
+        int current = versionCode.get()
+        def previous = changelogs.files.findAll { file ->
+            file.parentFile.parentFile.name == language && file.name ==~ /[0-9]+\.txt/ &&
+                file.name.dropRight(4).toInteger() < current
+        }.sort { a, b -> b.name.dropRight(4).toInteger() <=> a.name.dropRight(4).toInteger() }
+        int remaining = 9
+        for (File entry : previous) {
+            if (!text || remaining == 0) break
+            int code = entry.name.dropRight(4).toInteger()
+            String body = entry.getText('UTF-8').strip()
+            if (!body) continue
+            text += "\n\n## 1.${code.intdiv(1000) - 10}.${code % 1000}\n${body}"
+            remaining--
+        }
         File file = outputDirectory.file("${directory}/release_notes.txt").get().asFile
         Files.createDirectories(file.parentFile.toPath())
         Files.writeString(file.toPath(), text)
@@ -85,6 +102,7 @@ androidComponents {
         def notes = tasks.register("generate${variant.name.capitalize()}ReleaseNotes", GenerateReleaseNotes) {
             it.versionCode.set(versionCode)
             it.requireTranslations.set(variant.buildType == 'release')
+            it.changelogs.from(metadata.asFileTree.matching { include 'en-US/changelogs/*.txt', 'fa/changelogs/*.txt' })
             it.english.set(providers.fileContents(englishFile).asText.orElse(''))
             it.persian.set(providers.fileContents(persianFile).asText.orElse(''))
         }

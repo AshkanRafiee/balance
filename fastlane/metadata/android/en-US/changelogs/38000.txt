@@ -1,3 +1,5 @@
-Bank insights compares months and weeks, flags recurring payments and shows how purchases or late deposits affect weekly needs. Analysis stays on your phone, skips excluded accounts and shows amounts even when hidden on the dashboard.
+Bank insights compares months and weeks, highlights recurring payments and shows how purchases or late deposits affect weekly needs. It runs locally, skips excluded accounts and shows amounts hidden on the dashboard.
 
-In Display, you can enable detection of transfers between your accounts. History marks both entries. Totals and Bank insights count only the estimated fee as spending, based on the amount sent even for larger transfers. Matches can be wrong or missed.
+Enable own-account transfer detection in Display. History marks both entries. Totals and insights count only the estimated fee, based on the amount sent. Matches can be wrong or missed.
+
+About now shows the last 10 releases offline.

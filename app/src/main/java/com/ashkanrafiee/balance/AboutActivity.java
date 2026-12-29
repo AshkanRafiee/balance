@@ -17,6 +17,7 @@ import android.text.SpannableStringBuilder;
 import android.text.TextDirectionHeuristics;
 import android.text.TextUtils;
 import android.text.style.BulletSpan;
+import android.text.style.StyleSpan;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -289,11 +290,8 @@ public final class AboutActivity extends Activity {
     private void showReleaseNotes() {
         if (isFinishing() || isDestroyed()
                 || (LockManager.isEnabled(this) && LockManager.isSessionLocked())) return;
-        String version = BidiFormatter.getInstance(
-            getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL)
-            .unicodeWrap(appVersion(), TextDirectionHeuristics.LTR);
         showDialog(new AlertDialog.Builder(this)
-            .setTitle(getString(R.string.about_whats_new_in_version, version))
+            .setTitle(R.string.about_whats_new)
             .setMessage(readReleaseNotes())
             .setPositiveButton(R.string.about_whats_new_close, null)
             .create());
@@ -305,6 +303,8 @@ public final class AboutActivity extends Activity {
 
     private CharSequence readReleaseNotes() {
         SpannableStringBuilder notes = new SpannableStringBuilder();
+        BidiFormatter bidi = BidiFormatter.getInstance(
+            getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 getResources().openRawResource(R.raw.release_notes), StandardCharsets.UTF_8))) {
             String line;
@@ -315,7 +315,17 @@ public final class AboutActivity extends Activity {
                     paragraphBreak = true;
                     continue;
                 }
-                boolean bullet = line.startsWith("• ");
+                if (notes.length() == 0 || line.startsWith("## ")) {
+                    boolean installed = notes.length() == 0;
+                    if (!installed) notes.append("\n\n");
+                    String version = installed ? appVersion() : line.substring(3);
+                    notes.append(getString(R.string.about_whats_new_in_version,
+                        bidi.unicodeWrap(version, TextDirectionHeuristics.LTR)),
+                        new StyleSpan(Typeface.BOLD), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    paragraphBreak = false;
+                    if (!installed) continue;
+                }
+                boolean bullet = line.startsWith("• ") || line.startsWith("- ");
                 if (notes.length() > 0) notes.append(bullet || paragraphBreak ? "\n\n" : "\n");
                 int start = notes.length();
                 notes.append(bullet ? line.substring(2) : line);

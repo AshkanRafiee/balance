@@ -61,7 +61,7 @@ Bank insights runs on your device and shows amounts even when dashboard balances
 
 Android 17 can delay access to certain types of one-time code messages for three hours. Balance picks them up on the next refresh after they become available.
 
-Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can keep GitHub downloads updated. See what changed in your installed version under **About → What’s new**, even offline.
+Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can keep GitHub downloads updated. Read the last 10 releases under **About → What’s new**, even offline.
 
 ## Help Balance grow
 

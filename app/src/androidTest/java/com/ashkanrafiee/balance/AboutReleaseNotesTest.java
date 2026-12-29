@@ -61,7 +61,7 @@ public class AboutReleaseNotesTest {
                         int titleId = activity.getResources().getIdentifier("alertTitle", "id", "android");
                         TextView title = decor.findViewById(titleId);
                         assertNotNull(title);
-                        assertTrue(title.getText().toString().contains(activity.appVersion()));
+                        assertEquals(activity.getString(R.string.about_whats_new), title.getText().toString());
                         TextView message = decor.findViewById(android.R.id.message);
                         assertNotNull(message);
                         View parent = (View) message.getParent();
@@ -70,9 +70,29 @@ public class AboutReleaseNotesTest {
                         }
                         assertTrue("release notes should scroll when long", parent instanceof ScrollView);
                         String expected = bundledText(activity);
-                        assertEquals(expected.isEmpty()
-                                ? activity.getString(R.string.about_whats_new_unavailable) : expected,
-                            message.getText().toString().replace("\n\n", "\n"));
+                        String shown = message.getText().toString();
+                        if (expected.isEmpty()) {
+                            assertEquals(activity.getString(R.string.about_whats_new_unavailable), shown);
+                        } else {
+                            String[] releases = expected.split("\n## ");
+                            assertEquals(10, releases.length);
+                            int last = shown.indexOf(activity.appVersion());
+                            assertTrue(last >= 0);
+                            assertFalse(shown.contains("## "));
+                            String normalized = shown.replace("\n\n", "\n");
+                            assertTrue(normalized.contains(releases[0]));
+                            int previous = versionNumber(activity.appVersion());
+                            for (int i = 1; i < releases.length; i++) {
+                                String[] entry = releases[i].split("\n", 2);
+                                int current = versionNumber(entry[0]);
+                                assertTrue(current < previous);
+                                previous = current;
+                                int next = shown.indexOf(entry[0], last + 1);
+                                assertTrue(next > last);
+                                assertTrue(normalized.contains(entry[1]));
+                                last = next;
+                            }
+                        }
                         assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
                     });
                     scenario.onActivity(activity -> assertNull(activity.activeDialogForTest()));
@@ -120,11 +140,18 @@ public class AboutReleaseNotesTest {
         }
     }
 
+    private static int versionNumber(String name) {
+        String[] parts = name.split("\\.");
+        assertEquals(3, parts.length);
+        return Integer.parseInt(parts[0]) * 1_000_000 + Integer.parseInt(parts[1]) * 1_000
+            + Integer.parseInt(parts[2]);
+    }
+
     private static String bundledText(Context context) {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 context.getResources().openRawResource(R.raw.release_notes), StandardCharsets.UTF_8))) {
             return reader.lines().map(String::trim).filter(line -> !line.isEmpty())
-                .map(line -> line.startsWith("• ") ? line.substring(2) : line)
+                .map(line -> line.startsWith("• ") || line.startsWith("- ") ? line.substring(2) : line)
                 .collect(Collectors.joining("\n"));
         } catch (IOException e) {
             throw new AssertionError("Could not read the release notes from the APK", e);
