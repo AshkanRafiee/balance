@@ -5,9 +5,12 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.pm.PackageManager;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
 
@@ -31,11 +34,24 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @SdkSuppress(minSdkVersion = 29)
 public final class InsightsLoadingTest {
     private Context context;
+    private volatile Context inboxContext;
+    private final Application.ActivityLifecycleCallbacks fixture = new Application.ActivityLifecycleCallbacks() {
+        @Override public void onActivityCreated(Activity activity, Bundle state) {
+            if (activity instanceof InsightsActivity insights) insights.historyContextForTest = inboxContext;
+        }
+        @Override public void onActivityStarted(Activity activity) {}
+        @Override public void onActivityResumed(Activity activity) {}
+        @Override public void onActivityPaused(Activity activity) {}
+        @Override public void onActivityStopped(Activity activity) {}
+        @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
+        @Override public void onActivityDestroyed(Activity activity) {}
+    };
     private boolean autoHide;
     private long yesterday;
 
     @Before public void setUp() {
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        ((Application) context.getApplicationContext()).registerActivityLifecycleCallbacks(fixture);
         autoHide = BalanceData.isAutoHide(context);
         DataGeneration.clearForTests(context);
         BalanceData.reset(context, true);
@@ -45,7 +61,7 @@ public final class InsightsLoadingTest {
     }
 
     @After public void tearDown() {
-        InsightsActivity.historyContextForTest = null;
+        ((Application) context.getApplicationContext()).unregisterActivityLifecycleCallbacks(fixture);
         BalanceData.reset(context, true);
         DataGeneration.clearForTests(context);
         BalanceData.setAutoHide(context, autoHide);
@@ -56,7 +72,7 @@ public final class InsightsLoadingTest {
         inbox.messageDate = yesterday;
         inbox.newerNoiseRows = 2;
         Context provider = ScanOutcomeRepairTest.withProvider(context, inbox);
-        InsightsActivity.historyContextForTest = provider;
+        inboxContext = provider;
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
             awaitReport(screen);
             screen.onActivity(activity -> {
@@ -77,11 +93,11 @@ public final class InsightsLoadingTest {
     @Test public void failedScanOffersRetryAndUnchangedEmptyScanSettles() {
         Context broken = ScanOutcomeRepairTest.withProvider(context, new ScanOutcomeRepairTest.FixtureProvider(2));
         Context empty = ScanOutcomeRepairTest.withProvider(context, new ScanOutcomeRepairTest.FixtureProvider(0));
-        InsightsActivity.historyContextForTest = broken;
+        inboxContext = broken;
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
             awaitReport(screen);
             screen.onActivity(activity -> {
-                InsightsActivity.historyContextForTest = empty;
+                activity.historyContextForTest = empty;
                 assertTrue(find(activity, R.string.insights_update_failed).performClick());
                 assertNotNull(find(activity, R.string.insights_updating_history));
             });
@@ -103,7 +119,7 @@ public final class InsightsLoadingTest {
                 return PackageManager.PERMISSION_DENIED;
             }
         };
-        InsightsActivity.historyContextForTest = denied;
+        inboxContext = denied;
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
             awaitReport(screen);
             screen.onActivity(activity -> {
@@ -127,7 +143,7 @@ public final class InsightsLoadingTest {
                 return PackageManager.PERMISSION_DENIED;
             }
         };
-        InsightsActivity.historyContextForTest = denied;
+        inboxContext = denied;
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
             awaitReport(screen);
             screen.onActivity(activity -> {

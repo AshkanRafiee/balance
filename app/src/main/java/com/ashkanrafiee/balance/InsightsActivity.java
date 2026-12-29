@@ -31,7 +31,7 @@ public final class InsightsActivity extends Activity {
     private LockOverlay lock;
     private boolean resumed, loading, scanNeeded, scanning;
     private int generation, scanWarning;
-    static volatile Context historyContextForTest;
+    Context historyContextForTest;
     private Insights.Report summaries;
     private final Runnable changed = () -> runOnUiThread(() -> {
         // A scan can notify on failure too. Its completion always reads the latest store.
@@ -234,8 +234,7 @@ public final class InsightsActivity extends Activity {
     private void startHistoryScan() {
         scanning = true;
         scanNeeded = false;
-        Context fixture = historyContextForTest;
-        Context app = fixture != null ? fixture : getApplicationContext();
+        Context app = historyContextForTest != null ? historyContextForTest : getApplicationContext();
         OnboardingScan preparation = OnboardingScan.current();
         new Thread(() -> {
             int warning = updateHistory(app, preparation);
