@@ -744,6 +744,13 @@ final class BankRules {
         REASON_CAPTION_RES.put("خرید با کارت", R.string.reason_card_purchase);
     }
 
+    static boolean isTransferReason(String reason) {
+        Integer caption = REASON_CAPTION_RES.get(reason);
+        return caption != null && (caption == R.string.reason_transfer_in
+            || caption == R.string.reason_transfer_out || caption == R.string.reason_transfer
+            || caption == R.string.reason_pol_transfer || caption == R.string.reason_internet_transfer);
+    }
+
     // Keep these captions out of the generic title and label rules used by other banks.
     private static final Pattern MELLI_REASON_LABEL = Pattern.compile(
         "انتقال|انتقالی|یارانه|حواله[ \\t]+پل|خریداینترنتی|سود[ \\t]+سهام[ \\t]+عدالت");

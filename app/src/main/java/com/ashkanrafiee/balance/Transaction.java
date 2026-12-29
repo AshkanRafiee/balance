@@ -14,6 +14,8 @@ final class Transaction {
     final long date;
     /** Signed amount in rials: positive for a deposit, negative for a withdrawal. */
     final long amount;
+    /** Display projection only. Never used for reconciliation, identity or persisted bank data. */
+    final long countedAmount;
     /** The account balance the same message reported after this movement settled, in rials, or null
      *  when the message stated none (or the entry predates balance capture). Two balance statements
      *  of one account bracket the movements between them, so a movement whose message never arrived
@@ -51,8 +53,22 @@ final class Transaction {
         this.account = account;
         this.date = date;
         this.amount = amount;
+        this.countedAmount = amount;
         this.balance = balance;
         this.sig = sig;
         this.content = content;
     }
+
+    Transaction(Transaction source, long countedAmount) {
+        bank = source.bank;
+        account = source.account;
+        date = source.date;
+        amount = source.amount;
+        balance = source.balance;
+        sig = source.sig;
+        content = source.content;
+        this.countedAmount = countedAmount;
+    }
+
+    boolean ownTransfer() { return countedAmount != amount; }
 }

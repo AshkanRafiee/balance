@@ -157,6 +157,24 @@ final class HistoryResidualReader {
             stage.insertTransaction(stage.slot(transaction), transaction.date, ordinal, transaction);
         }
 
+        /** Reuse encrypted staging for large transfer scans. Keep source order for time ties. */
+        void chronological(TransactionStore.Visitor visitor, CancellationSignal cancel) throws Exception {
+            if (closed || emitted || !stagingOpen) throw new IllegalStateException("staging closed");
+            emitted = true;
+            stage.db.setTransactionSuccessful();
+            stage.db.endTransaction();
+            stagingOpen = false;
+            stage.db.execSQL("CREATE INDEX transfer_order ON " + TRANSACTIONS + "(date, ordinal)");
+            try (Cursor rows = stage.db.query(TRANSACTIONS, ROW_COLUMNS, null, null, null, null,
+                    "date, ordinal")) {
+                while (rows.moveToNext()) {
+                    if (cancel != null) cancel.throwIfCanceled();
+                    visitor.accept(stage.decodeTransaction(rows.getString(0), rows.getLong(1),
+                        rows.getLong(2), rows.getString(3)));
+                }
+            }
+        }
+
         void emit(Visitor visitor, int pageSize) throws Exception {
             emit(visitor, pageSize, null);
         }
