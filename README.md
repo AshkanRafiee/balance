@@ -55,13 +55,13 @@ Make it yours with **Persian or English**, Persian or Gregorian calendars, Toman
 
 Balance needs **SMS access** to read supported messages. It does not connect to your bank: missing messages can leave gaps, and the latest SMS balance may not be your current balance. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad. Android restrictions can delay reminders.
 
-Transfers count by default. In **Display**, Balance asks for confirmation before turning detection of transfers between your accounts on or off. When enabled, it checks all bank history, including accounts excluded from your total, and marks both entries in History. History totals and Bank insights skip the transferred amount but count the fee estimated from the amount sent. Matches can be wrong or missed.
+**Transfers between your accounts** are detected by default, even for accounts excluded from your total. History crosses out both the withdrawal and the deposit. History totals and Bank insights skip both amounts but count the estimated fee as spending. Account balances stay unchanged. Balance can miss transfers or pair unrelated transactions. To count both entries again, turn off **Detect transfers between my accounts** in **Display** and confirm.
 
 Bank insights runs on your device and shows amounts even when dashboard balances are hidden. Excluded accounts stay in History but don’t count toward insights. For Iran Zamin and Pasargad (including Wepod), excluding an account also skips that bank’s texts without an account number. Past patterns cannot guarantee what you can afford.
 
 Android 17 can delay access to certain types of one-time code messages for three hours. Balance picks them up on the next refresh after they become available.
 
-Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can keep GitHub downloads updated. Read the last 10 releases under **About → What’s new**, even offline.
+Available for **Android 8.0+**. [Obtainium](https://obtainium.imranr.dev/) can keep GitHub downloads updated. What’s new appears after an update. Read notes for the last 10 versions offline under **About → What’s new**.
 
 ## Help Balance grow
 

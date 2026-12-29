@@ -1,4 +1,4 @@
-- Bank insights is experimental and hidden by default. Enable it in Display to compare months and weeks, spot recurring payments and see how purchases or late deposits affect weekly needs.
-- Insights runs on your phone, skips excluded accounts and shows amounts hidden on the dashboard.
-- Enable own-account transfer detection in Display. History marks both entries. Totals and insights count only the estimated fee. Matches can be wrong or missed.
-- About shows the last 10 releases offline.
+- Transfer detection is on by default. History crosses out both withdrawal and deposit. Totals and insights skip both. Estimated fees still count as spending. Balances stay unchanged.
+- Matches can be wrong or missed. In Display, turn off “Detect transfers between my accounts” to count both again.
+- Opt into experimental Bank insights in Display. It runs on your phone and shows amounts hidden on the dashboard.
+- What’s new opens after updates. Read the last 10 releases offline in About.

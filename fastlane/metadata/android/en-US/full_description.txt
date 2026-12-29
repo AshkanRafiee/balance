@@ -3,17 +3,17 @@ Balance turns supported SMS into balances, transaction history and payment remin
 Supports Persian SMS from Iranian banks and selected financial services. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad.
 
 See your money clearly:
-- Bank insights is experimental and hidden by default. Enable it in Display to compare months and weeks, spot recurring payments and test purchases against past weeks. Excluded accounts are skipped.
-- Display asks before turning detection of transfers between your accounts on or off. When enabled, History marks both entries. Totals and Bank insights count only the fee estimated from the amount sent as spending. Matches can be wrong or missed.
+- Transfer detection is on by default. History crosses out matching withdrawals and deposits. History totals and Bank insights skip both but count estimated fees as spending. Balances stay unchanged. Matches can be wrong or missed. To disable, turn off “Detect transfers between my accounts” in Display and confirm.
+- Bank insights is experimental and off by default. Enable it in Display to compare months and weeks and spot recurring payments. Excluded accounts are skipped.
 - Latest balances by bank and account, a combined total, and accounts you can exclude
-- Track cash on the dashboard: adjust your balance or log deposits and withdrawals with optional notes and tags. Hide cash whenever you want and keep your entries
+- Track cash, adjust balances, add notes and tags or hide cash without losing entries
 - Configurable warnings for old balances, plus a home-screen widget
 - Explanations for individual account balances and history entries
 - Search and filter daily, monthly and yearly history. Recent matches open automatically.
 - Spot balance changes that recorded transactions don’t explain
 - Payment reasons such as transfers or subsidies, payment channels and matched merchants when available in bank messages; a one-time code alone never confirms a transaction
 - Save private notes and reusable tags together; export your filtered view as CSV
-- One-off and recurring payments and receipts on consistent schedules, with editable amounts for individual recurring dues and separate payable and receivable totals
+- Schedule payments and receipts, edit individual dues and see separate totals for what you owe and what’s owed to you
 - Reminder taps open and highlight the due payment with its name and amount visible; Android restrictions can delay delivery
 
 Choose how it looks:
@@ -34,6 +34,6 @@ Stay in control:
 
 Balance does not upload your data. Report, sharing, CSV export and backup hand selected data only to the app or location you choose.
 
-Free and open source. Read the guide and the last 10 release notes offline in About.
+Free and open source. What’s new pops up after updates. About includes the guide and notes for the last 10 versions offline.
 
 Support development: https://github.com/AshkanRafiee/balance#donate
