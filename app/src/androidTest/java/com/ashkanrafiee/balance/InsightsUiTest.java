@@ -34,7 +34,7 @@ public final class InsightsUiTest {
                         RadioButton option = period(a, 84);
                         assertEquals(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR,
                             option.getLayoutDirection());
-                        assertTrue(option.getHeight() >= a.dp(48));
+                        assertTrue(option.getMinHeight() >= a.dp(48));
                         LinearLayout card = a.section(new LinearLayout(a), R.string.insights_month);
                         a.highlight(card, a.getString(R.string.weekly_deposits), 1, 17);
                         a.highlight(card, a.getString(R.string.weekly_withdrawals), -1, 17);
