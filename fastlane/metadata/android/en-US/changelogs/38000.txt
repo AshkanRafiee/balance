@@ -1,3 +1,3 @@
 Bank insights compares months and weeks, flags recurring payments and shows how purchases or late deposits affect weekly needs. Analysis stays on your phone, skips excluded accounts and shows amounts even when hidden on the dashboard.
 
-In Display, turn on detection of transfers between your own accounts. Both entries stay marked in History. Totals and Bank insights skip the transferred amount but count small fees included in withdrawals as spending. Matches can be wrong or missed.
+In Display, you can enable detection of transfers between your accounts. History marks both entries. Totals and Bank insights count only the estimated fee as spending, based on the amount sent even for larger transfers. Matches can be wrong or missed.

@@ -4,7 +4,7 @@ Supports Persian SMS from Iranian banks and selected financial services. Balance
 
 See your money clearly:
 - Compare months and weeks, spot recurring payments and test purchases against past weeks. Bank insights skips accounts excluded from your dashboard total.
-- In Display, turn on detection of transfers between your own accounts. Both entries stay marked in History. Totals and Bank insights skip the transferred amount but count small fees included in withdrawals as spending. Matches can be wrong or missed.
+- In Display, you can turn on detection of transfers between your accounts. History marks both entries. Totals and Bank insights skip the transfer but count the estimated bank fee as spending. The estimate depends on the amount sent, even for larger transfers. Matches can be wrong or missed.
 - Latest balances by bank and account, a combined total, and accounts you can exclude
 - Track cash on the dashboard: adjust your balance or log deposits and withdrawals with optional notes and tags. Hide cash whenever you want and keep your entries
 - Configurable warnings for old balances, plus a home-screen widget
