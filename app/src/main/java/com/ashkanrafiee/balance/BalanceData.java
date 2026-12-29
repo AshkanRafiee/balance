@@ -135,6 +135,7 @@ final class BalanceData {
      *  by default so the empty state can introduce the feature without forcing the full screen
      *  on users who never add a commitment. */
     static final String KEY_SHOW_COMMITMENTS = "show_commitments";
+    static final String KEY_DETECT_INTERNAL_TRANSFERS = "detect_internal_transfers";
     /** Unlock flag for the hidden debug menu (seven taps on the About version). Unlock-only:
      *  once visible it stays visible, so diagnostics are reachable when they are needed. */
     static final String KEY_DEBUG_MENU_UNLOCKED = "debug_menu_unlocked";
@@ -1694,6 +1695,16 @@ final class BalanceData {
         if (prefs.getBoolean(KEY_EXPAND_ALL_DEBUG_MIGRATED, false)) return;
         prefs.edit().putBoolean(KEY_EXPAND_ALL_HISTORY, false)
             .putBoolean(KEY_EXPAND_ALL_DEBUG_MIGRATED, true).apply();
+    }
+
+    static boolean getDetectInternalTransfers(Context context) {
+        return context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
+            .getBoolean(KEY_DETECT_INTERNAL_TRANSFERS, false);
+    }
+
+    static void setDetectInternalTransfers(Context context, boolean on) {
+        context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_DETECT_INTERNAL_TRANSFERS, on).apply();
     }
 
     static boolean getShowCommitments(Context context) {

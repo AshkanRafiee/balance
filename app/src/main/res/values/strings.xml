@@ -272,6 +272,9 @@
     <string name="commitments_retry">Try again</string>
     <string name="commitments_card_title">Commitments (%1$s)</string>
     <string name="settings_commitments_card_label">Show commitments</string>
+    <string name="settings_detect_transfers">Detect transfers between my accounts</string>
+    <string name="settings_detect_transfers_warning">Balance estimates which transactions are transfers between your accounts, allowing for small bank fees. It may miss transfers or match unrelated transactions.\n\nHistory will tag likely transfers and exclude the transferred amounts from income and spending totals and Bank insights. Account balances stay the same.</string>
+    <string name="settings_detect_transfers_enable">Enable detection</string>
     <string name="commitments_mark_paid">Mark paid</string>
     <string name="commitments_mark_received">Mark received</string>
     <string name="commitments_undo">Undo</string>

@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
      *  foreground. A dialog is its own window and would otherwise float - still interactive -
      *  above the lock on return. */
     private android.app.AlertDialog activeDialog;
+    private android.app.AlertDialog transferConfirmation;
     /** True while a lock enable/change/disable or fingerprint toggle is running in the background,
      *  so re-tapping the lock button or options can not open a second flow over the first. */
     private boolean lockChangeBusy = false;
@@ -665,6 +666,21 @@ public class MainActivity extends Activity {
         showCash.setEnabled(false);
         dashboardSettings.addView(showCash, ExpressiveUi.widthMatch(this, 0, 0));
 
+        LinearLayout historySettings = displaySection(box, R.string.history_title, 12);
+        CheckBox detectTransfers = new CheckBox(this);
+        detectTransfers.setText(R.string.settings_detect_transfers);
+        detectTransfers.setMinHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
+        detectTransfers.setChecked(BalanceData.getDetectInternalTransfers(this));
+        detectTransfers.setOnClickListener(v -> {
+            if (!detectTransfers.isChecked()) {
+                BalanceData.setDetectInternalTransfers(this, false);
+                return;
+            }
+            detectTransfers.setChecked(false);
+            confirmTransferDetection(detectTransfers);
+        });
+        historySettings.addView(detectTransfers, ExpressiveUi.widthMatch(this, 0, 0));
+
         ScrollView displayScroll = new ScrollView(this);
         displayScroll.setFillViewport(true);
         displayScroll.addView(box, new ScrollView.LayoutParams(-1, -2));
@@ -686,6 +702,26 @@ public class MainActivity extends Activity {
             .setNegativeButton(getString(R.string.lock_cancel), null)
             .create());
         prepareCashToggle(display, showCash);
+    }
+
+    // Keep Display open so pending custom currency edits survive cancellation.
+    private void confirmTransferDetection(CheckBox check) {
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.settings_detect_transfers)
+            .setMessage(R.string.settings_detect_transfers_warning)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.settings_detect_transfers_enable, (d, w) -> {
+                if (transferConfirmation != d || !check.isAttachedToWindow()) return;
+                BalanceData.setDetectInternalTransfers(this, true);
+                check.setChecked(true);
+            }).create();
+        transferConfirmation = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (transferConfirmation == d) transferConfirmation = null;
+        });
+        if (LockManager.isEnabled(this))
+            dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
     }
 
     private LinearLayout displaySection(LinearLayout parent, int title, int topMargin) {
@@ -1048,6 +1084,7 @@ public class MainActivity extends Activity {
      *  screen the moment the app leaves the foreground. Any dialog it replaces is dismissed, so a
      *  chained dialog can never leave an orphan floating above the lock. */
     private android.app.AlertDialog showDialog(android.app.AlertDialog dlg) {
+        dismissTransferConfirmation();
         if (activeDialog != null && activeDialog.isShowing()) {
             activeDialog.dismiss();
         }
@@ -1061,8 +1098,15 @@ public class MainActivity extends Activity {
         return dlg;
     }
 
+    private void dismissTransferConfirmation() {
+        if (transferConfirmation == null) return;
+        transferConfirmation.dismiss();
+        transferConfirmation = null;
+    }
+
     /** Dismisses the tracked dialog and any progress dialog. Safe to call when nothing is up. */
     private void dismissDialogs() {
+        dismissTransferConfirmation();
         if (cashEditor != null) cashEditor.dismiss();
         if (activeDialog != null) {
             activeDialog.dismiss();
