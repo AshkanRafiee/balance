@@ -39,25 +39,25 @@ public final class InsightsLoadingTest {
         autoHide = BalanceData.isAutoHide(context);
         DataGeneration.clearForTests(context);
         BalanceData.reset(context, true);
-        // Keep the screen masked until the synthetic inbox is installed.
         BalanceData.setAutoHide(context, true);
         yesterday = LocalDate.now().minusDays(1).atTime(12, 0).atZone(ZoneId.systemDefault())
             .toInstant().toEpochMilli();
     }
 
     @After public void tearDown() {
+        InsightsActivity.historyContextForTest = null;
         BalanceData.reset(context, true);
         DataGeneration.clearForTests(context);
         BalanceData.setAutoHide(context, autoHide);
     }
 
-    @Test public void firstRevealScansOnlyHistoryAndDoesNotRescanOnStoreNotification() {
+    @Test public void openingScansOnlyHistoryAndDoesNotRescanOnStoreNotification() {
         ScanOutcomeRepairTest.FixtureProvider inbox = new ScanOutcomeRepairTest.FixtureProvider(3);
         inbox.messageDate = yesterday;
         inbox.newerNoiseRows = 2;
         Context provider = ScanOutcomeRepairTest.withProvider(context, inbox);
+        InsightsActivity.historyContextForTest = provider;
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
-            screen.onActivity(activity -> reveal(activity, provider));
             awaitReport(screen);
             screen.onActivity(activity -> {
                 assertNotNull(find(activity, R.string.insights_tap_week));
@@ -77,11 +77,11 @@ public final class InsightsLoadingTest {
     @Test public void failedScanOffersRetryAndUnchangedEmptyScanSettles() {
         Context broken = ScanOutcomeRepairTest.withProvider(context, new ScanOutcomeRepairTest.FixtureProvider(2));
         Context empty = ScanOutcomeRepairTest.withProvider(context, new ScanOutcomeRepairTest.FixtureProvider(0));
+        InsightsActivity.historyContextForTest = broken;
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
-            screen.onActivity(activity -> reveal(activity, broken));
             awaitReport(screen);
             screen.onActivity(activity -> {
-                activity.historyContextForTest = empty;
+                InsightsActivity.historyContextForTest = empty;
                 assertTrue(find(activity, R.string.insights_update_failed).performClick());
                 assertNotNull(find(activity, R.string.insights_updating_history));
             });
@@ -103,8 +103,8 @@ public final class InsightsLoadingTest {
                 return PackageManager.PERMISSION_DENIED;
             }
         };
+        InsightsActivity.historyContextForTest = denied;
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
-            screen.onActivity(activity -> reveal(activity, denied));
             awaitReport(screen);
             screen.onActivity(activity -> {
                 assertNotNull(find(activity, R.string.insights_saved_only));
@@ -127,8 +127,8 @@ public final class InsightsLoadingTest {
                 return PackageManager.PERMISSION_DENIED;
             }
         };
+        InsightsActivity.historyContextForTest = denied;
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
-            screen.onActivity(activity -> reveal(activity, denied));
             awaitReport(screen);
             screen.onActivity(activity -> {
                 assertNotNull(find(activity, R.string.insights_month));
@@ -136,6 +136,15 @@ public final class InsightsLoadingTest {
                 assertNotNull(find(activity, R.string.insights_months));
                 assertNotNull(find(activity, R.string.insights_weeks));
             });
+            BalanceData.toggleExcluded(context, "Saman");
+            try {
+                awaitReport(screen);
+                screen.onActivity(activity -> assertNull(find(activity, R.string.replay_title)));
+            } finally {
+                BalanceData.toggleExcluded(context, "Saman");
+            }
+            awaitReport(screen);
+            screen.onActivity(activity -> assertNotNull(find(activity, R.string.replay_title)));
         }
     }
 
@@ -172,20 +181,14 @@ public final class InsightsLoadingTest {
         assertEquals(970_000L, Insights.load(context).replay.typical.longValueExact());
     }
 
-    private static void reveal(InsightsActivity activity, Context provider) {
-        activity.historyContextForTest = provider;
-        assertTrue(find(activity, R.string.insights_show).performClick());
-        assertNotNull(find(activity, R.string.insights_updating_history));
-        assertNull(find(activity, R.string.insights_empty));
-    }
-
     static void awaitReport(ActivityScenario<InsightsActivity> screen) {
         AtomicBoolean ready = new AtomicBoolean();
         long deadline = SystemClock.elapsedRealtime() + 15_000;
         do {
             screen.onActivity(activity -> {
                 assertNull(find(activity, R.string.insights_retry));
-                ready.set(find(activity, R.string.insights_updating_history) == null
+                ready.set(find(activity, R.string.insights_month) != null
+                    && find(activity, R.string.insights_updating_history) == null
                     && find(activity, R.string.insights_preparing) == null);
             });
             if (ready.get()) return;

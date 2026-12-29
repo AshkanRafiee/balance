@@ -20,9 +20,6 @@ import java.util.ArrayList;
 public final class InsightsUiTest {
     @Test public void periodIsExclusiveAndSurvivesRecreation() {
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
-            screen.onActivity(activity -> {
-                reveal(activity);
-            });
             InsightsLoadingTest.awaitReport(screen);
             screen.onActivity(activity -> {
                 assertPeriod(activity, 28);
@@ -32,15 +29,8 @@ public final class InsightsUiTest {
                 assertPeriod(activity, 84);
             });
             screen.recreate();
-            screen.onActivity(InsightsUiTest::reveal);
             InsightsLoadingTest.awaitReport(screen);
             screen.onActivity(activity -> assertPeriod(activity, 84));
-        }
-    }
-
-    private static void reveal(InsightsActivity activity) {
-        if (!matches(activity, R.string.insights_show).isEmpty()) {
-            assertTrue(action(activity, R.string.insights_show).performClick());
         }
     }
 
@@ -60,45 +50,45 @@ public final class InsightsUiTest {
         }
     }
 
-    @Test public void autoHideRemovesInsightsAndResetsLocalRevealAfterRecreation() {
+    @Test public void dashboardAutoHideDoesNotBlockInsights() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         boolean original = BalanceData.isAutoHide(context);
+        boolean hidden = BalanceData.isHidden(context);
+        var prefs = context.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
+        prefs.edit().putBoolean(BalanceData.KEY_HIDDEN, true).apply();
         BalanceData.setAutoHide(context, true);
         try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
-            screen.onActivity(activity -> {
-                assertTrue(action(activity, R.string.insights_show).performClick());
-                assertTrue(action(activity, R.string.insights_hide).performClick());
-            });
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-            screen.onActivity(activity -> {
-                assertMasked(activity);
-                assertTrue(action(activity, R.string.insights_show).performClick());
-            });
+            InsightsLoadingTest.awaitReport(screen);
             screen.recreate();
-            screen.onActivity(InsightsUiTest::assertMasked);
+            InsightsLoadingTest.awaitReport(screen);
+            screen.onActivity(activity -> assertPeriod(activity, 28));
         } finally {
             BalanceData.setAutoHide(context, original);
+            prefs.edit().putBoolean(BalanceData.KEY_HIDDEN, hidden).apply();
         }
     }
 
-    private static void assertMasked(InsightsActivity activity) {
-        assertTrue(action(activity, R.string.insights_show).isShown());
-        assertTrue(matches(activity, R.string.insights_month).isEmpty());
-        assertTrue(matches(activity, R.string.insights_months).isEmpty());
-        assertTrue(matches(activity, R.string.insights_weeks).isEmpty());
-        assertTrue(matches(activity, R.string.replay_title).isEmpty());
-    }
-
-    private static View action(InsightsActivity activity, int label) {
-        ArrayList<View> views = matches(activity, label);
-        assertEquals(1, views.size());
-        return views.get(0);
-    }
-
-    private static ArrayList<View> matches(InsightsActivity activity, int label) {
-        ArrayList<View> views = new ArrayList<>();
-        activity.getWindow().getDecorView().findViewsWithText(views, activity.getString(label),
-            View.FIND_VIEWS_WITH_TEXT | View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
-        return views;
+    @Test public void lockedSessionDoesNotStartInsights() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        org.junit.Assume.assumeFalse(LockManager.isEnabled(context));
+        LockManager.enable(context, "482951", true, false);
+        LockManager.lockSession();
+        try (ActivityScenario<InsightsActivity> screen = ActivityScenario.launch(InsightsActivity.class)) {
+            screen.onActivity(activity -> {
+                assertTrue(LockManager.isSessionLocked());
+                assertTrue((activity.getWindow().getAttributes().flags
+                    & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0);
+                ArrayList<View> views = new ArrayList<>();
+                for (int label : new int[]{R.string.insights_updating_history, R.string.insights_preparing,
+                        R.string.insights_month}) {
+                    activity.getWindow().getDecorView().findViewsWithText(views,
+                        activity.getString(label), View.FIND_VIEWS_WITH_TEXT);
+                    assertTrue(views.isEmpty());
+                }
+            });
+        } finally {
+            LockManager.disable(context);
+            LockManager.resetSessionForTest();
+        }
     }
 }

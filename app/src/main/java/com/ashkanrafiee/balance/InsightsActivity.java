@@ -1,7 +1,10 @@
 package com.ashkanrafiee.balance;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.view.View;
@@ -26,18 +29,23 @@ public final class InsightsActivity extends Activity {
     private RadioGroup periods;
     private int days = 28;
     private LockOverlay lock;
-    private View hide;
-    private boolean resumed, masked, loading, scanNeeded, scanning;
+    private boolean resumed, loading, scanNeeded, scanning;
     private int generation, scanWarning;
-    Context historyContextForTest;
+    static volatile Context historyContextForTest;
     private Insights.Report summaries;
     private final Runnable changed = () -> runOnUiThread(() -> {
         // A scan can notify on failure too. Its completion always reads the latest store.
-        if (scanning || !resumed || masked) return;
+        if (scanning || !resumed) return;
         generation++;
         summaries = null;
         refresh();
     });
+
+    private final BroadcastReceiver clockChanged = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            changed.run();
+        }
+    };
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(LocaleHelper.wrap(ThemeHelper.wrap(base)));
@@ -67,11 +75,6 @@ public final class InsightsActivity extends Activity {
         TextView title = ExpressiveUi.heading(this, getString(R.string.insights_title), 22);
         title.setPadding(dp(10), 0, dp(10), 0);
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        hide = ExpressiveUi.iconButton(this, getDrawable(R.drawable.ic_visibility),
-            getString(R.string.insights_hide), false);
-        hide.setVisibility(View.GONE);
-        hide.setOnClickListener(v -> { masked = true; refresh(); });
-        bar.addView(hide, dp(48), dp(48));
         root.addView(bar, ExpressiveUi.widthMatch(this, 0, 12));
         ScrollView scroll = new ScrollView(this);
         LinearLayout content = ExpressiveUi.column(this);
@@ -107,12 +110,10 @@ public final class InsightsActivity extends Activity {
         lock.setUnlockListener(this::refresh);
         lock.setCancelListener(this::finish);
         host.addView(lock);
-        masked = state != null && state.getBoolean("masked");
         setContentView(host);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
-        state.putBoolean("masked", masked);
         state.putInt("days", days);
         super.onSaveInstanceState(state);
     }
@@ -131,8 +132,12 @@ public final class InsightsActivity extends Activity {
         LockManager.cancelPendingLock();
         if (LockManager.isEnabled(this)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         resumed = true;
+        lock.setAutoFingerprintEnabled(true);
+        IntentFilter clock = new IntentFilter(Intent.ACTION_DATE_CHANGED);
+        clock.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        clock.addAction(Intent.ACTION_TIME_CHANGED);
+        registerReceiver(clockChanged, clock);
         scanNeeded = true;
-        masked = masked || BalanceData.isHidden(this) || BalanceData.isAutoHide(this);
         BalanceData.addHistoryListener(changed);
         if (locked()) lock.showLock();
         else {
@@ -143,12 +148,13 @@ public final class InsightsActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
+        lock.setAutoFingerprintEnabled(false);
+        unregisterReceiver(clockChanged);
         summaries = null;
         generation++;
         BalanceData.removeHistoryListener(changed);
         body.removeAllViews();
         weekly.removeAllViews();
-        hide.setVisibility(View.GONE);
         periods.setVisibility(View.GONE);
         if (LockManager.isEnabled(this)) LockManager.scheduleLock(this);
         super.onPause();
@@ -164,17 +170,7 @@ public final class InsightsActivity extends Activity {
         if (!resumed || isFinishing() || locked()) return;
         body.removeAllViews();
         weekly.removeAllViews();
-        hide.setVisibility(masked ? View.GONE : View.VISIBLE);
         periods.setVisibility(View.GONE);
-        if (masked) {
-            generation++;
-            scanNeeded = true;
-            summaries = null;
-            TextView show = ExpressiveUi.button(this, getString(R.string.insights_show), true);
-            show.setOnClickListener(v -> { masked = false; refresh(); });
-            body.addView(show);
-            return;
-        }
         if (scanning || scanNeeded) {
             showProgress(R.string.insights_updating_history);
             if (!scanning && !loading) startHistoryScan();
@@ -210,10 +206,11 @@ public final class InsightsActivity extends Activity {
             Insights.Report result = data;
             runOnUiThread(() -> {
                 loading = false;
-                if (!resumed || isFinishing() || masked || locked()) return;
+                if (!resumed || isFinishing() || locked()) return;
                 if (request == generation) {
                     if (result == null) {
                         scanNeeded = true;
+                        body.removeAllViews();
                         render();
                         return;
                     }
@@ -237,7 +234,8 @@ public final class InsightsActivity extends Activity {
     private void startHistoryScan() {
         scanning = true;
         scanNeeded = false;
-        Context app = historyContextForTest != null ? historyContextForTest : getApplicationContext();
+        Context fixture = historyContextForTest;
+        Context app = fixture != null ? fixture : getApplicationContext();
         OnboardingScan preparation = OnboardingScan.current();
         new Thread(() -> {
             int warning = updateHistory(app, preparation);

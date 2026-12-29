@@ -1,5 +1,5 @@
 <resources>
-    <string name="replay_title">How much did you need at the start of the week?</string>
+    <string name="replay_title">About how much money did you need each week?</string>
     <string name="replay_typical">Typical week: %1$s</string>
     <string name="replay_harder">Tougher weeks: %1$s</string>
     <string name="replay_buffer">Enough for every withdrawal in %1$d of %2$d weeks.</string>
@@ -8,7 +8,7 @@
     <string name="replay_limits">We combined the bank accounts in your dashboard total and checked up to 24 weeks through yesterday. We skipped weeks with no transactions.</string>
     <string name="replay_levels">The typical amount covers at least half the weeks. The higher amount covers at least four in five.</string>
     <string name="replay_order">Each deposit helps cover later withdrawals. If times match, withdrawals come first. Missing bank messages can change the result.</string>
-    <string name="replay_late">If deposits arrived three days late, at the end of the day, %1$s would have covered %2$d of %3$d weeks.</string>
+    <string name="replay_late">What if deposits came three days late? With %1$s, you could still cover all withdrawals in %2$d of %3$d weeks.</string>
     <string name="replay_nearest">We found five weeks like the past seven days. In %2$d of those five cases, %1$s was enough for the following week.</string>
     <string name="replay_try">Check a purchase</string>
     <string name="replay_test">If past weeks repeated, would you still have enough after this purchase?</string>

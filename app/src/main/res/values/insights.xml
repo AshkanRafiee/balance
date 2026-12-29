@@ -5,8 +5,6 @@
     <string name="insights_debit">Withdrawal of %1$s</string>
     <string name="insights_repeats_note">Check these dates against your bills. Matching amounts and dates can be a coincidence, even across accounts.</string>
     <string name="insights_title">Bank insights</string>
-    <string name="insights_show">Show bank insights</string>
-    <string name="insights_hide">Hide</string>
     <string name="insights_retry">Couldn’t load insights. Try again</string>
     <string name="insights_empty">No bank transactions recorded for these dates.</string>
     <string name="insights_partial">Records start partway through these dates. Totals may be incomplete.</string>
@@ -21,7 +19,7 @@
     <string name="insights_peak">You withdrew the most on %1$s: %2$s of the total.</string>
     <string name="insights_three">The three largest withdrawals made up %1$s of the total.</string>
     <string name="insights_sparse">Too few withdrawals to compare patterns.</string>
-    <string name="insights_scope">Uses bank texts through yesterday across all banks, including transfers. Accounts excluded from your dashboard total and manual cash entries don’t count.</string>
+    <string name="insights_scope">Includes bank texts through yesterday, including transfers. Cash and accounts excluded from your total don’t count. Excluding an Iran Zamin or Pasargad account also skips texts from that bank without an account number. Wepod counts as Pasargad.</string>
     <string name="insights_value">%1$s</string>
     <string name="insights_more_info">Show details</string>
     <string name="insights_less_info">Hide details</string>

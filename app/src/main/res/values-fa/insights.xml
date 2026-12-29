@@ -5,8 +5,6 @@
     <string name="insights_debit">برداشت %1$s</string>
     <string name="insights_repeats_note">این تاریخ‌ها را با موعد پرداخت‌هایتان مقایسه کنید. ممکن است مبلغ‌ها اتفاقی یکسان باشند یا تراکنش‌ها مربوط به حساب‌های مختلف باشند.</string>
     <string name="insights_title">تحلیل بانکی</string>
-    <string name="insights_show">نمایش تحلیل بانکی</string>
-    <string name="insights_hide">پنهان کردن</string>
     <string name="insights_retry">بارگذاری تحلیل انجام نشد. تلاش دوباره</string>
     <string name="insights_empty">در این تاریخ‌ها تراکنش بانکی ثبت نشده است.</string>
     <string name="insights_partial">سابقه‌ی تراکنش‌ها کامل نیست. جمع مبلغ‌ها ممکن است کمتر از مقدار واقعی باشد.</string>
@@ -21,7 +19,7 @@
     <string name="insights_peak">بیشترین برداشت در روزهای %1$s بود: %2$s از کل مبلغ برداشت‌ها.</string>
     <string name="insights_three">سه برداشت بزرگ، %1$s از کل مبلغ برداشت‌ها را تشکیل دادند.</string>
     <string name="insights_sparse">تعداد برداشت‌ها برای مقایسه‌ی الگوها کافی نیست.</string>
-    <string name="insights_scope">بر اساس پیامک‌های همه‌ی بانک‌ها تا پایان دیروز، از جمله انتقال وجه. پول نقد و حساب‌هایی که از مجموع موجودی کنار گذاشته‌اید در تحلیل نمی‌آیند.</string>
+    <string name="insights_scope">بر اساس پیامک‌های همه‌ی بانک‌ها تا پایان دیروز، از جمله انتقال وجه. پول نقد و حساب‌های خارج از مجموع در تحلیل نمی‌آیند. اگر حسابی از ایران‌زمین یا پاسارگاد را کنار بگذارید، پیامک‌های بدون شماره‌ی حساب همان بانک هم کنار گذاشته می‌شوند. ویپاد و پاسارگاد را یک بانک حساب می‌کنیم.</string>
     <string name="insights_value">%1$s</string>
     <string name="insights_more_info">نمایش جزئیات</string>
     <string name="insights_less_info">بستن جزئیات</string>
