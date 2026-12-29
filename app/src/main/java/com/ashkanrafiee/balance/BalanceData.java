@@ -1710,7 +1710,7 @@ final class BalanceData {
 
     static boolean getDetectInternalTransfers(Context context) {
         return context.getSharedPreferences(PREFS_PREF, Context.MODE_PRIVATE)
-            .getBoolean(KEY_DETECT_INTERNAL_TRANSFERS, false);
+            .getBoolean(KEY_DETECT_INTERNAL_TRANSFERS, true);
     }
 
     static void setDetectInternalTransfers(Context context, boolean on) {

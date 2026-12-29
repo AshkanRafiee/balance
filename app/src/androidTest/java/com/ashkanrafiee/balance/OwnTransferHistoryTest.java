@@ -83,14 +83,16 @@ public class OwnTransferHistoryTest {
         }
     }
 
-    @Test public void detectionDefaultsOffAndTogglesWithoutRewritingHistory() throws Exception {
+    @Test public void detectionDefaultsOnAndTogglesWithoutRewritingHistory() throws Exception {
         seed(midnight());
+        assertTrue(BalanceData.getDetectInternalTransfers(context));
+        assertFalse(prefs.contains(KEY));
+        assertTotals(0, FEE);
+        BalanceData.setDetectInternalTransfers(context, false);
         assertFalse(BalanceData.getDetectInternalTransfers(context));
         assertTotals(PRINCIPAL, PRINCIPAL + FEE);
         BalanceData.setDetectInternalTransfers(context, true);
         assertTotals(0, FEE);
-        BalanceData.setDetectInternalTransfers(context, false);
-        assertTotals(PRINCIPAL, PRINCIPAL + FEE);
     }
 
     @Test public void matchingPrecedesBankAndDateFilters() throws Exception {
@@ -138,6 +140,7 @@ public class OwnTransferHistoryTest {
 
     @Test public void generatedLabelsAndFeeAreSearchableAndInvalidateWarmResults() throws Exception {
         seed(midnight());
+        BalanceData.setDetectInternalTransfers(context, false);
         HistoryReader.RevisionStamp before = HistoryReader.RevisionStamp.current(context, false);
         BalanceData.setDetectInternalTransfers(context, true);
         assertFalse(before.sameData(HistoryReader.RevisionStamp.current(context, false)));

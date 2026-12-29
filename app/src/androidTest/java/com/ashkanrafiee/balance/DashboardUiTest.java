@@ -310,13 +310,15 @@ public final class DashboardUiTest {
         }
     }
 
-    @Test public void transfersRequireConfirmationEveryTimeTheyAreEnabled() {
-        boolean original = BalanceData.getDetectInternalTransfers(context);
-        BalanceData.setDetectInternalTransfers(context, false);
+    @Test public void transfersDefaultOnAndRequireConfirmationForBothChanges() {
+        var prefs = context.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
+        String key = BalanceData.KEY_DETECT_INTERNAL_TRANSFERS;
+        Boolean original = prefs.contains(key) ? BalanceData.getDetectInternalTransfers(context) : null;
+        prefs.edit().remove(key).apply();
         try {
             launch();
             scenario.onActivity(activity -> openDashboardDialog(activity, R.string.footer_display));
-            for (boolean enable : new boolean[]{true, false}) {
+            for (boolean enable : new boolean[]{false, true}) {
                 int message = enable ? R.string.settings_detect_transfers_warning
                     : R.string.settings_detect_transfers_disable_warning;
                 int action = enable ? R.string.settings_detect_transfers_enable
@@ -346,7 +348,8 @@ public final class DashboardUiTest {
                 }
             }
         } finally {
-            BalanceData.setDetectInternalTransfers(context, original);
+            if (original == null) prefs.edit().remove(key).apply();
+            else BalanceData.setDetectInternalTransfers(context, original);
         }
     }
 
