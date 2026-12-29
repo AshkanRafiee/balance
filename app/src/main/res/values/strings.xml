@@ -615,4 +615,6 @@
     <string name="widget_locked_message">Balance is locked — balances stay hidden while the app lock is on</string>
     <string name="toast_auto_hide_on">Auto-mask turned on</string>
     <string name="toast_auto_hide_off">Auto-mask turned off</string>
+    <string name="likely_own_transfer">Likely own transfer</string>
+    <string name="transfer_fee_counted">Estimated fee counted: %1$s</string>
 </resources>

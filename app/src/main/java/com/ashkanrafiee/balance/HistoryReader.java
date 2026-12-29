@@ -100,6 +100,7 @@ final class HistoryReader {
         /** Unsearched summaries do not depend on the context's translated UI resources. */
         boolean sameData(RevisionStamp other) {
             return other != null && iran == other.iran && today.equals(other.today)
+                && searchSettings.transfers == other.searchSettings.transfers
                 && zone.getID().equals(other.zone.getID()) && zone.hasSameRules(other.zone)
                 && Objects.equals(transactions, other.transactions)
                 && Objects.equals(cash, other.cash)
@@ -111,17 +112,19 @@ final class HistoryReader {
         }
 
         int dataHashCode() {
-            return Objects.hash(transactions, cash, metadata, today, iran, zone.getID());
+            return Objects.hash(transactions, cash, metadata, today, iran, zone.getID(), searchSettings.transfers);
         }
     }
 
     /** Search also matches localized labels and formatted amounts, not only stored text. */
     private static final class SearchSettings {
+        final boolean transfers;
         final boolean persian;
         final String currency;
         final String locales;
 
         SearchSettings(Context context) {
+            transfers = BalanceData.getDetectInternalTransfers(context);
             persian = LocaleHelper.isPersian(context);
             currency = CurrencyHelper.currency(context);
             locales = context.getResources().getConfiguration().getLocales().toLanguageTags()
@@ -472,14 +475,15 @@ final class HistoryReader {
     }
 
     private static void forEachInScope(Context context, Request request, int pageSize,
+            boolean transfers, MetadataStore.LookupSession metadata, CancellationSignal cancel,
             TransactionStore.Visitor visitor) throws Exception {
         if (cashOnly(request)) {
             CashStore.forEachVisible(context, visitor);
-        } else if (!request.accounts.isEmpty()
-                || (!request.banks.isEmpty() && !request.banks.contains(CashStore.KEY))) {
-            TransactionStore.forEach(context, pageSize, visitor);
         } else {
-            forEachVisible(context, pageSize, visitor);
+            if (transfers) OwnTransfers.read(context, pageSize, metadata, cancel, visitor);
+            else TransactionStore.forEach(context, pageSize, visitor);
+            if (request.accounts.isEmpty() && (request.banks.isEmpty() || request.banks.contains(CashStore.KEY)))
+                CashStore.forEachVisible(context, visitor);
         }
     }
 
@@ -562,7 +566,8 @@ final class HistoryReader {
                     List<Transaction> matchingBatch = new ArrayList<>(batchSize);
                     int pageSize = cancel == null ? request.pageSize
                         : Math.min(batchSize, request.pageSize);
-                    forEachInScope(context, request, pageSize, transaction -> {
+                    forEachInScope(context, request, pageSize, accumulator.searchSettings.transfers,
+                            metadata, cancel, transaction -> {
                         if (cancel != null) cancel.throwIfCanceled();
                         // Scope narrowing precedes all other filters. Residual detection needs the
                         // whole bank/account scope, so staging happens before narrowing predicates.
@@ -635,12 +640,15 @@ final class HistoryReader {
     private static Result referenceLocked(Context context, Request request) throws Exception {
         List<Transaction> scope = new ArrayList<>();
         List<Transaction> bankScope = new ArrayList<>();
-        forEachInScope(context, request, request.pageSize, transaction -> {
-            boolean inScope = inScope(transaction, request);
-            if (inScope) scope.add(transaction);
-            if (!CashStore.isCash(transaction) && (inScope || (BalanceData.isUnassignedZamin(transaction)
-                    && (request.banks.isEmpty() || request.banks.contains("Zamin"))))) bankScope.add(transaction);
-        });
+        try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
+            forEachInScope(context, request, request.pageSize, BalanceData.getDetectInternalTransfers(context),
+                    metadata, null, transaction -> {
+                boolean inScope = inScope(transaction, request);
+                if (inScope) scope.add(transaction);
+                if (!CashStore.isCash(transaction) && (inScope || (BalanceData.isUnassignedZamin(transaction)
+                        && (request.banks.isEmpty() || request.banks.contains("Zamin"))))) bankScope.add(transaction);
+            });
+        }
 
         // Residual detection uses the full bank scope before direction/date/tag/search narrowing.
         List<Residual> residuals = Residual.between(bankScope);
@@ -812,7 +820,8 @@ final class HistoryReader {
                 BankRules.channelCaption(context, channel),
                  HistoryActivity.transactionSearchAmount(context, toman, persian, transaction),
                  direction(transaction.amount), dateText(date), timeText(transaction.date),
-                 CalDate.monthName(date.month, request.iran, persian), compactDate(date), tags,
+                 CalDate.monthName(date.month, request.iran, persian), compactDate(date),
+                 HistoryActivity.displayTags(context, transaction, tags),
                  merchant);
             return HistoryActivity.matchesTokens(haystack, tokens);
         }
@@ -948,7 +957,7 @@ final class HistoryReader {
         }
 
         void addTransaction(Transaction transaction) throws Exception {
-            CalDate date = add(transaction.date, transaction.amount, true,
+            CalDate date = add(transaction.date, transaction.countedAmount, true,
                 CashStore.isCash(transaction));
             if (timeline != null) {
                 timeline.addTransaction(date.key(), transaction, transactionOrdinal);

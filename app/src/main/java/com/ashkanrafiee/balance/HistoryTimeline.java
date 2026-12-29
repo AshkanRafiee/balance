@@ -167,8 +167,10 @@ final class HistoryTimeline implements AutoCloseable {
         void addTransaction(String dayKey, Transaction transaction, long sourceOrdinal)
                 throws Exception {
             if (transaction == null) throw new NullPointerException("transaction");
-            insert(dayKey, transaction.date, tie(TRANSACTION, sourceOrdinal), TRANSACTION,
-                BalanceData.serializeTransactions(Collections.singletonList(transaction)));
+            String payload = BalanceData.serializeTransactions(Collections.singletonList(transaction));
+            // Only this disposable encrypted snapshot carries the display adjustment.
+            if (transaction.ownTransfer()) payload = transaction.countedAmount + "\n" + payload;
+            insert(dayKey, transaction.date, tie(TRANSACTION, sourceOrdinal), TRANSACTION, payload);
         }
 
         void addResidual(String dayKey, Residual residual, long sourceOrdinal) throws Exception {
@@ -364,14 +366,16 @@ final class HistoryTimeline implements AutoCloseable {
             throws Exception {
         String plain = shared.codec.decrypt(payload, identity(dayKey, date, tie, type));
         if (type == TRANSACTION) {
+            int split = plain.indexOf('\n');
             final Transaction[] found = {null};
-            TransactionStore.readJson(new StringReader(plain), transaction -> {
+            TransactionStore.readJson(new StringReader(plain.substring(split + 1)), transaction -> {
                 if (found[0] != null) throw new Exception("multiple timeline transactions");
                 found[0] = transaction;
             });
             Transaction transaction = found[0];
             if (transaction == null || transaction.date != date)
                 throw new Exception("invalid timeline transaction");
+            if (split >= 0) transaction = new Transaction(transaction, Long.parseLong(plain.substring(0, split)));
             return new Entry(date, tie, transaction, null);
         }
         if (type == RESIDUAL) {

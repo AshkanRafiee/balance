@@ -58,8 +58,19 @@ final class Insights {
     static Report load(Context context) throws Exception {
         ZoneId zone = ZoneId.systemDefault();
         LocalDate today = LocalDate.now(zone);
-        return new Report(context, today, zone, recent(today, zone, BalanceData.readExcluded(context),
-            visitor -> TransactionStore.forEach(context, 256, visitor)));
+        ArrayList<Transaction> rows;
+        synchronized (BalanceData.class) {
+            rows = recent(today, zone, BalanceData.readExcluded(context), visitor -> {
+                if (!BalanceData.getDetectInternalTransfers(context)) {
+                    TransactionStore.forEach(context, 256, visitor);
+                    return;
+                }
+                try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
+                    OwnTransfers.read(context, 256, metadata, null, visitor);
+                }
+            });
+        }
+        return new Report(context, today, zone, rows);
     }
 
     static ArrayList<Transaction> recent(LocalDate today, ZoneId zone, TransactionStore.StreamSource source) throws Exception {
@@ -84,7 +95,8 @@ final class Insights {
             }
             if (!excluded.isEmpty() && BalanceData.isExcluded(excluded, BalanceData.storageKey(t.bank, t.account))) return;
             // Project at the store boundary. No bank, account, SMS fingerprints or user metadata.
-            if (t.date >= start) recent.add(new Transaction("", null, t.date, t.amount, t.balance, null, null));
+            if (t.ownTransfer() && t.countedAmount == 0) return;
+            if (t.date >= start) recent.add(new Transaction("", null, t.date, t.countedAmount, t.balance, null, null));
             else if (recent.isEmpty() || recent.get(0).date >= start) recent.add(0, new Transaction("", t.date, 0));
         });
         return recent;

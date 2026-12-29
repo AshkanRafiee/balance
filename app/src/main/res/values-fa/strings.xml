@@ -615,4 +615,6 @@
     <string name="widget_locked_message">برنامه‌ی بالانس قفل است — تا وقتی قفل برنامه روشن است، موجودی‌ها پنهان می‌مانند</string>
     <string name="toast_auto_hide_on">پنهان‌سازی خودکار موجودی‌ها فعال شد</string>
     <string name="toast_auto_hide_off">پنهان‌سازی خودکار موجودی‌ها غیرفعال شد</string>
+    <string name="likely_own_transfer">انتقال احتمالی بین حساب‌های خودم</string>
+    <string name="transfer_fee_counted">کارمزد تخمینی لحاظ‌شده: %1$s</string>
 </resources>

@@ -1155,7 +1155,7 @@ public final class HistoryActivity extends Activity {
                         try (HistoryResidualReader.Staging staging =
                                 HistoryResidualReader.Staging.open(app)) {
                             if (!(banks.size() == 1 && banks.contains(CashStore.KEY))) {
-                                TransactionStore.forEach(app, CsvExport.STREAM_PAGE_SIZE, transaction -> {
+                                TransactionStore.Visitor collect = transaction -> {
                                     if (inExportScope(transaction, banks, accounts)
                                             || (BalanceData.isUnassignedZamin(transaction)
                                                 && (banks.isEmpty() || banks.contains("Zamin")))) {
@@ -1165,7 +1165,10 @@ public final class HistoryActivity extends Activity {
                                             activeFilter, iran, tagSelection, tokens, lookup)) {
                                         movements.accept(transaction);
                                     }
-                                });
+                                };
+                                if (!tokens.isEmpty() && BalanceData.getDetectInternalTransfers(app))
+                                    OwnTransfers.read(app, CsvExport.STREAM_PAGE_SIZE, metadata, null, collect);
+                                else TransactionStore.forEach(app, CsvExport.STREAM_PAGE_SIZE, collect);
                             }
                             if (includeCash) {
                                 CashStore.forEachVisible(app, transaction -> {
@@ -1338,7 +1341,8 @@ public final class HistoryActivity extends Activity {
             transaction.amount > 0 ? context.getString(R.string.history_deposit)
                 : transaction.amount < 0 ? context.getString(R.string.history_withdrawal) : null,
             dateText(date, fa), timeText(transaction.date, fa),
-            CalDate.monthName(date.month, iran, fa), compactDate(date, fa), tags, merchant);
+            CalDate.monthName(date.month, iran, fa), compactDate(date, fa),
+            displayTags(context, transaction, tags), merchant);
         return matchesTokens(haystack, tokens);
     }
 
@@ -3068,6 +3072,7 @@ public final class HistoryActivity extends Activity {
         return narrowingKey(searchQuery == null ? "" : searchQuery.trim(), selectedTags,
             selectedBanks, selectedAccounts, filter) + "\u0000" + iranCalendar + "\u0000"
             + BalanceData.getExpandAllHistory(this) + "\u0000" + now().key() + "\u0000"
+            + BalanceData.getDetectInternalTransfers(this) + "\u0000"
             + java.util.TimeZone.getDefault().getID() + "\u0000"
             + java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) + "\u0000"
             + CurrencyHelper.currency(this);
@@ -4697,7 +4702,10 @@ public final class HistoryActivity extends Activity {
         }
         String note = metadata == null ? null : metadata.note;
         if (note != null) addNotePreview(cell, note, true, inset);
-        List<String> tagValues = metadata == null ? null : metadata.tags;
+        List<String> tagValues = displayTags(this, t, metadata == null ? null : metadata.tags);
+        String fee = t.ownTransfer() && t.countedAmount < 0
+            ? getString(R.string.transfer_fee_counted, signedAmount(t.countedAmount)) : null;
+        if (fee != null) addBankFact(cell, fee, inset);
         if (tagValues != null && !tagValues.isEmpty()) tagFlow(cell, tagValues, inset);
         // The row is a single clickable node, so a screen reader announces this description and never
         // reaches the chips below it. Everything the row says therefore belongs here rather than on a
@@ -4714,6 +4722,7 @@ public final class HistoryActivity extends Activity {
         if (channel != null) said.add(getString(R.string.row_fact_channel, channel));
         if (merchant != null) said.add(getString(R.string.row_fact_merchant, merchant));
         if (note != null) said.add(getString(R.string.row_fact_note, note));
+        if (fee != null) said.add(fee);
         if (tagValues != null && !tagValues.isEmpty()) {
             said.add(getString(R.string.row_fact_tags,
                 android.text.TextUtils.join(", ", tagValues)));
@@ -4722,6 +4731,14 @@ public final class HistoryActivity extends Activity {
         said.add(getString(cash ? R.string.cash_history_row_hint : R.string.figure_row_hint));
         cell.setContentDescription(android.text.TextUtils.join(" ", said));
         return cell;
+    }
+
+    static List<String> displayTags(Context context, Transaction t, List<String> tags) {
+        if (!t.ownTransfer()) return tags;
+        List<String> labels = new ArrayList<>();
+        labels.add(context.getString(R.string.likely_own_transfer));
+        if (tags != null) labels.addAll(tags);
+        return labels;
     }
 
     private void addBankFact(LinearLayout cell, String label, int inset) {
