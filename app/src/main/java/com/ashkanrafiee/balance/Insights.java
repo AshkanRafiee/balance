@@ -71,9 +71,17 @@ final class Insights {
             TransactionStore.StreamSource source) throws Exception {
         long start = today.minusDays(168).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
+        boolean skipZamin = excluded.stream().anyMatch(key -> key.startsWith("Zamin|"));
+        boolean skipPasargad = excluded.stream().anyMatch(key ->
+            key.startsWith("Pasargad|") || key.startsWith("Wepod|"));
         ArrayList<Transaction> recent = new ArrayList<>();
         source.forEach(t -> {
             if (CashStore.isCash(t) || t.date >= end) return;
+            // Unassigned texts may belong to an excluded account in these bank groups.
+            if (t.account == null || t.account.isEmpty()) {
+                if (skipZamin && "Zamin".equals(t.bank)) return;
+                if (skipPasargad && ("Pasargad".equals(t.bank) || "Wepod".equals(t.bank))) return;
+            }
             if (!excluded.isEmpty() && BalanceData.isExcluded(excluded, BalanceData.storageKey(t.bank, t.account))) return;
             // Project at the store boundary. No bank, account, SMS fingerprints or user metadata.
             if (t.date >= start) recent.add(new Transaction("", null, t.date, t.amount, t.balance, null, null));

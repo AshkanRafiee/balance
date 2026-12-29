@@ -18,6 +18,20 @@ import java.util.HashSet;
 
 @RunWith(AndroidJUnit4.class)
 public class InsightsTest {
+    @Test public void unassignedRowsCannotBypassExclusionsInOverlappingBankGroups() throws Exception {
+        var excluded = new HashSet<>(Arrays.asList("Zamin|111", "Pasargad|111"));
+        var recent = Insights.recent(TODAY, ZONE, excluded, visitor -> {
+            for (String bank : new String[]{"Zamin", "Pasargad", "Wepod"}) {
+                visitor.accept(new Transaction(bank, midnight(180), -500));
+                visitor.accept(new Transaction(bank, midnight(2), -500));
+                visitor.accept(new Transaction(bank, "222", midnight(2), -10, null));
+            }
+            visitor.accept(new Transaction("Saman", midnight(2), -20));
+        });
+        assertEquals(4, recent.size());
+        assertEquals(BigInteger.valueOf(50), Insights.summarize(TODAY, ZONE, recent)[0].withdrawals);
+    }
+
     @Test public void dashboardExclusionsApplyBeforeProjectionAcrossBanksAndPeriods() throws Exception {
         var excluded = new HashSet<>(Arrays.asList("Melli|111", "Saman", "Pasargad|1.2.123456.3"));
         var recent = Insights.recent(TODAY, ZONE, excluded, visitor -> {
