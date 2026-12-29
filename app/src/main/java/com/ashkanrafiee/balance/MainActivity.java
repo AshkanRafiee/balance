@@ -666,6 +666,16 @@ public class MainActivity extends Activity {
         showCash.setEnabled(false);
         dashboardSettings.addView(showCash, ExpressiveUi.widthMatch(this, 0, 0));
 
+        CheckBox showInsights = new CheckBox(this);
+        showInsights.setText(R.string.settings_show_insights);
+        showInsights.setMinHeight(dp(ExpressiveUi.MIN_TOUCH_DP));
+        showInsights.setChecked(BalanceData.getShowInsights(this));
+        showInsights.setOnCheckedChangeListener((button, on) -> {
+            BalanceData.setShowInsights(this, on);
+            if (dashboard != null && mainResumed) dashboard.render();
+        });
+        dashboardSettings.addView(showInsights, ExpressiveUi.widthMatch(this, 0, 0));
+
         LinearLayout historySettings = displaySection(box, R.string.history_title, 12);
         CheckBox detectTransfers = new CheckBox(this);
         detectTransfers.setText(R.string.settings_detect_transfers);
@@ -2143,7 +2153,7 @@ public class MainActivity extends Activity {
             List<Object> state = new java.util.ArrayList<>();
             boolean empty = view.banks.isEmpty();
             java.util.Collections.addAll(state, view.hidden, empty ? view.totalStatus() : null,
-                view.total, view.totalUnavailable(),
+                view.total, view.totalUnavailable(), BalanceData.getShowInsights(MainActivity.this),
                 view.sortMode, view.smsBanner, empty && view.refreshing,
                 CurrencyHelper.currency(MainActivity.this), RegionHelper.region(MainActivity.this),
                 getResources().getConfiguration().getLocales(),
@@ -2268,10 +2278,12 @@ public class MainActivity extends Activity {
             history.setOnClickListener(v -> startActivity(new Intent(MainActivity.this,
                 HistoryActivity.class)));
             hero.addView(history, new LinearLayout.LayoutParams(-1, -2));
-            TextView insights = ExpressiveUi.button(this, getString(R.string.insights_title), false);
-            insights.setOnClickListener(v -> startActivity(new Intent(MainActivity.this,
-                InsightsActivity.class)));
-            hero.addView(insights, ExpressiveUi.widthMatch(this, 8, 0));
+            if (BalanceData.getShowInsights(MainActivity.this)) {
+                TextView insights = ExpressiveUi.button(this, getString(R.string.insights_title), false);
+                insights.setOnClickListener(v -> startActivity(new Intent(MainActivity.this,
+                    InsightsActivity.class)));
+                hero.addView(insights, ExpressiveUi.widthMatch(this, 8, 0));
+            }
             hero.setClickable(true);
             hero.setFocusable(true);
             hero.setContentDescription(getString(R.string.dashboard_open_history));

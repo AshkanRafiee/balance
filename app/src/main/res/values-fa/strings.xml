@@ -275,6 +275,7 @@
     <string name="commitments_retry">تلاش دوباره</string>
     <string name="commitments_card_title">تعهدات (%1$s)</string>
     <string name="settings_commitments_card_label">نمایش تعهدات</string>
+    <string name="settings_show_insights">نمایش تحلیل بانکی (آزمایشی)</string>
     <string name="settings_detect_transfers">تشخیص انتقال وجه بین حساب‌های خودم</string>
     <string name="settings_detect_transfers_warning">با فعال کردن این گزینه، برنامه انتقال‌های بین حساب‌های شما را شناسایی می‌کند و کارمزد بانکی را بر اساس مبلغ انتقال، حتی برای مبالغ بالا، تخمین می‌زند. ممکن است بعضی انتقال‌ها را تشخیص ندهد یا تراکنش‌های نامرتبط را به اشتباه انتقال وجه بداند.\n\nانتقال‌های احتمالی در تاریخچه برچسب می‌خورند. در مجموع‌های تاریخچه و تحلیل بانکی، مبلغ انتقال کنار گذاشته می‌شود اما کارمزد تخمینی هزینه محسوب می‌شود. موجودی حساب‌ها تغییر نمی‌کند.</string>
     <string name="settings_detect_transfers_enable">فعال‌سازی تشخیص</string>

@@ -275,6 +275,7 @@
     <string name="commitments_retry">Try again</string>
     <string name="commitments_card_title">Commitments (%1$s)</string>
     <string name="settings_commitments_card_label">Show commitments</string>
+    <string name="settings_show_insights">Show Bank insights (experimental)</string>
     <string name="settings_detect_transfers">Detect transfers between my accounts</string>
     <string name="settings_detect_transfers_warning">When enabled, Balance looks for transfers between your accounts and estimates bank fees based on the amount sent, even for larger transfers. It may miss transfers or match unrelated transactions.\n\nHistory tags likely transfers. History totals and Bank insights exclude the transferred amount but count the estimated fee as spending. Account balances stay the same.</string>
     <string name="settings_detect_transfers_enable">Enable detection</string>

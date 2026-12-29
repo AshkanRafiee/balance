@@ -283,6 +283,33 @@ public final class DashboardUiTest {
         });
     }
 
+    @Test public void insightsHiddenByDefaultAndDisplayChoiceSurvivesRecreation() {
+        var prefs = context.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
+        String key = BalanceData.KEY_SHOW_INSIGHTS;
+        Boolean original = prefs.contains(key) ? BalanceData.getShowInsights(context) : null;
+        prefs.edit().remove(key).apply();
+        try {
+            launch();
+            for (boolean enabled : new boolean[]{false, true}) {
+                scenario.onActivity(activity -> {
+                    String title = activity.getString(R.string.insights_title);
+                    assertEquals(enabled, findText(activity.findViewById(R.id.dashboard_total_card), title) != null);
+                    View root = openDashboardDialog(activity, R.string.footer_display).getWindow().getDecorView();
+                    CheckBox toggle = (CheckBox) findText(root, activity.getString(R.string.settings_show_insights));
+                    assertEquals(enabled, toggle.isChecked());
+                    toggle.performClick();
+                    assertEquals(!enabled, BalanceData.getShowInsights(activity));
+                    View action = findText(activity.findViewById(R.id.dashboard_total_card), title);
+                    assertEquals(!enabled, action != null && action.isClickable());
+                });
+                scenario.recreate();
+            }
+        } finally {
+            if (original == null) prefs.edit().remove(key).apply();
+            else BalanceData.setShowInsights(context, original);
+        }
+    }
+
     @Test public void transfersRequireConfirmationEveryTimeTheyAreEnabled() {
         boolean original = BalanceData.getDetectInternalTransfers(context);
         BalanceData.setDetectInternalTransfers(context, false);
@@ -530,10 +557,9 @@ public final class DashboardUiTest {
         await(() -> hasTextContaining(currentRoot(), "1234"), 10_000);
         scenario.onActivity(activity -> {
             ViewGroup total = activity.findViewById(R.id.dashboard_total_card);
-            assertEquals("label, amount, check status, history and insights actions", 5,
+            assertEquals("label, amount, check status, history and optional insights", BalanceData.getShowInsights(activity) ? 5 : 4,
                 total.getChildCount());
             assertNotNull(findText(total, activity.getString(R.string.dashboard_open_history)));
-            assertTrue(findText(total, activity.getString(R.string.insights_title)).isClickable());
             assertTrue(findText(total, activity.getString(R.string.figure_title)) == null);
             String age = activity.getResources().getQuantityString(R.plurals.stale_days, 8, 8);
             assertNotNull("individual account freshness warnings remain", findText(
