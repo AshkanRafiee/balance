@@ -102,6 +102,8 @@
     <string name="channel_mobile">همراه‌بانک</string>
     <string name="channel_branch">شعبه‌ی بانک</string>
     <string name="channel_paya">پایا</string>
+    <string name="channel_satna">ساتنا</string>
+    <string name="channel_card_transfer">کارت به کارت</string>
     <string name="row_fact_channel">روش انجام تراکنش: %1$s.</string>
     <string name="row_fact_merchant">%1$s</string>
     <string name="row_fact_note">یادداشت شما: %1$s.</string>

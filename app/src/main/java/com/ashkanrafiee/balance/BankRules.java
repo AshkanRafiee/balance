@@ -905,6 +905,8 @@ final class BankRules {
         CHANNEL_CAPTION_RES.put("همراه بانک", R.string.channel_mobile);
         CHANNEL_CAPTION_RES.put("شعبه", R.string.channel_branch);
         CHANNEL_CAPTION_RES.put("پایا", R.string.channel_paya);
+        CHANNEL_CAPTION_RES.put("ساتنا", R.string.channel_satna);
+        CHANNEL_CAPTION_RES.put("کارت به کارت", R.string.channel_card_transfer);
     }
 
     /** Builds the matcher for one {@link #CHANNEL_RULES} row. The label is quoted, so a bank label
@@ -926,7 +928,7 @@ final class BankRules {
                     + "}[^\\d\\s\\r\\n])[ \\t]*\\r?\\n");
             case "final-prefix":  // Sepah: the final line states the transfer channel ("انتقال وجه پایا")
                 return Pattern.compile("(?m)^[ \\t]*" + Pattern.quote(TextNormalizer.normalize(row[2]))
-                    + "[ \\t]+(پایا)[ \\t]*\\r?$" );
+                    + "[ \\t]+(پایا|ساتنا|کارت به کارت)[ \\t]*\\r?$" );
             default:
                 throw new IllegalArgumentException("unknown channel shape '" + row[1] + "' for " + row[0]);
         }

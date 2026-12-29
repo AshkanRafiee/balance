@@ -897,6 +897,10 @@ public class BankRulesTest {
     }
 
     @Test public void extractChannel_tejaratLabeledLine_returnsTheStatedChannel() {
+        for (String channel : new String[]{"ساتنا", "کارت به کارت"}) {
+            assertEquals(channel, BankRules.extractChannel("Tejarat", "از طریق: " + channel + "\n"));
+            assertEquals(channel, BankRules.extractChannel("Sepah", "انتقال وجه " + channel));
+        }
         assertEquals("شتاب", BankRules.extractChannel("Tejarat", TejaratMessages.WITHDRAWAL_SHETAB));
         assertEquals("سامانه پل (پرداخت لحظه ای)",
             BankRules.extractChannel("Tejarat", TejaratMessages.DEPOSIT_SEP));
