@@ -105,7 +105,7 @@ final class OwnTransfers {
     private static boolean candidate(Transaction a, Transaction b) {
         Transaction debit = a.amount < 0 ? a : b, credit = a.amount < 0 ? b : a;
         if (debit.amount >= 0 || debit.amount == Long.MIN_VALUE || credit.amount <= 0
-                || CashStore.isCash(a) || CashStore.isCash(b)) return false;
+                || CashStore.KEY.equals(a.bank) || CashStore.KEY.equals(b.bank)) return false;
         long fee = -debit.amount - credit.amount;
         // Rials. Bound both relative and absolute error; never infer a fee on the credit.
         if (fee != 0 && (fee < 1_000 || fee > 50_000 || fee > credit.amount / 50)) return false;
