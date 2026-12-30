@@ -37,29 +37,56 @@ public class RepeatDebitReceiverTest {
         assertEquals(2, BalanceData.deserializeTransactions(BalanceData.decryptStorePayload(saved)).size());
     }
 
-    @Test public void requiresSameBankAccountAmountAndBalanceDrop() throws Exception {
+    @Test public void requiresSameBankCompatibleAccountAndAmountWithinTenMinutes() throws Exception {
         Transaction first = parse("8,750,000", NOW);
         assertFalse(RepeatDebitReceiver.record(context, first, NOW));
         for (Transaction other : new Transaction[]{
                 new Transaction("Other", first.account, NOW, first.amount, 7500000L, null, null),
                 new Transaction(first.bank, "Other", NOW, first.amount, 7500000L, null, null),
-                new Transaction(first.bank, first.account, NOW, -10, 7500000L, null, null),
-                parse("7,500,001", NOW)})
+                new Transaction(first.bank, first.account, NOW, -10, 7500000L, null, null)})
             assertFalse(RepeatDebitReceiver.record(context, other, NOW));
-        long later = NOW + DebitReview.WINDOW + 1;
+        long later = NOW + 600_001;
         assertFalse(RepeatDebitReceiver.record(context, parse("7,500,000", later), later));
     }
 
-    @Test public void rejectsRisingBalancesButAcceptsReversedDeliveryOrder() throws Exception {
+    @Test public void sameAccountAllowsInterveningCreditAtTenMinutes() throws Exception {
         assertFalse(RepeatDebitReceiver.record(context, parse("7,500,000", NOW), NOW));
-        assertFalse(RepeatDebitReceiver.record(context, parse("8,750,000", NOW + 1), NOW + 1));
-        assertTrue(RepeatDebitReceiver.record(context, parse("10,000,000", NOW - 1), NOW + 2));
+        assertTrue(RepeatDebitReceiver.record(context, parse("8,750,000", NOW + 600_000), NOW + 600_000));
     }
 
-    @Test public void ignoresUntrustedSendersCreditsAndUnknownAccounts() {
+    @Test public void oneMissingAccountRequiresExactDropInEventOrder() throws Exception {
+        Transaction known = parse("7,500,000", NOW);
+        assertFalse(RepeatDebitReceiver.record(context, known, NOW));
+        Transaction rising = new Transaction(known.bank, null, NOW + 1, known.amount, 8_750_000L, null, null);
+        assertFalse(RepeatDebitReceiver.record(context, rising, NOW + 1));
+        reset();
+        assertFalse(RepeatDebitReceiver.record(context, rising, NOW + 1));
+        assertFalse(RepeatDebitReceiver.record(context, parse("7,500,001", NOW + 2), NOW + 2));
+        reset();
+        assertFalse(RepeatDebitReceiver.record(context, parse("7,500,000", NOW + 2), NOW + 2));
+        assertTrue(RepeatDebitReceiver.record(context, rising, NOW + 3));
+    }
+
+    @Test public void bluWithdrawalsThirteenSecondsApartAlertOnceWithoutAccountNumbers() throws Exception {
+        String body = "بلو\nبرداشت پول\nعلی عزیز، 1,000,000 ریال از حساب شما برداشت.\nموجودی: 9,000,000 ریال";
+        Transaction first = RepeatDebitReceiver.parse(BluMessages.SENDER, body, NOW);
+        long later = NOW + 13_000;
+        Transaction second = RepeatDebitReceiver.parse(BluMessages.SENDER, body.replace("9,000,000", "7,990,000"), later);
+        assertNotNull(first);
+        assertNotNull(second);
+        assertEquals("Blu", first.bank);
+        assertNull(first.account);
+        assertNull(second.account);
+        assertEquals(-1_000_000L, first.amount);
+        assertEquals(13_000, second.date - first.date);
+        assertFalse(RepeatDebitReceiver.record(context, first, NOW));
+        assertTrue(RepeatDebitReceiver.record(context, second, later));
+        assertFalse(RepeatDebitReceiver.record(context, RepeatDebitReceiver.parse(BluMessages.SENDER, body, later), later));
+    }
+
+    @Test public void ignoresUntrustedSendersAndCredits() {
         assertNull(RepeatDebitReceiver.parse("unknown", "انتقال:100-\nحساب:10004\nمانده:500", NOW));
         assertNull(RepeatDebitReceiver.parse("9830009417", "واریز:100+\nحساب:10004\nمانده:500", NOW));
-        assertNull(RepeatDebitReceiver.parse("9830009417", "انتقال:100-\nمانده:500", NOW));
     }
 
     @Test public void alertUsesPrivateChannelAndRedactedLockScreen() {

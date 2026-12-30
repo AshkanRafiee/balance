@@ -19,24 +19,38 @@ public class DebitReviewTest {
     }
 
     private Transaction row(long time, long amount, Long balance) {
-        return new Transaction(null, null, time, amount, balance, null, null);
+        return new Transaction("Blu", null, time, amount, balance, null, null);
     }
 
     private DebitReview detect(Transaction... rows) {
         return DebitReview.detect(Arrays.asList(rows), today, zone);
     }
 
-    @Test public void requiresDistinctTimesAndExactReportedDrop() {
+    @Test public void unknownAccountsAllowDistinctBalancesWithinTenMinutes() {
         Transaction first = row(end - 700_000, -100, 500L);
-        assertNull(detect(first, first, row(first.date, -100, 400L)));
-        for (Long balance : new Long[]{null, 500L, 401L, 399L, 600L})
-            assertNull(detect(first, row(first.date + 1, -100, balance)));
+        assertNull(detect(first, first));
+        assertNull(detect(first, row(first.date + 1, -100, 500L)));
+        assertEquals(0, detect(first, row(first.date, -100, 401L)).examples.get(0).gap());
+        assertNotNull(detect(first, row(first.date + 1, -100, 600L)));
         assertNull(detect(first, row(first.date + 1, -99, 400L)));
         assertNull(detect(first, row(first.date + 600_001, -100, 400L)));
         assertNull(detect(row(end - 2, 1, 1L), row(end - 1, 1, 2L)));
         var pair = detect(row(first.date + 600_000, -100, 400L), first).examples.get(0);
         assertEquals(600_000, pair.gap());
         assertEquals(today.minusDays(1), pair.date());
+    }
+
+    @Test public void onlyMixedAccountVisibilityRequiresExactDirectionalDrop() {
+        Transaction known = new Transaction("Blu", "111", end, -100, 500L, null, null);
+        assertNotNull(detect(known, new Transaction("Blu", "111", end + 1, -100, 399L, null, null)));
+        assertNull(detect(known, new Transaction("Blu", "222", end + 1, -100, 400L, null, null)));
+        assertNull(detect(known, new Transaction("Melli", "111", end + 1, -100, 400L, null, null)));
+        assertNull(detect(known, row(end + 1, -100, 600L)));
+        assertNull(detect(known, row(end + 1, -100, 399L)));
+        assertNull(detect(known, row(end + 1, -100, null)));
+        assertNotNull(detect(known, row(end + 1, -100, 400L)));
+        assertNotNull(detect(known, row(end - 1, -100, 600L)));
+        assertNotNull(detect(known, row(end, -100, 600L)));
     }
 
     @Test public void localWindowIncludesDay168AndToday() {
@@ -61,7 +75,8 @@ public class DebitReviewTest {
     }
 
     @Test public void handlesLongExtremesWithoutWrapping() {
-        assertNull(detect(row(end - 2, -1, Long.MIN_VALUE), row(end - 1, -1, Long.MAX_VALUE)));
+        Transaction known = new Transaction("Blu", "111", end - 2, -1, Long.MIN_VALUE, null, null);
+        assertNull(detect(known, row(end - 1, -1, Long.MAX_VALUE)));
         var review = detect(row(end - 2, Long.MIN_VALUE, 0L), row(end - 1, Long.MIN_VALUE, Long.MIN_VALUE));
         assertEquals(BigInteger.ONE.shiftLeft(63), review.examples.get(0).amount());
     }

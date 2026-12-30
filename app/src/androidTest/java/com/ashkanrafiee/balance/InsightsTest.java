@@ -45,13 +45,42 @@ public class InsightsTest {
         });
         assertEquals(3, recent.size());
         assertEquals(Long.valueOf(80), recent.get(0).balance);
-        for (Transaction row : recent) assertAnonymous(row);
+        Transaction known = recent.get(0);
+        assertFalse(known.bank.isEmpty());
+        assertFalse("Melli".equals(known.bank));
+        assertFalse(known.account.isEmpty());
+        assertFalse("222".equals(known.account));
+        assertAnonymous(recent.get(1));
+        assertEquals(known.bank, recent.get(2).bank);
+        assertNull(recent.get(2).account);
+        for (Transaction row : recent) {
+            assertNull(row.sig);
+            assertNull(row.content);
+            assertNull(row.transferReview);
+        }
         for (Insights period : Insights.summarize(TODAY, ZONE, recent)) {
             assertEquals(BigInteger.valueOf(25), period.withdrawals);
             assertEquals(BigInteger.valueOf(30), period.deposits);
             assertFalse(period.priorCovered);
             assertFalse(period.currentCovered);
         }
+    }
+
+    @Test public void projectionPreservesWithdrawalGroupsAndLeavesTransferFeesAnonymous() throws Exception {
+        long time = midnight(1);
+        var recent = Insights.recent(TODAY, ZONE, visitor -> {
+            visitor.accept(new Transaction("Melli", "111", time, -100, 500L, null, null));
+            visitor.accept(new Transaction("Melli", "222", time + 1, -100, 400L, null, null));
+            visitor.accept(new Transaction("Saman", "111", time + 2, -100, 400L, null, null));
+            visitor.accept(new Transaction("Melli", "111", time + 3, -100, 399L, null, null));
+            visitor.accept(new Transaction(new Transaction("Melli", "111", time + 4, -1100, 299L, "sig", "digest"), -100));
+        });
+        assertNull(DebitReview.detect(recent.subList(0, 3), TODAY, ZONE));
+        assertEquals(3, DebitReview.detect(recent, TODAY, ZONE).examples.get(0).gap());
+        Transaction fee = recent.get(4);
+        assertEquals(-100, fee.amount);
+        assertAnonymous(fee);
+        assertNull(fee.balance);
     }
 
     @Test public void onlyIncludedHistoryCanSupplyAnonymousCoverageMarker() throws Exception {
