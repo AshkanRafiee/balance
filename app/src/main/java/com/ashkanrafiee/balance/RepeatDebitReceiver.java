@@ -61,7 +61,12 @@ public final class RepeatDebitReceiver extends BroadcastReceiver {
     }
 
     static boolean record(Context context, Transaction debit, long now) throws Exception {
-        SharedPreferences prefs = DataGeneration.dataPrefs(context);
+        synchronized (BalanceData.class) {
+            return record(DataGeneration.dataPrefs(context), debit, now);
+        }
+    }
+
+    private static boolean record(SharedPreferences prefs, Transaction debit, long now) throws Exception {
         String saved = prefs.getString(KEY, null);
         List<Transaction> rows = saved == null ? new ArrayList<>() : BalanceData.deserializeTransactions(
             BalanceData.decryptStorePayload(saved), MAX_ROWS);
@@ -73,7 +78,8 @@ public final class RepeatDebitReceiver extends BroadcastReceiver {
             if (debit.balance.equals(t.balance)) return false; // Redelivery, even after a match.
             // Bank timestamps can have minute precision. Two different balances can prove
             // two withdrawals even within that minute, or when texts arrive out of order.
-            if (Math.min(t.balance, debit.balance) - Math.max(t.balance, debit.balance) == debit.amount)
+            if ((t.date <= debit.date && debit.balance - t.balance == debit.amount)
+                    || (t.date >= debit.date && t.balance - debit.balance == debit.amount))
                 match = true;
         }
         if (rows.size() == MAX_ROWS) rows.remove(0);
@@ -86,7 +92,9 @@ public final class RepeatDebitReceiver extends BroadcastReceiver {
         Context app = context.getApplicationContext();
         WORKER.execute(() -> {
             try {
-                DataGeneration.dataPrefs(app).edit().remove(KEY).apply();
+                synchronized (BalanceData.class) {
+                    DataGeneration.dataPrefs(app).edit().remove(KEY).apply();
+                }
                 RepeatDebitNotification.cancel(app);
             } catch (RuntimeException unavailable) {
                 Log.w("RepeatDebitReceiver", "Could not clear recent withdrawals");

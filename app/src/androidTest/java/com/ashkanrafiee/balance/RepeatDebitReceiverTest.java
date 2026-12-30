@@ -47,6 +47,12 @@ public class RepeatDebitReceiverTest {
         assertFalse(RepeatDebitReceiver.record(context, parse("7,500,000", later), later));
     }
 
+    @Test public void rejectsRisingBalancesButAcceptsReversedDeliveryOrder() throws Exception {
+        assertFalse(RepeatDebitReceiver.record(context, parse("7,500,000", NOW), NOW));
+        assertFalse(RepeatDebitReceiver.record(context, parse("8,750,000", NOW + 1), NOW + 1));
+        assertTrue(RepeatDebitReceiver.record(context, parse("10,000,000", NOW - 1), NOW + 2));
+    }
+
     @Test public void ignoresUntrustedSendersCreditsAndUnknownAccounts() {
         assertNull(RepeatDebitReceiver.parse("unknown", "انتقال:100-\nحساب:10004\nمانده:500", NOW));
         assertNull(RepeatDebitReceiver.parse("9830009417", "واریز:100+\nحساب:10004\nمانده:500", NOW));
