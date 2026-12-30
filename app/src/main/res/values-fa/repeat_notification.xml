@@ -1,0 +1,5 @@
+<resources>
+    <string name="repeat_notification_channel">برداشت‌های تکراری</string>
+    <string name="repeat_notification_title">احتمال برداشت تکراری</string>
+    <string name="repeat_notification_body">در فاصلهٔ ۱۰ دقیقه دو برداشت با مبلغ یکسان گزارش شده است. برای بررسی تاریخچه ضربه بزنید.</string>
+</resources>

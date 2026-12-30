@@ -1,0 +1,5 @@
+<resources>
+    <string name="repeat_notification_channel">Repeated withdrawals</string>
+    <string name="repeat_notification_title">Possible duplicate withdrawal</string>
+    <string name="repeat_notification_body">Two withdrawals for the same amount were reported within 10 minutes. Tap to review your history.</string>
+</resources>
