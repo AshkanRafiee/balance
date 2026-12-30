@@ -108,6 +108,39 @@ public class TransferDecisionBackupTest {
         assertHistory(4, late.amount + credit.amount, sent.amount + debit.amount, "Mellat", "Saman");
     }
 
+    @Test public void rejectionSurvivesConfirmationWithAnotherPartnerAndRepeatedRestore() throws Exception {
+        Transaction other = new Transaction("Saman", "333", T + 1_000L, late.amount, "other");
+        TransferDecisions.set(context, sent, late, REJECTED);
+        TransferDecisions.set(context, sent, other, CONFIRMED);
+        saveAndReset(sent, other, late);
+        BackupManager.restore(context, backup, PASSWORD);
+        BackupManager.restore(context, backup, PASSWORD);
+        TransferDecisions choices = TransferDecisions.load(context);
+        assertEquals(REJECTED, choices.get(sent, late));
+        assertEquals(CONFIRMED, choices.get(sent, other));
+        assertHistory(3, late.amount, 0, "Mellat", "Saman");
+    }
+
+    @Test public void restoreRecalculatesAutomaticAndPossibleMatches() throws Exception {
+        saveAndReset(sent, debit, credit, late);
+        BackupManager.restore(context, backup, PASSWORD);
+        assertTrue(MetadataStore.transferDecisions(context).isEmpty());
+        try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
+            OwnTransfers.read(context, 1, metadata, null, row -> assertEquals(
+                row.amount == sent.amount || row.amount == late.amount
+                    ? TransferReview.Status.POSSIBLE : TransferReview.Status.AUTOMATIC,
+                row.transferReview.status()));
+        }
+        assertHistory(4, late.amount, sent.amount - 9_000L, "Mellat", "Saman");
+    }
+
+    @Test public void duplicateIncomingIdentityStaysAmbiguousAfterDeduplication() throws Exception {
+        writeFixture(new JSONArray().put(new JSONArray().put(identity(sent)).put(identity(late))
+            .put("CONFIRMED")), sent, late, late);
+        BackupManager.restore(context, backup, PASSWORD);
+        assertFalse(TransferDecisions.load(context).hasDecision(sent));
+    }
+
     @Test public void localPartnerCannotFillMissingBackupIdentity() throws Exception {
         assertTrue(BalanceData.writeTransactions(context, Arrays.asList(late)));
         writeFixture(new JSONArray().put(new JSONArray().put(identity(sent)).put(identity(late))

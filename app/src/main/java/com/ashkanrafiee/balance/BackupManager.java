@@ -261,8 +261,12 @@ final class BackupManager {
         }
         json.endArray();
 
+        TransferDecisions decisions = TransferDecisions.load(context);
         json.name("transactions").beginArray();
-        TransactionStore.forEach(context, 256, transaction -> writeTransaction(json, transaction));
+        TransactionStore.forEach(context, 256, transaction -> {
+            decisions.observe(transaction);
+            writeTransaction(json, transaction);
+        });
         json.endArray();
 
         json.name("metadata").beginObject();
@@ -271,6 +275,7 @@ final class BackupManager {
         writeMetadata(context, json, MetadataStore.CHANNELS, false);
         writeMetadata(context, json, MetadataStore.TAGS, true);
         writeMetadata(context, json, MetadataStore.MERCHANTS, false);
+        decisions.writeBackup(json);
         json.name("accountRepairState");
         MetadataStore.writeAccountRepairState(context, json);
         json.endObject();

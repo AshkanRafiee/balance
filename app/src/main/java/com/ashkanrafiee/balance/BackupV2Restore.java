@@ -64,6 +64,7 @@ final class BackupV2Restore {
     private static final int SOURCE = 8;
     private static final int RESIDUAL_NOTE_PROVENANCE = 9;
     private static final int CASH = 10;
+    private static final int TRANSFER_DECISION = 11;
     private static final String CASH_METADATA_PREFIX = "s:" + CashStore.SIGNATURE_PREFIX;
 
     private static final int SECTION_SCHEMA = 1;
@@ -900,6 +901,11 @@ final class BackupV2Restore {
             String kind = json.nextName();
             int bit;
             int stageKind;
+            if ("transferDecisions".equals(kind)) {
+                seen = once(seen, 1 << 6, "duplicate transfer decisions");
+                parseTransferDecisions(json, stage);
+                continue;
+            }
             if ("accountRepairState".equals(kind)) {
                 if ((seen & (1 << 5)) != 0) throw invalid("duplicate account repair state");
                 seen |= 1 << 5;
@@ -920,6 +926,41 @@ final class BackupV2Restore {
         // Merchant metadata was added after framed schema 2 was already deployed. Older valid
         // backups omit it; absence must leave local merchant rows untouched during restore.
         if ((seen & 0x0f) != 0x0f) throw invalid("incomplete metadata");
+    }
+
+    private static Transaction transferIdentity(JsonReader json) throws Exception {
+        json.beginArray();
+        String bank = requiredString(json), account = optionalString(json);
+        long date = exactLong(json), amount = exactLong(json);
+        String sig = optionalString(json);
+        json.endArray();
+        requireTransaction(bank, account, date, sig, null);
+        return DottedAccountMigration.transaction(new Transaction(bank, account, date, amount, sig));
+    }
+
+    private static void parseTransferDecisions(JsonReader json, InputStage stage) throws Exception {
+        json.beginArray();
+        while (json.hasNext()) {
+            json.beginArray();
+            Transaction debit = transferIdentity(json), credit = transferIdentity(json);
+            String status = requiredString(json);
+            json.endArray();
+            if (!"CONFIRMED".equals(status) && !"REJECTED".equals(status))
+                throw invalid("invalid transfer decision");
+            String pair = TransferDecisions.pair(debit, credit);
+            if (debit.amount >= 0 || pair == null)
+                throw invalid("invalid transfer pair");
+            // Individual encrypted metadata values must fit a cursor window. An oversized
+            // link must not prevent recovery of the underlying transactions.
+            if (pair.length() > 256 * 1024) continue;
+            boolean confirmed = "CONFIRMED".equals(status);
+            stage.claimTransfer(debit, confirmed);
+            stage.claimTransfer(credit, confirmed);
+            stage.addMetadata(TRANSFER_DECISION, pair, new JSONObject()
+                .put("debit", BalanceData.transactionJson(debit))
+                .put("credit", BalanceData.transactionJson(credit)).put("status", status).toString());
+        }
+        json.endArray();
     }
 
     private static void parseAccountRepairState(JsonReader json, InputStage stage) throws Exception {
@@ -1400,6 +1441,7 @@ final class BackupV2Restore {
             TransactionStore.MergeResult merged = TransactionStore.mergeResult(context,
                 visitor -> stage.forEach(TRANSACTION, payload -> {
                     Transaction transaction = readTransaction(payload);
+                    if (stage.hasTransfers) stage.countTransfer(DottedAccountMigration.transaction(transaction), true);
                     visitor.accept(transaction);
                     hasBluBalanceHistory[0] |= "Blu".equals(transaction.bank)
                         && transaction.account == null && transaction.balance != null;
@@ -1439,9 +1481,29 @@ final class BackupV2Restore {
             mergeCommitmentDeletions(context, stage, result, includeDeleted);
         }
         result.metadataChanged |= DottedAccountMigration.normalizeStage(context);
+        if (stage.hasTransfers && selection.contains(BackupManager.Section.TRANSACTIONS))
+            mergeTransferDecisions(context, stage, result);
         BalanceData.requestBluRepairAfterRestore(context, bluSourceImported || repairBluBalance,
             bluSourceImported || repairBluHistory);
         return result;
+    }
+
+    private static void mergeTransferDecisions(Context context, InputStage stage,
+            BackupManager.RestoreResult result) throws Exception {
+        // Do not infer a new link from an amount, note alias or parser replacement. Both exact
+        // identities must be unique before deduplication and in the final merged generation.
+        TransactionStore.forEach(context, 256, t -> stage.countTransfer(t, false));
+        TransferDecisions local = TransferDecisions.load(context);
+        stage.forEach(TRANSFER_DECISION, payload -> {
+            JSONObject row = new JSONObject(payload);
+            Transaction debit = readTransaction(row.getJSONObject("debit").toString());
+            Transaction credit = readTransaction(row.getJSONObject("credit").toString());
+            if (local.hasDecision(debit) || local.hasDecision(credit)
+                    || !stage.uniqueTransfer(debit) || !stage.uniqueTransfer(credit)) return;
+            MetadataStore.setTransferDecision(context, TransferDecisions.pair(debit, credit),
+                row.getString("status"));
+            result.metadataChanged = true;
+        });
     }
 
     private static boolean mergeSources(Context context, InputStage stage,
@@ -1839,6 +1901,7 @@ final class BackupV2Restore {
         long nextRow;
         long nextCommitment;
         long nextEvent;
+        boolean hasTransfers;
         boolean inputCommitted;
         boolean closed;
 
@@ -1901,6 +1964,29 @@ final class BackupV2Restore {
                 throw invalid("duplicate balance key");
             }
             add(BALANCE, payload);
+        }
+
+        private String transferKey(Transaction t) {
+            return digest("transfer\n" + TransferDecisions.identity(t));
+        }
+
+        void claimTransfer(Transaction t, boolean confirmed) {
+            hasTransfers = true;
+            String[] key = {transferKey(t)};
+            db.execSQL("INSERT OR IGNORE INTO transfer_keys(id) VALUES (?)", key);
+            if (confirmed) db.execSQL("UPDATE transfer_keys SET claims=claims+1 WHERE id=?", key);
+        }
+
+        void countTransfer(Transaction t, boolean incoming) {
+            db.execSQL(incoming ? "UPDATE transfer_keys SET incoming=incoming+1 WHERE id=?"
+                : "UPDATE transfer_keys SET merged=merged+1 WHERE id=?", new String[]{transferKey(t)});
+        }
+
+        boolean uniqueTransfer(Transaction t) {
+            try (Cursor c = db.rawQuery("SELECT 1 FROM transfer_keys WHERE id=? AND claims<=1"
+                    + " AND incoming=1 AND merged=1", new String[]{transferKey(t)})) {
+                return c.moveToFirst();
+            }
         }
 
         void addMetadata(int kind, String key, String payload) throws Exception {
@@ -2237,6 +2323,8 @@ final class BackupV2Restore {
             db.execSQL("CREATE TABLE rows (kind INTEGER NOT NULL, ordinal INTEGER NOT NULL,"
                 + " seq INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(kind, ordinal, seq))");
             db.execSQL("CREATE TABLE balance_keys (key_digest TEXT PRIMARY KEY)");
+            db.execSQL("CREATE TABLE transfer_keys (id TEXT PRIMARY KEY, claims INTEGER DEFAULT 0,"
+                + " incoming INTEGER DEFAULT 0, merged INTEGER DEFAULT 0)");
             db.execSQL("CREATE TABLE metadata_keys (kind INTEGER NOT NULL,"
                 + " key_digest TEXT NOT NULL, PRIMARY KEY(kind, key_digest))");
             db.execSQL("CREATE TABLE commitment_definitions (ordinal INTEGER PRIMARY KEY,"

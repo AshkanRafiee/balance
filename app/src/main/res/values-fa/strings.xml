@@ -216,7 +216,7 @@
     <string name="backup_restore_failed">بازیابی ناموفق بود</string>
     <string name="restore_sections_title">کدام بخش‌ها بازیابی شوند؟</string>
     <string name="restore_section_balances">موجودی‌ها</string>
-    <string name="restore_section_transactions">تاریخچه‌ی تراکنش‌ها</string>
+    <string name="restore_section_transactions">تاریخچه‌ی تراکنش‌ها و تصمیم‌های شما درباره‌ی انتقال‌ها</string>
     <string name="restore_section_notes">یادداشت‌ها</string>
     <string name="restore_section_reasons">شرح تراکنش‌های اعلام‌شده از سوی بانک</string>
     <string name="restore_section_channels">روش‌های انجام تراکنش اعلام‌شده از سوی بانک</string>

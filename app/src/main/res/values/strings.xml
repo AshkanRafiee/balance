@@ -216,7 +216,7 @@
     <string name="backup_restore_failed">Restore failed</string>
     <string name="restore_sections_title">Restore what?</string>
     <string name="restore_section_balances">Balances</string>
-    <string name="restore_section_transactions">Transaction history</string>
+    <string name="restore_section_transactions">Transaction history and transfer decisions</string>
     <string name="restore_section_notes">Notes</string>
     <string name="restore_section_reasons">Bank reasons</string>
     <string name="restore_section_channels">Bank channels</string>

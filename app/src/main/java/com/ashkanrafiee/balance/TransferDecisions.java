@@ -1,6 +1,7 @@
 package com.ashkanrafiee.balance;
 
 import android.content.Context;
+import android.util.JsonWriter;
 import com.ashkanrafiee.balance.TransferReview.Status;
 import java.util.HashMap;
 import java.util.Map;
@@ -15,11 +16,17 @@ final class TransferDecisions {
 
     private TransferDecisions(Map<String, String> decisions) throws JSONException {
         this.decisions = decisions;
-        for (String key : decisions.keySet()) {
-            JSONArray pair = new JSONArray(key);
+        for (Map.Entry<String, String> entry : decisions.entrySet()) {
+            JSONArray pair = new JSONArray(entry.getKey());
             String debit = pair.getJSONArray(0).toString(), credit = pair.getJSONArray(1).toString();
-            partners.put(debit, credit);
-            partners.put(credit, debit);
+            // A rejection rules out one pair. A later confirmation may share either endpoint.
+            if (Status.CONFIRMED.name().equals(entry.getValue())) {
+                partners.put(debit, credit);
+                partners.put(credit, debit);
+            } else {
+                partners.putIfAbsent(debit, credit);
+                partners.putIfAbsent(credit, debit);
+            }
         }
     }
 
@@ -40,6 +47,29 @@ final class TransferDecisions {
         String id = identity(t).toString(), other = partners.get(id);
         if (present.get(id) == null || !id.equals(partners.get(other))) return null;
         return present.get(other);
+    }
+
+    void writeBackup(JsonWriter json) throws Exception {
+        boolean started = false;
+        for (Map.Entry<String, String> entry : decisions.entrySet()) {
+            JSONArray pair = new JSONArray(entry.getKey());
+            Transaction debit = present.get(pair.getJSONArray(0).toString());
+            Transaction credit = present.get(pair.getJSONArray(1).toString());
+            if (debit == null || credit == null) continue;
+            if (!started) {
+                json.name("transferDecisions").beginArray();
+                started = true;
+            }
+            json.beginArray();
+            writeIdentity(json, debit);
+            writeIdentity(json, credit);
+            json.value(entry.getValue()).endArray();
+        }
+        if (started) json.endArray();
+    }
+
+    private static void writeIdentity(JsonWriter json, Transaction t) throws java.io.IOException {
+        json.beginArray().value(t.bank).value(t.account).value(t.date).value(t.amount).value(t.sig).endArray();
     }
 
     static TransferDecisions load(Context context) throws Exception {
@@ -74,7 +104,7 @@ final class TransferDecisions {
             && identity(t.transferReview.other()).toString().equals(identity(other).toString()));
     }
 
-    private static String pair(Transaction a, Transaction b) {
+    static String pair(Transaction a, Transaction b) {
         if (a == null || b == null) return null;
         Transaction debit = a.amount < 0 ? a : b, credit = debit == a ? b : a;
         if (debit.amount >= 0 || debit.amount == Long.MIN_VALUE || credit.amount <= 0
@@ -87,7 +117,7 @@ final class TransferDecisions {
 
     // Qualify legacy signatures that can recur. Balance, enrichment and display projections
     // may change independently of the underlying movement.
-    private static JSONArray identity(Transaction t) {
+    static JSONArray identity(Transaction t) {
         return new JSONArray().put(t.bank).put(t.account).put(t.date).put(t.amount).put(t.sig);
     }
 }
