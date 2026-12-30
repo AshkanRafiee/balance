@@ -5,11 +5,11 @@
     <string name="replay_buffer">Enough for every withdrawal in %1$d of %2$d weeks.</string>
     <string name="replay_zero">In %1$d of %2$d weeks, you could have started with zero and still covered every withdrawal.</string>
     <string name="replay_caution">Check upcoming bills separately.</string>
-    <string name="replay_limits">We combined the bank accounts in your dashboard total and checked up to 24 weeks through yesterday. We skipped weeks with no transactions.</string>
-    <string name="replay_levels">The typical amount covers at least half the weeks. The higher amount covers at least four in five.</string>
-    <string name="replay_order">Each deposit helps cover later withdrawals. If times match, withdrawals come first. Missing bank messages can change the result.</string>
-    <string name="replay_late">What if deposits came three days late? With %1$s, you could still cover all withdrawals in %2$d of %3$d weeks.</string>
-    <string name="replay_nearest">We found five weeks like the past seven days. In %2$d of those five cases, %1$s was enough for the following week.</string>
+    <string name="replay_limits">We combined bank accounts in your dashboard total for up to 24 weeks through yesterday, skipping inactive weeks.</string>
+    <string name="replay_levels">Typical amount: enough for at least half the weeks. Higher amount: at least four in five.</string>
+    <string name="replay_order">Deposits cover only later withdrawals. If times match, withdrawals come first. Missing bank texts can change results.</string>
+    <string name="replay_late">With deposits three days late, %1$s would cover all withdrawals in %2$d of %3$d weeks.</string>
+    <string name="replay_nearest">Five weeks resembled the past seven days. In %2$d cases, %1$s covered the following week.</string>
     <string name="replay_try">Check a purchase</string>
     <string name="replay_test">If past weeks repeated, would you still have enough after this purchase?</string>
     <string name="replay_funds">Money available now (%1$s)</string>
@@ -20,9 +20,9 @@
     <string name="replay_now">Without this purchase: enough for %1$d of %3$d weeks.\nBuying today: enough for %2$d of %3$d weeks.</string>
     <string name="replay_wait">Buying on %1$s instead: enough for %2$d of %3$d weeks.</string>
     <string name="replay_adjust">Spending %1$s today would leave enough for %2$d of %3$d weeks.</string>
-    <string name="replay_timing">Today is day one of each past week. We subtract the price before that day’s transactions. If waiting helps, we show the earliest date that covers the most weeks.</string>
+    <string name="replay_timing">We replay each week from today, deducting the price first on purchase day. If waiting helps, we show the earliest date covering the most weeks.</string>
     <string name="replay_short">To check a purchase, you need bank activity in four full weeks, including the seven days ending yesterday.</string>
     <string name="replay_due_error">Scheduled payments couldn’t be checked.</string>
-    <string name="pressure_purchase">You could cover %1$d of %3$d past withdrawals individually. After buying, you could cover %2$d.</string>
-    <string name="pressure_single">With %1$s left, you could cover at least 9 in 10 past withdrawals individually.</string>
+    <string name="pressure_purchase">Counting past withdrawals separately, you could cover %1$d of %3$d before buying and %2$d after.</string>
+    <string name="pressure_single">%1$s would cover at least 9 in 10 past withdrawals individually.</string>
 </resources>
