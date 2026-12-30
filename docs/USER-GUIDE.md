@@ -38,6 +38,17 @@ time printed in the message from when the phone received it. If the bank event
 time is unknown, Balance may use SMS arrival instead. Older or restored figures
 can lack a source, and Balance does not pick one when several messages match.
 
+### Possible repeat withdrawals
+
+With incoming SMS and notification access, Balance checks new messages even
+when closed. It flags two withdrawals of the same amount from the same bank
+within 10 minutes. Different known accounts never match. If only one message
+identifies an account, the balance must also drop by the withdrawal amount.
+If neither does, check whether the payments came from separate accounts.
+
+Tap the alert to open History. Scans and restores never send alerts. To turn
+alerts off, go to **Display → Repeat withdrawal alerts**.
+
 ### Transfers between your accounts
 
 Balance looks for matching withdrawals and deposits by default, including
@@ -45,6 +56,12 @@ in older history and accounts excluded from the dashboard total. History
 crosses out both amounts and labels what it leaves out of daily income and
 spending. Any estimated fee shown separately still counts as spending.
 Your transactions and balances stay unchanged.
+
+Balance can match transfers automatically within two minutes. Later deposits
+up to 72 hours after a withdrawal require confirmation before totals change.
+Select **Review** on either entry in History to confirm, reject or undo a match.
+Encrypted backups include these choices with transaction history. Restore keeps
+your existing choices and skips pairs it cannot identify unambiguously.
 
 Balance may miss a transfer or pair unrelated transactions. To count both
 entries again, turn off **Display → Detect transfers between my accounts**
@@ -178,8 +195,9 @@ theme and amount units. One toman is ten rials. A custom unit name only labels
 the stored rial amount; it does not apply a currency conversion.
 
 Enable **Show Bank insights (experimental)** to compare months and weeks.
-Insights skips excluded accounts and shows amounts even when you hide them
-on the dashboard.
+Insights checks today for possible repeat withdrawals. Unusually large withdrawals
+can be left out of day rankings but still count toward totals. Insights skips
+excluded accounts and shows amounts even when you hide them on the dashboard.
 
 After an update, **What’s new** shows releases since your last recorded
 version, up to 10 releases. If the previous version is unknown, it shows
