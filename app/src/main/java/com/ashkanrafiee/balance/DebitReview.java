@@ -20,7 +20,7 @@ final class DebitReview {
 
     static DebitReview detect(List<Transaction> recent, LocalDate today, ZoneId zone) {
         long start = today.minusDays(168).atStartOfDay(zone).toInstant().toEpochMilli();
-        long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
         Map<Long, List<Transaction>> groups = new HashMap<>();
         for (Transaction t : recent) {
             if (t.date >= start && t.date < end && t.amount < 0 && t.balance != null)
@@ -54,7 +54,8 @@ final class DebitReview {
             examples.add(new Example(date, amount, gap, score));
         }
         if (examples.isEmpty()) return null;
-        examples.sort(Comparator.comparingDouble(Example::score).thenComparing(Example::date)
+        examples.sort(Comparator.comparing((Example e) -> e.date.equals(today))
+            .thenComparingDouble(Example::score).thenComparing(Example::date)
             .thenComparing(Example::amount).reversed());
         return new DebitReview(new ArrayList<>(examples.subList(0, Math.min(3, examples.size()))));
     }

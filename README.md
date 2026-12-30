@@ -35,7 +35,7 @@ Balance has **no internet permission**. Your messages are processed on your phon
 | --- | --- |
 | **Your money at a glance** | See balances across banks, choose which accounts count toward your total and Bank insights, and spot out-of-date figures. |
 | **History you can make sense of** | Search and filter deposits and withdrawals, add private notes and tags, and see payment reasons such as transfers or subsidies when the bank provides them. |
-| **Bank insights (experimental)** | Hidden by default. Enable it under **Display** to compare this month with the same days last month, explore full months and weeks, and spot payments that might repeat. Test a purchase against past weeks or plan for late deposits. |
+| **Bank insights (experimental)** | Enable under **Display** to check for possible double charges, including today’s, and spot recurring payments. Compare months and weeks, test a purchase against past weeks or plan for late deposits. |
 | **Clarity when something is missing** | Check the bank messages behind your figures when available. Spot balance changes the available transactions don't explain, without inventing missing payments. |
 | **A plan for what's next** | Track one-off and recurring payments and money you're expecting, with reminders and separate totals for what you owe and what's owed to you. |
 

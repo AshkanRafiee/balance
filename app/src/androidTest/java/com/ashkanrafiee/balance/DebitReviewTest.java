@@ -39,11 +39,25 @@ public class DebitReviewTest {
         assertEquals(today.minusDays(1), pair.date());
     }
 
-    @Test public void localWindowIncludesDay168AndExcludesToday() {
+    @Test public void localWindowIncludesDay168AndToday() {
         long start = midnight(168);
         assertNull(detect(row(start - 1, -1, 5L), row(start, -1, 4L)));
         assertNotNull(detect(row(start, -1, 5L), row(start + 1, -1, 4L)));
-        assertNull(detect(row(end - 1, -1, 5L), row(end, -1, 4L)));
+        assertEquals(today, detect(row(end - 1, -1, 5L), row(end, -1, 4L)).examples.get(0).date());
+        assertNull(detect(row(midnight(-1) - 1, -1, 5L), row(midnight(-1), -1, 4L)));
+    }
+
+    @Test public void todaysPairSurvivesProjectionAndRanksFirstWithoutChangingTotals() throws Exception {
+        var rows = Insights.recent(today, zone, visitor -> {
+            for (long amount : new long[]{100, 200, 300}) {
+                visitor.accept(row(end - 2, -amount, amount));
+                visitor.accept(row(end - 1, -amount, 0L));
+            }
+            visitor.accept(row(end + 1, -1, 5L));
+            visitor.accept(row(end + 2, -1, 4L));
+        });
+        assertEquals(today, DebitReview.detect(rows, today, zone).examples.get(0).date());
+        assertEquals(6, Insights.summarize(today, zone, rows)[0].withdrawalCount);
     }
 
     @Test public void handlesLongExtremesWithoutWrapping() {

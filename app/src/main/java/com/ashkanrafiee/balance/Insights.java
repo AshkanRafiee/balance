@@ -37,11 +37,14 @@ final class Insights {
         final boolean duesFailed;
 
         Report(Context context, LocalDate today, ZoneId zone, ArrayList<Transaction> recent) throws Exception {
+            review = DebitReview.detect(recent, today, zone);
+            // Only the repeat check uses the unfinished day.
+            long midnight = today.atStartOfDay(zone).toInstant().toEpochMilli();
+            recent.removeIf(t -> t.date >= midnight);
             periods = summarize(today, zone, recent);
             months = MonthComparison.build(recent, today, zone, RegionHelper.isIran(context));
             replay = WeekReplay.build(recent, today, zone);
             shift = HabitShift.detect(recent, today, zone);
-            review = DebitReview.detect(recent, today, zone);
             effect = DepositEffect.detect(recent, today, zone);
             DueStress stress = null;
             boolean failed = false;
@@ -81,13 +84,14 @@ final class Insights {
     static ArrayList<Transaction> recent(LocalDate today, ZoneId zone, Set<String> excluded,
             TransactionStore.StreamSource source) throws Exception {
         long start = today.minusDays(168).atStartOfDay(zone).toInstant().toEpochMilli();
-        long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long now = System.currentTimeMillis();
         boolean skipZamin = excluded.stream().anyMatch(key -> key.startsWith("Zamin|"));
         boolean skipPasargad = excluded.stream().anyMatch(key ->
             key.startsWith("Pasargad|") || key.startsWith("Wepod|"));
         ArrayList<Transaction> recent = new ArrayList<>();
         source.forEach(t -> {
-            if (CashStore.isCash(t) || t.date >= end) return;
+            if (CashStore.isCash(t) || t.date >= end || t.date > now) return;
             // Unassigned texts may belong to an excluded account in these bank groups.
             if (t.account == null || t.account.isEmpty()) {
                 if (skipZamin && "Zamin".equals(t.bank)) return;
