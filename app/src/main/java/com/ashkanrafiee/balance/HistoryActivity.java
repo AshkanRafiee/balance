@@ -4778,6 +4778,7 @@ public final class HistoryActivity extends Activity {
     private void reviewTransfer(Transaction t, String title) {
         int epoch = residualNoteUiEpoch;
         if (!annotationUiActive(epoch) || lockOverlay.isShowing()) return;
+        String transactions = renderedTransactionsRevision, metadata = renderedMetadataRevision;
         Transaction other = t.transferReview.other();
         Transaction debit = t.amount < 0 ? t : other;
         Transaction credit = t.amount > 0 ? t : other;
@@ -4789,19 +4790,26 @@ public final class HistoryActivity extends Activity {
         boolean rejected = t.transferReview.status() == TransferReview.Status.REJECTED;
         showDialog(new AlertDialog.Builder(this).setTitle(title).setMessage(message)
             .setPositiveButton(confirmed ? R.string.transfer_reset : R.string.transfer_confirm,
-                (d, w) -> saveTransfer(debit, credit, confirmed ? null : TransferReview.Status.CONFIRMED, epoch))
+                (d, w) -> saveTransfer(debit, credit, confirmed ? null : TransferReview.Status.CONFIRMED,
+                    epoch, transactions, metadata))
             .setNegativeButton(rejected ? R.string.transfer_reset : R.string.transfer_reject,
-                (d, w) -> saveTransfer(debit, credit, rejected ? null : TransferReview.Status.REJECTED, epoch))
+                (d, w) -> saveTransfer(debit, credit, rejected ? null : TransferReview.Status.REJECTED,
+                    epoch, transactions, metadata))
             .setNeutralButton(android.R.string.cancel, null).create());
     }
 
-    private void saveTransfer(Transaction debit, Transaction credit, TransferReview.Status decision, int epoch) {
+    private void saveTransfer(Transaction debit, Transaction credit, TransferReview.Status decision, int epoch,
+            String transactions, String metadata) {
         if (!annotationUiActive(epoch)) return;
         Context app = getApplicationContext();
         new Thread(() -> {
             try {
                 synchronized (BalanceData.class) {
                     if (epoch != residualNoteUiEpoch || LockManager.isSessionLocked()) return;
+                    if (transactions == null || !transactions.equals(TransactionStore.revision(app))
+                            || !sameRevision(metadata, MetadataStore.revision(app))
+                            || !BalanceData.getDetectInternalTransfers(app))
+                        throw new IllegalStateException("History changed during transfer review");
                     TransferDecisions.set(app, debit, credit, decision);
                 }
             } catch (Exception failure) {

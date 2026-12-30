@@ -4,7 +4,7 @@ Supports Persian SMS from Iranian banks and selected financial services. Balance
 
 See your money clearly:
 - Alerts are on by default. With SMS and notification access, Balance checks incoming texts even when closed for possible double charges within 10 minutes.
-- Own transfers are detected by default. Totals skip both entries but include estimated fees. Balances stay unchanged. Matches can be wrong or missed. Turn detection off in Display.
+- Own transfers can match automatically within two minutes. Review delayed matches up to 72 hours in History. Confirm, reject or undo. Only fees count for matched transfers. Detection is on by default and can make mistakes. Decisions stay on this device.
 - Enable experimental Bank insights in Display to check for possible double charges today, spot recurring payments and compare months and weeks. Day rankings skip unusually large withdrawals. Totals include them.
 - Latest balances by bank and account, a combined total, and accounts you can exclude
 - Track cash, adjust balances, add notes and tags or hide cash without losing entries

@@ -12,5 +12,5 @@
     <string name="transfer_confirm">تأیید</string>
     <string name="transfer_reject">رد</string>
     <string name="transfer_reset">بازنشانی</string>
-    <string name="transfer_save_failed">ذخیرهٔ تصمیم ممکن نشد. تراکنش‌ها را بررسی و دوباره تلاش کنید.</string>
+    <string name="transfer_save_failed">ذخیره‌ی تصمیم ممکن نشد. تراکنش‌ها را بررسی و دوباره تلاش کنید.</string>
 </resources>
