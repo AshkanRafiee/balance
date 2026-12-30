@@ -1277,7 +1277,7 @@ final class BalanceData {
                 DataGeneration.dataPrefs(context).edit()
                     .remove(KEY_BALANCES).remove(KEY_TRANSACTIONS).remove(KEY_EXCLUSION_LOSERS)
                     .remove(KEY_TRANSACTIONS_MANIFEST).remove(KEY_COMMITMENTS)
-                    .remove(KEY_HISTORY_LAST_BALANCE)
+                    .remove(KEY_HISTORY_LAST_BALANCE).remove(RepeatDebitReceiver.KEY)
                     .remove(KEY_RECENT_MOVEMENTS).remove(KEY_TX_REASONS).remove(KEY_TX_CHANNELS);
             if (alsoNotes) data.remove(KEY_TX_NOTES).remove(KEY_TX_TAGS)
                 .remove(KEY_RESIDUAL_NOTE_PROVENANCE);
@@ -1288,6 +1288,11 @@ final class BalanceData {
             data.remove(KEY_BLU_DEFERRED_HISTORY);
             ScanFailure.at(Operation.RESET_COMMIT_DATA);
             if (!data.commit()) throw new IllegalStateException("data reset cleanup failed");
+            try {
+                RepeatDebitNotification.cancel(context);
+            } catch (RuntimeException unavailable) {
+                Log.w(TAG, "Could not dismiss repeat withdrawal alert");
+            }
             ScanFailure.at(Operation.RESET_TRANSACTION_PAGES);
             removeOldTransactionPagesForReset(context);
             ScanFailure.at(Operation.RESET_ROLLBACK_GENERATIONS);

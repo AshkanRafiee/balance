@@ -35,6 +35,17 @@ public class ResetRecoveryTest {
         DataGeneration.clearForTests(context);
     }
 
+    @Test public void bothResetModesForgetRecentWithdrawals() throws Exception {
+        long now = System.currentTimeMillis();
+        for (boolean alsoNotes : new boolean[]{false, true}) {
+            assertFalse(RepeatDebitReceiver.record(context,
+                new Transaction("Blu", null, now, -100L, 500L, null, null), now));
+            assertTrue(DataGeneration.dataPrefs(context).contains(RepeatDebitReceiver.KEY));
+            BalanceData.reset(context, alsoNotes);
+            assertFalse(DataGeneration.dataPrefs(context).contains(RepeatDebitReceiver.KEY));
+        }
+    }
+
     @Test public void corruptCommitmentsCanBeResetInPublishedGeneration() throws Exception {
         Commitment commitment = Commitment.create("Example", -100L, Commitment.ONCE,
             Commitment.startOfDay(System.currentTimeMillis()), null, false, 0);
