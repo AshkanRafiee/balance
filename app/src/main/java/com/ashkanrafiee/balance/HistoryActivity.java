@@ -4710,7 +4710,7 @@ public final class HistoryActivity extends Activity {
         }
         String note = metadata == null ? null : metadata.note;
         if (note != null) addNotePreview(cell, note, true, inset);
-        List<String> tagValues = displayTags(this, t, metadata == null ? null : metadata.tags);
+        List<String> tagValues = metadata == null ? null : metadata.tags;
         if (tagValues != null && !tagValues.isEmpty()) tagFlow(cell, tagValues, inset);
         // The row is a single clickable node, so a screen reader announces this description and never
         // reaches the chips below it. Everything the row says therefore belongs here rather than on a
@@ -4736,15 +4736,82 @@ public final class HistoryActivity extends Activity {
         // Explain the actual tap destination, including the still-available annotation editor.
         said.add(getString(cash ? R.string.cash_history_row_hint : R.string.figure_row_hint));
         cell.setContentDescription(android.text.TextUtils.join(" ", said));
-        return cell;
+        if (t.transferReview == null) return cell;
+
+        // Keep review and evidence as separate focus targets, including for screen readers.
+        LinearLayout pair = ExpressiveUi.column(this);
+        pair.addView(cell);
+        String status = transferStatus(this, t.transferReview.status());
+        TextView review = ExpressiveUi.button(this, getString(R.string.transfer_review, status), false);
+        review.setOnClickListener(v -> reviewTransfer(t, status));
+        pair.addView(review);
+        return pair;
     }
 
     static List<String> displayTags(Context context, Transaction t, List<String> tags) {
-        if (!t.ownTransfer()) return tags;
+        if (t.transferReview == null && !t.ownTransfer()) return tags;
         List<String> labels = new ArrayList<>();
-        labels.add(context.getString(R.string.likely_own_transfer));
+        labels.add(t.transferReview == null ? context.getString(R.string.likely_own_transfer)
+            : transferStatus(context, t.transferReview.status()));
         if (tags != null) labels.addAll(tags);
         return labels;
+    }
+
+    private static String transferStatus(Context context, TransferReview.Status status) {
+        return switch (status) {
+            case POSSIBLE -> context.getString(R.string.transfer_possible);
+            case AUTOMATIC -> context.getString(R.string.transfer_automatic,
+                context.getString(R.string.likely_own_transfer));
+            case CONFIRMED -> context.getString(R.string.transfer_confirmed);
+            case REJECTED -> context.getString(R.string.transfer_rejected);
+        };
+    }
+
+    private String transferSide(Transaction t) {
+        String account = t.account == null ? "—" : getString(R.string.account_label) + " " + digits(t.account);
+        return getString(R.string.history_row_identity, BankRules.displayName(this, t.bank), account,
+            dateText(calOf(t.date, iranCalendar)), timeText(t.date)) + "\n"
+            + getString(t.amount < 0 ? R.string.history_withdrawal : R.string.history_deposit)
+            + " " + signedAmount(BigInteger.valueOf(t.amount), true) + " " + CurrencyHelper.label(this);
+    }
+
+    private void reviewTransfer(Transaction t, String title) {
+        int epoch = residualNoteUiEpoch;
+        if (!annotationUiActive(epoch) || lockOverlay.isShowing()) return;
+        Transaction other = t.transferReview.other();
+        Transaction debit = t.amount < 0 ? t : other;
+        Transaction credit = t.amount > 0 ? t : other;
+        BigInteger fee = BigInteger.valueOf(debit.amount).negate().subtract(BigInteger.valueOf(credit.amount));
+        String message = transferSide(debit) + "\n\n" + transferSide(credit) + "\n\n"
+            + getString(R.string.transfer_fee, CurrencyHelper.amountExact(this, fee), CurrencyHelper.label(this))
+            + "\n\n" + getString(t.ownTransfer() ? R.string.transfer_excluded : R.string.transfer_counted);
+        boolean confirmed = t.transferReview.status() == TransferReview.Status.CONFIRMED;
+        boolean rejected = t.transferReview.status() == TransferReview.Status.REJECTED;
+        showDialog(new AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setPositiveButton(confirmed ? R.string.transfer_reset : R.string.transfer_confirm,
+                (d, w) -> saveTransfer(debit, credit, confirmed ? null : TransferReview.Status.CONFIRMED, epoch))
+            .setNegativeButton(rejected ? R.string.transfer_reset : R.string.transfer_reject,
+                (d, w) -> saveTransfer(debit, credit, rejected ? null : TransferReview.Status.REJECTED, epoch))
+            .setNeutralButton(android.R.string.cancel, null).create());
+    }
+
+    private void saveTransfer(Transaction debit, Transaction credit, TransferReview.Status decision, int epoch) {
+        if (!annotationUiActive(epoch)) return;
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            try {
+                synchronized (BalanceData.class) {
+                    if (epoch != residualNoteUiEpoch || LockManager.isSessionLocked()) return;
+                    TransferDecisions.set(app, debit, credit, decision);
+                }
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (!annotationUiActive(epoch)) return;
+                    Toast.makeText(this, R.string.transfer_save_failed, Toast.LENGTH_LONG).show();
+                    render();
+                });
+            }
+        }, "transfer-review").start();
     }
 
     private void addBankFact(LinearLayout cell, String label, int inset) {

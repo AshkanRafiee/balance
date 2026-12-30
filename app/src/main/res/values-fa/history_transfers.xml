@@ -1,4 +1,16 @@
 <resources>
     <string name="history_transfer_income_excluded">مبلغ انتقال در درآمد روزانه حساب نشده است.</string>
     <string name="history_transfer_expense_excluded">اصل مبلغ انتقال در هزینه‌های روزانه حساب نشده است.</string>
+    <string name="transfer_possible">احتمال انتقال بین حساب‌های خودم</string>
+    <string name="transfer_automatic">%1$s (خودکار)</string>
+    <string name="transfer_confirmed">انتقال تأییدشده بین حساب‌های خودم</string>
+    <string name="transfer_rejected">انتقال بین حساب‌های خودم رد شد</string>
+    <string name="transfer_review">%1$s · بررسی</string>
+    <string name="transfer_fee">کارمزد تخمینی: %1$s %2$s</string>
+    <string name="transfer_counted">هر دو مبلغ در تاریخچه و تحلیل بانکی حساب می‌شوند. با تأیید انتقال، فقط کارمزد احتمالی حساب می‌شود.</string>
+    <string name="transfer_excluded">در تاریخچه و تحلیل بانکی فقط کارمزد احتمالی حساب می‌شود. با رد انتقال، هر دو مبلغ جداگانه حساب می‌شوند.</string>
+    <string name="transfer_confirm">تأیید</string>
+    <string name="transfer_reject">رد</string>
+    <string name="transfer_reset">بازنشانی</string>
+    <string name="transfer_save_failed">ذخیرهٔ تصمیم ممکن نشد. تراکنش‌ها را بررسی و دوباره تلاش کنید.</string>
 </resources>

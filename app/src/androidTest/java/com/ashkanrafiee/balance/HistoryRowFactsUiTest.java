@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.view.View;
@@ -150,6 +151,52 @@ public class HistoryRowFactsUiTest {
             if (enabled == null) prefs.edit().remove(key).apply();
             else BalanceData.setDetectInternalTransfers(ctx, enabled);
         }
+    }
+
+    @Test public void reviewFromOneAccountShowsBothSidesAndUpdatesHistoryAfterEachDecision() {
+        var prefs = ctx.getSharedPreferences(BalanceData.PREFS_PREF, Context.MODE_PRIVATE);
+        String key = BalanceData.KEY_DETECT_INTERNAL_TRANSFERS;
+        Boolean enabled = prefs.contains(key) ? BalanceData.getDetectInternalTransfers(ctx) : null;
+        try {
+            BalanceData.setDetectInternalTransfers(ctx, true);
+            assertTrue(BalanceData.writeTransactions(ctx, Arrays.asList(
+                new Transaction(BANK, ACCOUNT, movement.date, -10_009_000L, "sent"),
+                new Transaction("Saman", "222", movement.date, 10_000_000L, "received"))));
+            launch(ctx);
+            String automatic = ctx.getString(R.string.transfer_automatic,
+                ctx.getString(R.string.likely_own_transfer));
+            review(automatic, AlertDialog.BUTTON_NEGATIVE, R.string.transfer_reject);
+            review(ctx.getString(R.string.transfer_rejected), AlertDialog.BUTTON_POSITIVE,
+                R.string.transfer_confirm);
+            review(ctx.getString(R.string.transfer_confirmed), AlertDialog.BUTTON_POSITIVE,
+                R.string.transfer_reset);
+            await(() -> findByText(ctx.getString(R.string.transfer_review, automatic)) != null, 20_000);
+            assertTrue(findByText("−10,009,000").getPaint().isStrikeThruText());
+        } finally {
+            if (enabled == null) prefs.edit().remove(key).apply();
+            else BalanceData.setDetectInternalTransfers(ctx, enabled);
+        }
+    }
+
+    private void review(String status, int button, int action) {
+        String label = ctx.getString(R.string.transfer_review, status);
+        await(() -> findByText(label) != null, 20_000);
+        TextView review = findByText(label);
+        TextView amount = findByText("−10,009,000");
+        scenario.onActivity(activity -> {
+            assertEquals(!status.equals(ctx.getString(R.string.transfer_rejected)),
+                amount.getPaint().isStrikeThruText());
+            assertTrue(review.performClick());
+            AlertDialog dialog = HistoryActivity.shownDialogsForTest(activity).get(0);
+            TextView message = dialog.findViewById(android.R.id.message);
+            String details = message.getText().toString();
+            for (String value : Arrays.asList(ACCOUNT, "222", "−10,009,000", "+10,000,000",
+                    ctx.getString(R.string.transfer_fee, "9,000", CurrencyHelper.label(ctx)))) {
+                assertTrue(details, details.contains(value));
+            }
+            assertEquals(ctx.getString(action), dialog.getButton(button).getText().toString());
+            assertTrue(dialog.getButton(button).performClick());
+        });
     }
 
     @Test public void aMovementWithAReason_showsTheCaptionAndSpeaksIt() {

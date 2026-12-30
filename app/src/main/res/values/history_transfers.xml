@@ -1,4 +1,16 @@
 <resources>
     <string name="history_transfer_income_excluded">Transfer excluded from daily income.</string>
     <string name="history_transfer_expense_excluded">Transferred amount excluded from daily expenses.</string>
+    <string name="transfer_possible">Possible own transfer</string>
+    <string name="transfer_automatic">%1$s (automatic)</string>
+    <string name="transfer_confirmed">Confirmed own transfer</string>
+    <string name="transfer_rejected">Own transfer rejected</string>
+    <string name="transfer_review">%1$s · Review</string>
+    <string name="transfer_fee">Estimated fee: %1$s %2$s</string>
+    <string name="transfer_counted">Both amounts count in History and Insights. Confirm to count only the fee, if any.</string>
+    <string name="transfer_excluded">Only the fee, if any, counts in History and Insights. Reject to count both amounts separately.</string>
+    <string name="transfer_confirm">Confirm</string>
+    <string name="transfer_reject">Reject</string>
+    <string name="transfer_reset">Reset</string>
+    <string name="transfer_save_failed">Could not save this decision. Review the transactions and try again.</string>
 </resources>
