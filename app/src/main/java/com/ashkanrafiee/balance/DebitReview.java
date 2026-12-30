@@ -23,7 +23,7 @@ final class DebitReview {
         long end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
         Map<Long, List<Transaction>> groups = new HashMap<>();
         for (Transaction t : recent) {
-            if (t.date >= start && t.date < end && t.amount < 0 && t.balance != null)
+            if (t.date >= start && t.date < end && t.amount < 0 && t.bank != null && !t.bank.isEmpty())
                 groups.computeIfAbsent(t.amount, k -> new ArrayList<>()).add(t);
         }
         List<Example> examples = new ArrayList<>();
@@ -32,22 +32,30 @@ final class DebitReview {
             if (rows.size() < 2) continue;
             rows.sort(Comparator.comparingLong(t -> t.date));
             BigInteger amount = BigInteger.valueOf(group.getKey()).negate();
-            Map<BigInteger, Long> seen = new HashMap<>();
-            long last = 0, gap = 0;
+            List<Transaction> seen = new ArrayList<>();
+            long last = 0, gap = -1;
             int count = 0;
             for (Transaction t : rows) {
-                BigInteger balance = BigInteger.valueOf(t.balance);
-                Long same = seen.get(balance);
-                if (same != null && t.date - same <= WINDOW) continue; // repeated report
-                seen.put(balance, t.date);
-                count++;
-                Long first = seen.get(balance.add(amount));
-                if (first != null && first < t.date && t.date - first <= WINDOW) {
-                    last = t.date;
-                    gap = last - first;
+                seen.removeIf(old -> t.date - old.date > WINDOW);
+                Transaction match = null;
+                boolean duplicate = false;
+                for (Transaction old : seen) {
+                    if (RepeatDebitMatch.duplicate(old, t)) {
+                        duplicate = true;
+                        break;
+                    }
+                    if (RepeatDebitMatch.matches(old, t)) match = old;
                 }
+                if (duplicate) continue;
+                if (match != null) {
+                    last = t.date;
+                    gap = last - match.date;
+                }
+                if (seen.size() == 64) seen.remove(0);
+                seen.add(t);
+                count++;
             }
-            if (gap == 0) continue;
+            if (gap < 0) continue;
             // One latest pair per amount. Discount common amounts and halve weight every four weeks.
             LocalDate date = Instant.ofEpochMilli(last).atZone(zone).toLocalDate();
             double score = amount.doubleValue() / count * Math.pow(0.5, (today.toEpochDay() - date.toEpochDay()) / 28.0);

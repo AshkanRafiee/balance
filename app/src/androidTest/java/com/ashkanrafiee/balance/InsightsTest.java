@@ -55,7 +55,7 @@ public class InsightsTest {
         assertNull(recent.get(2).account);
         for (Transaction row : recent) {
             assertNull(row.sig);
-            assertNull(row.content);
+            assertFalse("digest".equals(row.content));
             assertNull(row.transferReview);
         }
         for (Insights period : Insights.summarize(TODAY, ZONE, recent)) {

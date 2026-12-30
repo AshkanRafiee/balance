@@ -9,6 +9,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Set;
 
 /** Selected weeks, oldest first, plus two equal comparison periods. */
@@ -90,6 +91,8 @@ final class Insights {
         boolean skipPasargad = excluded.stream().anyMatch(key ->
             key.startsWith("Pasargad|") || key.startsWith("Wepod|"));
         ArrayList<Transaction> recent = new ArrayList<>();
+        // Preserve equality within this report without retaining account numbers or SMS digests.
+        HashMap<String, String> ids = new HashMap<>();
         source.forEach(t -> {
             if (CashStore.isCash(t) || t.date >= end || t.date > now) return;
             // Unassigned texts may belong to an excluded account in these bank groups.
@@ -98,14 +101,20 @@ final class Insights {
                 if (skipPasargad && ("Pasargad".equals(t.bank) || "Wepod".equals(t.bank))) return;
             }
             if (!excluded.isEmpty() && BalanceData.isExcluded(excluded, BalanceData.storageKey(t.bank, t.account))) return;
-            // Project at the store boundary. No bank, account, SMS fingerprints or user metadata.
-            // Zero markers preserve history coverage. Estimated fees have no standalone
-            // balance evidence, so cannot corroborate a duplicate debit.
-            if (t.date >= start) recent.add(new Transaction("", null, t.date, t.countedAmount,
-                t.ownTransfer() ? null : t.balance, null, null));
-            else if (recent.isEmpty() || recent.get(0).date >= start) recent.add(0, new Transaction("", t.date, 0));
+            if (t.date >= start) {
+                // Estimated fees have no standalone withdrawal SMS.
+                boolean debit = t.countedAmount < 0 && !t.ownTransfer();
+                recent.add(new Transaction(debit ? token(ids, t.bank) : "",
+                    debit ? token(ids, t.account) : null, t.date, t.countedAmount,
+                    t.ownTransfer() ? null : t.balance, null, debit ? token(ids, t.content) : null));
+            } else if (recent.isEmpty() || recent.get(0).date >= start) recent.add(0, new Transaction("", t.date, 0));
         });
         return recent;
+    }
+
+    private static String token(HashMap<String, String> ids, String value) {
+        if (value == null || value.isEmpty()) return null;
+        return ids.computeIfAbsent(value, ignored -> Integer.toString(ids.size()));
     }
 
     static Insights[] summarize(LocalDate today, ZoneId zone, ArrayList<Transaction> recent) throws Exception {
