@@ -95,6 +95,48 @@ public class OwnTransferHistoryTest {
         assertTotals(0, FEE);
     }
 
+    @Test public void delayedReviewSurvivesPagingChangesBothReportsAndCanBeUndone() throws Exception {
+        long amount = 12_345_678L;
+        Transaction debit = new Transaction("Mellat", "111", midnight(), -amount, "sent");
+        Transaction credit = new Transaction("Saman", "222", midnight() + 8 * 3600_000L, amount, "received");
+        assertTrue(BalanceData.writeTransactions(context, Arrays.asList(credit, debit)));
+        String key = CalDate.of(day.getYear(), day.getMonthValue(), day.getDayOfMonth()).key();
+        HistoryReader.Request req = request(null, HistoryActivity.Filter.ALL)
+            .withRequestedDays(Collections.singleton(key), 1);
+        assertTotals(amount, amount);
+        try (HistoryReader.Result result = HistoryReader.summaryWithResiduals(context, req)) {
+            HistoryReader.DayRows first = result.requestedDayRows.get(key);
+            Transaction received = first.transactions.get(0);
+            Transaction sent = HistoryReader.readPage(context, result, key, first.lastCursor,
+                false, 1).transactions.get(0);
+            assertEquals(TransferReview.Status.POSSIBLE, received.transferReview.status());
+            assertEquals("received", sent.transferReview.other().sig);
+            TransferDecisions.set(context, received, sent, TransferReview.Status.CONFIRMED);
+        }
+        assertTotals(0, 0);
+        TransferDecisions.set(context, debit, credit, TransferReview.Status.REJECTED);
+        assertTotals(amount, amount);
+        TransferDecisions.set(context, debit, credit, null);
+        assertTotals(amount, amount);
+        try (HistoryReader.Result result = HistoryReader.summaryWithResiduals(context, req)) {
+            assertEquals(TransferReview.Status.POSSIBLE,
+                result.requestedDayRows.get(key).transactions.get(0).transferReview.status());
+        }
+    }
+
+    @Test public void rejectingAutomaticPairRestoresRawTotalsAndResetRestoresFee() throws Exception {
+        seed(midnight());
+        ArrayList<Transaction> rows = new ArrayList<>();
+        try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
+            OwnTransfers.read(context, 1, metadata, null, rows::add);
+        }
+        assertEquals(TransferReview.Status.AUTOMATIC, rows.get(0).transferReview.status());
+        TransferDecisions.set(context, rows.get(0), rows.get(1), TransferReview.Status.REJECTED);
+        assertTotals(PRINCIPAL, PRINCIPAL + FEE);
+        TransferDecisions.set(context, rows.get(0), rows.get(1), null);
+        assertTotals(0, FEE);
+    }
+
     @Test public void matchingPrecedesBankAndDateFilters() throws Exception {
         seed(midnight() - 10_000L);
         BalanceData.setDetectInternalTransfers(context, true);

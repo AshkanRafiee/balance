@@ -2,28 +2,44 @@ package com.ashkanrafiee.balance;
 
 import android.content.Context;
 import com.ashkanrafiee.balance.TransferReview.Status;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 
 /** Snapshot for one ledger pass. Only an exact debit/credit pair inherits a choice. */
 final class TransferDecisions {
     private final Map<String, String> decisions;
-    private final Set<String> reviewed = new HashSet<>();
+    private final Map<String, String> partners = new HashMap<>();
+    private final Map<String, Transaction> present = new HashMap<>();
 
     private TransferDecisions(Map<String, String> decisions) throws JSONException {
         this.decisions = decisions;
         for (String key : decisions.keySet()) {
             JSONArray pair = new JSONArray(key);
-            reviewed.add(pair.getJSONArray(0).toString());
-            reviewed.add(pair.getJSONArray(1).toString());
+            String debit = pair.getJSONArray(0).toString(), credit = pair.getJSONArray(1).toString();
+            partners.put(debit, credit);
+            partners.put(credit, debit);
         }
     }
 
     boolean hasDecision(Transaction t) {
-        return !reviewed.isEmpty() && t != null && reviewed.contains(identity(t).toString());
+        return !partners.isEmpty() && t != null && partners.containsKey(identity(t).toString());
+    }
+
+    // Resolve explicit choices against the whole ledger, independent of suggestion limits.
+    // A missing or duplicated identity must never adjust just one side of a transfer.
+    void observe(Transaction t) {
+        if (partners.isEmpty()) return;
+        String id = identity(t).toString();
+        if (partners.containsKey(id)) present.put(id, present.containsKey(id) ? null
+            : new Transaction(t.bank, t.account, t.date, t.amount, t.sig));
+    }
+
+    Transaction partner(Transaction t) {
+        String id = identity(t).toString(), other = partners.get(id);
+        if (present.get(id) == null || !id.equals(partners.get(other))) return null;
+        return present.get(other);
     }
 
     static TransferDecisions load(Context context) throws Exception {

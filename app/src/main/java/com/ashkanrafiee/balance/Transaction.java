@@ -16,6 +16,7 @@ final class Transaction {
     final long amount;
     /** Display projection only. Never used for reconciliation, identity or persisted bank data. */
     final long countedAmount;
+    final TransferReview transferReview;
     /** The account balance the same message reported after this movement settled, in rials, or null
      *  when the message stated none (or the entry predates balance capture). Two balance statements
      *  of one account bracket the movements between them, so a movement whose message never arrived
@@ -54,12 +55,17 @@ final class Transaction {
         this.date = date;
         this.amount = amount;
         this.countedAmount = amount;
+        this.transferReview = null;
         this.balance = balance;
         this.sig = sig;
         this.content = content;
     }
 
     Transaction(Transaction source, long countedAmount) {
+        this(source, countedAmount, null);
+    }
+
+    Transaction(Transaction source, long countedAmount, TransferReview review) {
         bank = source.bank;
         account = source.account;
         date = source.date;
@@ -68,6 +74,7 @@ final class Transaction {
         sig = source.sig;
         content = source.content;
         this.countedAmount = countedAmount;
+        this.transferReview = review;
     }
 
     boolean ownTransfer() { return countedAmount != amount; }

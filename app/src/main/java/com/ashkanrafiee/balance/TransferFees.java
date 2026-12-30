@@ -24,6 +24,15 @@ final class TransferFees {
     }
 
     static boolean accepts(long date, long principal, long fee, Route route, boolean mobile) {
+        return accepts(date, principal, fee, route, mobile, false);
+    }
+
+    static boolean exact(long date, long principal, long fee, Route route, boolean mobile) {
+        return fee > 0 && date >= START_1405 && accepts(date, principal, fee, route, mobile, true);
+    }
+
+    private static boolean accepts(long date, long principal, long fee, Route route, boolean mobile,
+            boolean exact) {
         if (principal <= 0 || (fee != 0 && fee < 1_000)) return false;
         if (date < START_1405) return fee <= 50_000 && fee <= principal / 50;
 
@@ -34,23 +43,23 @@ final class TransferFees {
         long polLimit = !raised ? 1_000_000_000L : mobile ? 2_000_000_000L : 3_000_000_000L;
         if ((route == Route.UNKNOWN || route == Route.CARD) && principal <= 150_000_000L
                 && fits(principal, fee, (revised ? 11_000 : 9_000)
-                    + (principal - 1) / 10_000_000 * (revised ? 3_500 : 3_200), 0))
+                    + (principal - 1) / 10_000_000 * (revised ? 3_500 : 3_200), 0, exact))
             return true;
         if ((route == Route.UNKNOWN || route == Route.PAYA) && principal <= payaLimit
                 && fits(principal, fee, Math.min(revised ? 120_000 : 75_000,
-                    Math.max(revised ? 4_000 : 3_000, principal / 10_000)), surcharge))
+                    Math.max(revised ? 4_000 : 3_000, principal / 10_000)), surcharge, exact))
             return true;
         if ((route == Route.UNKNOWN || route == Route.POL) && principal <= polLimit
                 && fits(principal, fee, Math.max(revised ? 8_000 : 5_000, principal / 5_000),
-                    revised ? surcharge : 0)) return true;
+                    revised ? surcharge : 0, exact)) return true;
         return (route == Route.UNKNOWN || route == Route.SATNA)
             && principal >= (raised ? 2_000_000_000L : 1_000_000_000L)
-            && fits(principal, fee, Math.min(revised ? 500_000 : 350_000, principal / 5_000), surcharge);
+                && fits(principal, fee, Math.min(revised ? 500_000 : 350_000, principal / 5_000), surcharge, exact);
     }
 
-    private static boolean fits(long principal, long fee, long base, long surcharge) {
+    private static boolean fits(long principal, long fee, long base, long surcharge, boolean exact) {
         // Allow discounts under the 2% guard. Only exact tariffs can exceed it or add branch fees.
         return fee == base || fee == base + surcharge
-            || (fee < base && fee <= principal / 50);
+            || (!exact && fee < base && fee <= principal / 50);
     }
 }

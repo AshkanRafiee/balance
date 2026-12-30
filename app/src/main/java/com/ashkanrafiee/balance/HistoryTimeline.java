@@ -167,9 +167,12 @@ final class HistoryTimeline implements AutoCloseable {
         void addTransaction(String dayKey, Transaction transaction, long sourceOrdinal)
                 throws Exception {
             if (transaction == null) throw new NullPointerException("transaction");
-            String payload = BalanceData.serializeTransactions(Collections.singletonList(transaction));
-            // Only this disposable encrypted snapshot carries the display adjustment.
-            if (transaction.ownTransfer()) payload = transaction.countedAmount + "\n" + payload;
+            TransferReview review = transaction.transferReview;
+            String payload = BalanceData.serializeTransactions(review == null
+                ? Collections.singletonList(transaction) : Arrays.asList(transaction, review.other()));
+            // Only this disposable encrypted snapshot carries the display adjustment and link.
+            if (review != null || transaction.ownTransfer()) payload = transaction.countedAmount
+                + (review == null ? "" : ":" + review.status().name()) + "\n" + payload;
             insert(dayKey, transaction.date, tie(TRANSACTION, sourceOrdinal), TRANSACTION, payload);
         }
 
@@ -367,15 +370,21 @@ final class HistoryTimeline implements AutoCloseable {
         String plain = shared.codec.decrypt(payload, identity(dayKey, date, tie, type));
         if (type == TRANSACTION) {
             int split = plain.indexOf('\n');
-            final Transaction[] found = {null};
+            final Transaction[] found = new Transaction[2];
             TransactionStore.readJson(new StringReader(plain.substring(split + 1)), transaction -> {
-                if (found[0] != null) throw new Exception("multiple timeline transactions");
-                found[0] = transaction;
+                if (found[1] != null) throw new Exception("multiple timeline transactions");
+                found[found[0] == null ? 0 : 1] = transaction;
             });
             Transaction transaction = found[0];
             if (transaction == null || transaction.date != date)
                 throw new Exception("invalid timeline transaction");
-            if (split >= 0) transaction = new Transaction(transaction, Long.parseLong(plain.substring(0, split)));
+            if (split >= 0) {
+                String[] header = plain.substring(0, split).split(":", 2);
+                if ((header.length == 2) != (found[1] != null)) throw new Exception("invalid transfer link");
+                TransferReview review = found[1] == null ? null
+                    : new TransferReview(found[1], TransferReview.Status.valueOf(header[1]));
+                transaction = new Transaction(transaction, Long.parseLong(header[0]), review);
+            } else if (found[1] != null) throw new Exception("unexpected transfer link");
             return new Entry(date, tie, transaction, null);
         }
         if (type == RESIDUAL) {

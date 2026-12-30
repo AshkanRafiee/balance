@@ -68,6 +68,34 @@ public class OwnTransfersTest {
         for (Transaction t : scan(rows)) assertFalse(t.ownTransfer());
     }
 
+    @Test public void delayedMatchesUsePrincipalAndExactTariffWithoutChangingTotals() throws Exception {
+        long amount = 500_000_000L;
+        long end = LIMITS + 72 * 3600_000L;
+        Transaction debit = row("Melli", "1", LIMITS, -amount - 50_000);
+        Transaction credit = row("Blu", "2", end, amount);
+        List<Transaction> rows = scan(debit, credit);
+        assertEquals(TransferReview.Status.POSSIBLE, rows.get(0).transferReview.status());
+        assertSame(debit, rows.get(1).transferReview.other());
+        for (Transaction t : rows) assertEquals(t.amount, t.countedAmount);
+        // An odd-looking gross amount must not earn rarity points for a round principal.
+        assertNull(scan(row("Melli", "1", LIMITS, -amount - 4_321), credit).get(0).transferReview);
+        assertNull(scan(debit, row("Blu", "2", end + 1, amount)).get(0).transferReview);
+        assertNull(scan(debit, credit, row("Other", "3", end, amount)).get(0).transferReview);
+        assertNull(scan(debit, row("Other", "3", LIMITS + 1, debit.amount), credit).get(2).transferReview);
+        assertNull(scan(row("Melli", null, LIMITS, debit.amount), credit).get(0).transferReview);
+        assertNull(scan(row("Blu", "2", LIMITS, amount), row("Melli", "1", end, debit.amount)).get(1).transferReview);
+    }
+
+    @Test public void slowCandidateCannotDisplaceExistingFastMatch() throws Exception {
+        Transaction sent = row("Melli", "1", LIMITS, -12345678);
+        Transaction later = row("Blu", "2", LIMITS + 12 * 3600_000L, 12345678);
+        assertEquals(TransferReview.Status.POSSIBLE, scan(sent, later).get(0).transferReview.status());
+        var rows = scan(sent, row("Other", "3", LIMITS + 30_000, 12345678), later);
+        assertEquals(TransferReview.Status.AUTOMATIC, rows.get(0).transferReview.status());
+        assertTrue(rows.get(1).ownTransfer());
+        assertNull(rows.get(2).transferReview);
+    }
+
     @Test public void reverseOrderAndSeparateFee() throws Exception {
         List<Transaction> rows = scan(row("Melli", "1", 1, 1_000_000),
             row("Melli", "2", 2, -9_000), row("Melli", "2", 120001, -1_000_000));
