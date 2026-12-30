@@ -2,7 +2,7 @@ plugins { id 'com.android.library' }
 
 // API 37 removed FingerprintManager from the SDK. Only Android 8–10 use this bridge.
 android {
-    namespace 'com.ashkanrafiee.balance.legacy'
+    namespace = 'com.ashkanrafiee.balance.legacy'
     compileSdk 36
     defaultConfig {
         minSdk 26

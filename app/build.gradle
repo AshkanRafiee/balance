@@ -52,7 +52,7 @@ abstract class GenerateReleaseNotes extends DefaultTask {
     }
 }
 
-android { namespace 'com.ashkanrafiee.balance'; compileSdk 37
+android { namespace = 'com.ashkanrafiee.balance'; compileSdk 37
     // Target 37 extends Android 17's three-hour OTP delay to standard bank SMS.
     // Keep 36 for this release; recheck delayed merchant matching before raising it.
     defaultConfig { applicationId 'com.ashkanrafiee.balance'; minSdk 26; targetSdk 36; versionCode 38000; versionName '1.28.0'
@@ -64,16 +64,16 @@ android { namespace 'com.ashkanrafiee.balance'; compileSdk 37
     def signingValues = new Properties()
     if (signingFile.exists()) signingFile.withInputStream { signingValues.load(it) }
     signingConfigs {
-        debug { enableV1Signing false }
+        debug { enableV1Signing = false }
         release {
-            enableV1Signing false
+            enableV1Signing = false
             if (signingValues['storeFile']) {
                 storeFile rootProject.file(signingValues['storeFile'])
                 if (signingValues['storeType']) storeType signingValues['storeType']
                 storePassword signingValues['storePassword']
                 keyAlias signingValues['keyAlias']
                 keyPassword signingValues['keyPassword']
-                enableV3Signing true
+                enableV3Signing = true
             }
         }
     }
@@ -81,11 +81,11 @@ android { namespace 'com.ashkanrafiee.balance'; compileSdk 37
         release {
             if (signingValues['storeFile']) signingConfig signingConfigs.release
             minifyEnabled true
-            shrinkResources false
+            shrinkResources = false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
             // Drop source.properties/META-INF version-control info so the tagged build is byte-for-byte
             // reproducible by F-Droid and third parties (AGP 8.3+ bundles VCS info by default).
-            vcsInfo { include false }
+            vcsInfo { include = false }
         }
     }
 }
