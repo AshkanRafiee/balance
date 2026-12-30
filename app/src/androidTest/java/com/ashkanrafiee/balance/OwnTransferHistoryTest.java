@@ -26,6 +26,7 @@ import java.util.Collections;
 public class OwnTransferHistoryTest {
     private static final long PRINCIPAL = 10_000_000L;
     private static final long FEE = 9_000L;
+    private static final ZoneId TEHRAN = ZoneId.of("Asia/Tehran");
     private static final String KEY = BalanceData.KEY_DETECT_INTERNAL_TRANSFERS;
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final SharedPreferences prefs = context.getSharedPreferences(
@@ -234,19 +235,61 @@ public class OwnTransferHistoryTest {
             HistoryActivity.Filter.ALL, label + " 9000", null, null, 0, 0), 1, 0, -FEE);
     }
 
+    private void assertReports(LocalDate today, long deposits, long withdrawals) throws Exception {
+        assertHistory(request(null, HistoryActivity.Filter.ALL), 2, deposits, -withdrawals);
+        try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
+            ArrayList<Transaction> rows = Insights.recent(today, TEHRAN,
+                visitor -> OwnTransfers.read(context, 1, metadata, null, visitor));
+            for (Insights period : Insights.summarize(today, TEHRAN, rows)) {
+                assertEquals(deposits == 0 ? 1 : 2, period.count);
+                assertEquals(BigInteger.valueOf(deposits), period.deposits);
+                assertEquals(BigInteger.valueOf(withdrawals), period.withdrawals);
+            }
+        }
+    }
+
+    private void assertCutover(LocalDate start, String channel, long principal, long fee,
+            boolean acceptedFromStart) throws Exception {
+        long boundary = start.atStartOfDay(TEHRAN).toInstant().toEpochMilli();
+        // Credit always follows midnight; only the debit crosses the tariff boundary.
+        Transaction credit = new Transaction("Saman", "222", boundary + 20_000, principal, null);
+        for (long sent : new long[]{boundary - 1, boundary}) {
+            Transaction debit = new Transaction("Mellat", "111", sent, -principal - fee, null);
+            assertTrue(BalanceData.writeTransactions(context, Arrays.asList(debit, credit)));
+            BalanceData.writeChannels(context, Collections.singletonMap(BalanceData.noteKey(debit), channel));
+            boolean matched = sent == boundary ? acceptedFromStart : !acceptedFromStart;
+            long countedPrincipal = matched ? 0 : principal;
+            assertReports(start.plusDays(1), countedPrincipal, countedPrincipal + fee);
+        }
+    }
+
+    @Test public void marchReplacesLegacyFeeAllowanceWithCardTariff() throws Exception {
+        assertCutover(LocalDate.of(2026, 3, 21), "کارت به کارت", PRINCIPAL, 11_000, false);
+    }
+
+    @Test public void augustRaisesCardTariff() throws Exception {
+        assertCutover(LocalDate.of(2026, 8, 15), "کارت به کارت", PRINCIPAL, 11_000, true);
+    }
+
+    @Test public void novemberRaisesPolLimit() throws Exception {
+        assertCutover(LocalDate.of(2026, 11, 9), "سامانه پل (پرداخت لحظه ای)",
+            2_000_000_000L, 400_000, true);
+    }
+
     @Test public void explicitRouteRestrictsBundledFeeInHistoryAndInsights() throws Exception {
-        long date = java.time.Instant.parse("2026-11-10T12:00:00Z").toEpochMilli();
+        LocalDate today = LocalDate.of(2026, 11, 11);
+        long date = today.minusDays(1).atStartOfDay(TEHRAN).toInstant().toEpochMilli();
         Transaction debit = new Transaction("Mellat", "111", date, -2_000_400_000L, null);
         Transaction credit = new Transaction("Saman", "222", date + 1, 2_000_000_000L, null);
         assertTrue(BalanceData.writeTransactions(context, Arrays.asList(debit, credit)));
         BalanceData.setDetectInternalTransfers(context, true);
         String key = BalanceData.noteKey(debit);
         BalanceData.writeChannels(context, Collections.singletonMap(key, "پایا"));
-        assertHistory(request(null, HistoryActivity.Filter.ALL), 2, credit.amount, debit.amount);
+        assertReports(today, credit.amount, -debit.amount);
         BalanceData.writeChannels(context, Collections.singletonMap(key, "سامانه پل (پرداخت لحظه ای)"));
-        assertHistory(request(null, HistoryActivity.Filter.ALL), 2, 0, -400_000);
+        assertReports(today, 0, 400_000);
         BalanceData.writeReasons(context, Collections.singletonMap(BalanceData.noteKey(credit), "خرید"));
-        assertHistory(request(null, HistoryActivity.Filter.ALL), 2, credit.amount, debit.amount);
+        assertReports(today, credit.amount, -debit.amount);
     }
 
     @Test public void purchaseAndPosEvidenceVetoMatching() throws Exception {
