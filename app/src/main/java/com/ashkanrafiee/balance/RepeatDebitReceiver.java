@@ -111,12 +111,24 @@ public final class RepeatDebitReceiver extends BroadcastReceiver {
         return prefs.edit().putString(KEY, encrypted).commit() && match;
     }
 
+    // Reset already removed the window durably. Serialize dismissal with pending deliveries
+    // without calling notification services under the data lock, including during recovery.
+    static void dismissAfterReset(Context context) {
+        clear(context, false);
+    }
+
     static void clear(Context context) {
+        clear(context, true);
+    }
+
+    private static void clear(Context context, boolean removeWindow) {
         Context app = context.getApplicationContext();
         WORKER.execute(() -> {
             try {
-                synchronized (BalanceData.class) {
-                    DataGeneration.dataPrefs(app).edit().remove(KEY).apply();
+                if (removeWindow) {
+                    synchronized (BalanceData.class) {
+                        DataGeneration.dataPrefs(app).edit().remove(KEY).apply();
+                    }
                 }
                 RepeatDebitNotification.cancel(app);
             } catch (RuntimeException unavailable) {

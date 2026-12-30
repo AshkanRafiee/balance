@@ -1288,11 +1288,7 @@ final class BalanceData {
             data.remove(KEY_BLU_DEFERRED_HISTORY);
             ScanFailure.at(Operation.RESET_COMMIT_DATA);
             if (!data.commit()) throw new IllegalStateException("data reset cleanup failed");
-            try {
-                RepeatDebitNotification.cancel(context);
-            } catch (RuntimeException unavailable) {
-                Log.w(TAG, "Could not dismiss repeat withdrawal alert");
-            }
+            RepeatDebitReceiver.dismissAfterReset(context);
             ScanFailure.at(Operation.RESET_TRANSACTION_PAGES);
             removeOldTransactionPagesForReset(context);
             ScanFailure.at(Operation.RESET_ROLLBACK_GENERATIONS);
