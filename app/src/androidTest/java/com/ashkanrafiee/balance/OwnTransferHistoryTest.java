@@ -124,14 +124,41 @@ public class OwnTransferHistoryTest {
         }
     }
 
-    @Test public void rejectingAutomaticPairRestoresRawTotalsAndResetRestoresFee() throws Exception {
-        seed(midnight());
+    private ArrayList<Transaction> projectedRows() throws Exception {
         ArrayList<Transaction> rows = new ArrayList<>();
         try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
             OwnTransfers.read(context, 1, metadata, null, rows::add);
         }
+        return rows;
+    }
+
+    @Test public void rejectingAutomaticPairRestoresRawTotalsAndResetRestoresFee() throws Exception {
+        seed(midnight());
+        ArrayList<Transaction> rows = projectedRows();
         assertEquals(TransferReview.Status.AUTOMATIC, rows.get(0).transferReview.status());
         TransferDecisions.set(context, rows.get(0), rows.get(1), TransferReview.Status.REJECTED);
+        assertTotals(PRINCIPAL, PRINCIPAL + FEE);
+        TransferDecisions.set(context, rows.get(0), rows.get(1), null);
+        assertTotals(0, FEE);
+    }
+
+    @Test public void missingConfirmedPartnerAllowsRejectingAndUndoingNewAutomaticPair() throws Exception {
+        Transaction sent = new Transaction("Mellat", "111", midnight(), -PRINCIPAL - FEE, "sent");
+        Transaction old = new Transaction("Blu", "333", midnight() + 3600_000L, PRINCIPAL, "old");
+        assertTrue(BalanceData.writeTransactions(context, Arrays.asList(sent, old)));
+        TransferDecisions.set(context, sent, old, TransferReview.Status.CONFIRMED);
+        seed(midnight());
+        ArrayList<Transaction> rows = projectedRows();
+        assertEquals(TransferReview.Status.AUTOMATIC, rows.get(0).transferReview.status());
+        TransferDecisions.set(context, rows.get(0), rows.get(1), TransferReview.Status.REJECTED);
+        rows = projectedRows();
+        assertEquals(2, rows.size());
+        for (int i = 0; i < 2; i++) {
+            Transaction row = rows.get(i);
+            assertEquals(TransferReview.Status.REJECTED, row.transferReview.status());
+            assertEquals(rows.get(1 - i).sig, row.transferReview.other().sig);
+            assertEquals(row.amount, row.countedAmount);
+        }
         assertTotals(PRINCIPAL, PRINCIPAL + FEE);
         TransferDecisions.set(context, rows.get(0), rows.get(1), null);
         assertTotals(0, FEE);
@@ -145,11 +172,7 @@ public class OwnTransferHistoryTest {
         Transaction late = new Transaction("Saman", "222", midnight() + 8 * 3600_000L, amount, "late");
         Transaction fast = new Transaction("Blu", "333", midnight() + 60_000, amount, "fast");
         assertTrue(BalanceData.writeTransactions(context, Arrays.asList(old, sent, late)));
-        ArrayList<Transaction> rows = new ArrayList<>();
-        try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
-            OwnTransfers.read(context, 1, metadata, null, rows::add);
-        }
-        assertTrue(rows.stream().allMatch(t -> t.transferReview == null));
+        assertTrue(projectedRows().stream().allMatch(t -> t.transferReview == null));
         TransferDecisions.set(context, sent, late, TransferReview.Status.CONFIRMED);
         assertTrue(BalanceData.writeTransactions(context, Arrays.asList(sent, fast)));
         assertHistory(request("Mellat", HistoryActivity.Filter.ALL), 1, 0, -1234);
