@@ -55,9 +55,8 @@ public final class RepeatDebitReceiver extends BroadcastReceiver {
         long event = MessageDate.eventTime(body, now, BankRules.calendar(bank));
         if (event < now - DebitReview.WINDOW || event > now + DebitReview.WINDOW) return null;
         Transaction t = BalanceData.parseMovement(bank, sender, body, event, false, 0);
-        if (t == null || t.amount >= 0 || t.account == null || t.account.isEmpty() || t.balance == null)
-            return null;
-        return new Transaction(t.bank, t.account, event, t.amount, t.balance, null, null);
+        if (t == null || t.amount >= 0) return null;
+        return new Transaction(t.bank, t.account, event, t.amount, t.balance, null, t.content);
     }
 
     static boolean record(Context context, Transaction debit, long now) throws Exception {
@@ -73,14 +72,8 @@ public final class RepeatDebitReceiver extends BroadcastReceiver {
         rows.removeIf(t -> t.date < now - DebitReview.WINDOW || t.date > now + DebitReview.WINDOW);
         boolean match = false;
         for (Transaction t : rows) {
-            if (!debit.bank.equals(t.bank) || !debit.account.equals(t.account) || debit.amount != t.amount
-                    || Math.abs(t.date - debit.date) > DebitReview.WINDOW) continue;
-            if (debit.balance.equals(t.balance)) return false; // Redelivery, even after a match.
-            // Bank timestamps can have minute precision. Two different balances can prove
-            // two withdrawals even within that minute, or when texts arrive out of order.
-            if ((t.date <= debit.date && debit.balance - t.balance == debit.amount)
-                    || (t.date >= debit.date && t.balance - debit.balance == debit.amount))
-                match = true;
+            if (RepeatDebitMatch.duplicate(t, debit)) return false; // Even after a match.
+            if (RepeatDebitMatch.matches(t, debit)) match = true;
         }
         if (rows.size() == MAX_ROWS) rows.remove(0);
         rows.add(debit);
