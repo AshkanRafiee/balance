@@ -57,7 +57,7 @@ Balance needs **SMS access** to read supported messages. It does not connect to 
 
 **Transfers between your accounts** are detected by default, even for accounts excluded from your total. History crosses out both the withdrawal and the deposit. History totals and Bank insights skip both amounts but count the estimated fee as spending. Account balances stay unchanged. Balance can miss transfers or pair unrelated transactions. To count both entries again, turn off **Detect transfers between my accounts** in **Display** and confirm.
 
-Bank insights runs on your device and shows amounts even when dashboard balances are hidden. Excluded accounts stay in History but don’t count toward insights. For Iran Zamin and Pasargad (including Wepod), excluding an account also skips that bank’s texts without an account number. Past patterns cannot guarantee what you can afford.
+Bank insights runs on your device and shows amounts even when dashboard balances are hidden. Day rankings skip unusually large withdrawals; totals include them. Excluded accounts stay in History but don’t count toward insights. For Iran Zamin and Pasargad (including Wepod), excluding an account also skips that bank’s texts without an account number. Past patterns cannot guarantee what you can afford.
 
 Android 17 can delay access to certain types of one-time code messages for three hours. Balance picks them up on the next refresh after they become available.
 

@@ -16,7 +16,8 @@
     <string name="insights_weeks">Weekly deposits and withdrawals</string>
     <string name="insights_range">%1$s to %2$s</string>
     <string name="insights_patterns">Withdrawals by weekday · %1$d weeks</string>
-    <string name="insights_peak">You withdrew the most on %1$s: %2$s of the total.</string>
+    <string name="insights_peak">Highest share: %1$s (%2$s).</string>
+    <string name="insights_outliers">Weekday shares and the highest daily amount skip unusually large withdrawals. Totals include them.</string>
     <string name="insights_three">The three largest withdrawals made up %1$s of the total.</string>
     <string name="insights_sparse">Too few withdrawals to compare patterns.</string>
     <string name="insights_scope">Comparisons use bank texts through yesterday. Only the repeat withdrawal check includes today. Cash and excluded accounts are skipped.</string>

@@ -448,13 +448,16 @@ public final class InsightsActivity extends Activity {
             WeeklyChart.add(this, total, data);
             LinearLayout patterns = section(weekly, R.string.insights_patterns, data.days / 7);
             if (data.withdrawalCount > 3 && data.withdrawals.signum() > 0) {
+                if (!data.patternTotal.equals(data.withdrawals)) note(patterns, R.string.insights_outliers);
                 Locale locale = getResources().getConfiguration().getLocales().get(0);
                 NumberFormat share = NumberFormat.getPercentInstance(locale);
                 share.setMaximumFractionDigits(1);
+                line(total, getString(R.string.insights_three,
+                    share.format(data.topThree.doubleValue() / data.withdrawals.doubleValue())));
                 if (data.peakDay >= 1 && data.peakDay <= 7) {
                     line(patterns, getString(R.string.insights_peak,
                         DayOfWeek.of(data.peakDay).getDisplayName(TextStyle.FULL, locale),
-                        share.format(data.peakAmount.doubleValue() / data.withdrawals.doubleValue())));
+                        share.format(data.peakAmount.doubleValue() / data.patternTotal.doubleValue())));
                 }
                 int firstDay = RegionHelper.isIran(this) ? 5 : java.time.temporal.WeekFields.of(locale).getFirstDayOfWeek().getValue() - 1;
                 for (int i = 0; i < 7; i++) {
@@ -462,11 +465,9 @@ public final class InsightsActivity extends Activity {
                     BigInteger value = data.weekdays[day];
                     String name = DayOfWeek.of(day + 1).getDisplayName(TextStyle.FULL, locale);
                     line(patterns, getString(R.string.insights_weekday, name, CurrencyHelper.amountExact(this, value),
-                        CurrencyHelper.label(this), share.format(value.doubleValue() / data.withdrawals.doubleValue())));
+                        CurrencyHelper.label(this), share.format(value.doubleValue() / data.patternTotal.doubleValue())));
                     bar(patterns, (float) (value.doubleValue() / data.peakAmount.doubleValue()), R.color.history_wit_fg);
                 }
-                line(patterns, getString(R.string.insights_three,
-                    share.format(data.topThree.doubleValue() / data.withdrawals.doubleValue())));
             } else line(patterns, getString(R.string.insights_sparse));
         }
         BehaviorCards.add(this, weekly, data);

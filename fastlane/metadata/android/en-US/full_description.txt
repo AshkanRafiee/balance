@@ -4,7 +4,7 @@ Supports Persian SMS from Iranian banks and selected financial services. Balance
 
 See your money clearly:
 - Transfer detection is on by default. History crosses out matching withdrawals and deposits. History totals and Bank insights skip both but count estimated fees as spending. Balances stay unchanged. Matches can be wrong or missed. To disable, turn off “Detect transfers between my accounts” in Display and confirm.
-- Bank insights is experimental and off by default. Enable it in Display to check for possible double charges, including today’s, spot recurring payments and compare months and weeks. Excluded accounts are skipped.
+- Enable experimental Bank insights in Display to check for possible double charges today, spot recurring payments and compare months and weeks. Day rankings skip unusually large withdrawals. Totals include them.
 - Latest balances by bank and account, a combined total, and accounts you can exclude
 - Track cash, adjust balances, add notes and tags or hide cash without losing entries
 - Configurable warnings for old balances, plus a home-screen widget

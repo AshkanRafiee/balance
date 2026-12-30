@@ -91,7 +91,22 @@ public class InsightsTest {
         Insights s = read(new Transaction("A", midnight(1), -1000), new Transaction("A", midnight(8), -20),
             new Transaction("A", midnight(15), -12), new Transaction("A", midnight(22), -5));
         assertEquals(BigInteger.valueOf(1000), s.out[3]);
-        assertEquals(s.withdrawals, s.weekdays[6]);
+        assertEquals(BigInteger.valueOf(37), s.weekdays[6]);
+    }
+
+    @Test public void extremePaymentChangesTotalsButNotDayRankings() throws Exception {
+        Insights s = read(new Transaction("A", midnight(1), Long.MIN_VALUE),
+            new Transaction("A", midnight(2), -10), new Transaction("A", midnight(2), -10),
+            new Transaction("A", midnight(3), -10), new Transaction("A", midnight(4), -10),
+            new Transaction("A", midnight(5), -10), new Transaction("A", midnight(6), -10),
+            new Transaction("A", midnight(7), -10));
+        assertEquals(6, s.peakDay);
+        assertEquals(TODAY.minusDays(2), s.busiestDay);
+        assertEquals(BigInteger.valueOf(20), s.busiestDayAmount);
+        assertEquals(BigInteger.valueOf(70), s.patternTotal);
+        assertEquals(BigInteger.ONE.shiftLeft(63).add(s.patternTotal), s.withdrawals);
+        assertEquals(7, s.activeDays);
+        assertEquals(8, s.withdrawalCount);
     }
     @Test public void periodsReadOneSnapshotAndKeepOlderCoverageEvidence() throws Exception {
         int[] reads = {0};
@@ -195,7 +210,7 @@ public class InsightsTest {
         assertEquals(BigInteger.valueOf(17), s.medianWithdrawal);
         assertEquals(33, s.smallCount);
         assertEquals(s.previousMedian.add(BigInteger.valueOf(528)), s.smallTotal);
-        assertEquals(s.smallTotal, s.busiestDayAmount);
+        assertEquals(BigInteger.valueOf(528), s.busiestDayAmount);
     }
 
     @Test public void localCalendarBoundariesAndManualCash() throws Exception {

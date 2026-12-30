@@ -16,7 +16,8 @@
     <string name="insights_weeks">واریز و برداشت هفتگی</string>
     <string name="insights_range">%1$s تا %2$s</string>
     <string name="insights_patterns">برداشت به تفکیک روز هفته در %1$d هفته‌ی گذشته</string>
-    <string name="insights_peak">بیشترین برداشت در روزهای %1$s بود: %2$s از کل مبلغ برداشت‌ها.</string>
+    <string name="insights_peak">بیشترین سهم: %1$s (%2$s).</string>
+    <string name="insights_outliers">برداشت‌های غیرعادی بزرگ در سهم روزهای هفته و بیشترین برداشت روزانه لحاظ نمی‌شوند، اما در مجموع‌ها حساب می‌شوند.</string>
     <string name="insights_three">سه برداشت بزرگ، %1$s از کل مبلغ برداشت‌ها را تشکیل دادند.</string>
     <string name="insights_sparse">تعداد برداشت‌ها برای مقایسه‌ی الگوها کافی نیست.</string>
     <string name="insights_scope">مقایسه‌ها بر اساس پیامک‌های بانکی تا دیروز است. فقط بررسی برداشت‌های تکراری شامل امروز هم می‌شود. پول نقد و حساب‌های خارج از مجموع در نظر گرفته نمی‌شوند.</string>

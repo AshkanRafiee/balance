@@ -18,7 +18,7 @@ final class Insights {
     final boolean priorCovered, currentCovered;
     final BigInteger[] in, out;
     final BigInteger[] weekdays = zeros(7);
-    final BigInteger deposits, withdrawals, topThree, peakAmount;
+    final BigInteger deposits, withdrawals, topThree, peakAmount, patternTotal;
     final int peakDay, count, withdrawalCount;
     final int activeDays, previousWithdrawalCount, smallCount;
     final BigInteger previousWithdrawals, previousDeposits, previousMedian;
@@ -128,7 +128,8 @@ final class Insights {
         out = zeros(days / 7);
         long first = today.minusDays(days * 2).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = today.atStartOfDay(zone).toInstant().toEpochMilli();
-        BigInteger[] daily = zeros(days);
+        ArrayList<Transaction> debits = new ArrayList<>();
+        boolean[] active = new boolean[days];
         Withdrawals current = new Withdrawals(), previous = new Withdrawals();
         RepeatedFlow.Scan recurring = new RepeatedFlow.Scan();
         class Scan implements TransactionStore.Visitor {
@@ -161,9 +162,8 @@ final class Insights {
                     return;
                 }
                 current.add(t.amount, amount);
-                daily[age - 1] = daily[age - 1].add(amount);
-                int day = date.getDayOfWeek().getValue() - 1;
-                weekdays[day] = weekdays[day].add(amount);
+                active[age - 1] = true;
+                debits.add(t);
             }
         }
         Scan scan = new Scan();
@@ -193,9 +193,32 @@ final class Insights {
         }
         smallCount = small;
         smallTotal = sum;
-        int active = 0;
-        for (BigInteger amount : daily) if (amount.signum() > 0) active++;
-        activeDays = active;
+        int activeCount = 0;
+        for (boolean day : active) if (day) activeCount++;
+        activeDays = activeCount;
+
+        // Exclude extreme debits only from day rankings. The median floor protects
+        // ordinary variation when many payments are identical (zero IQR).
+        BigInteger limit = largestWithdrawal;
+        if (current.size >= 4) {
+            BigInteger q3 = current.amount(current.size / 4);
+            BigInteger q1 = current.amount(current.size * 3 / 4);
+            BigInteger three = BigInteger.valueOf(3);
+            limit = q3.add(q3.subtract(q1).multiply(three)).max(medianWithdrawal.multiply(three));
+        }
+        BigInteger[] daily = zeros(days);
+        sum = BigInteger.ZERO;
+        for (Transaction t : debits) {
+            BigInteger amount = BigInteger.valueOf(t.amount).negate();
+            if (amount.compareTo(limit) > 0) continue;
+            LocalDate date = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate();
+            int index = (int) (today.toEpochDay() - date.toEpochDay()) - 1;
+            daily[index] = daily[index].add(amount);
+            int day = date.getDayOfWeek().getValue() - 1;
+            weekdays[day] = weekdays[day].add(amount);
+            sum = sum.add(amount);
+        }
+        patternTotal = sum;
         busiestDayAmount = Collections.max(Arrays.asList(daily));
         int busiest = uniqueIndex(daily, busiestDayAmount);
         busiestDay = busiest < 0 ? null : today.minusDays(busiest + 1);
