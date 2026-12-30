@@ -3,7 +3,8 @@ Balance turns supported SMS into balances, transaction history and payment remin
 Supports Persian SMS from Iranian banks and selected financial services. Balance separates accounts by recognized account number. Wepod and Pasargad messages for the same account appear together under Pasargad.
 
 See your money clearly:
-- Transfer detection is on by default. History crosses out matching withdrawals and deposits. History totals and Bank insights skip both but count estimated fees as spending. Balances stay unchanged. Matches can be wrong or missed. To disable, turn off “Detect transfers between my accounts” in Display and confirm.
+- Alerts are on by default. With SMS and notification access, Balance checks incoming texts even when closed for possible double charges within 10 minutes.
+- Own transfers are detected by default. Totals skip both entries but include estimated fees. Balances stay unchanged. Matches can be wrong or missed. Turn detection off in Display.
 - Enable experimental Bank insights in Display to check for possible double charges today, spot recurring payments and compare months and weeks. Day rankings skip unusually large withdrawals. Totals include them.
 - Latest balances by bank and account, a combined total, and accounts you can exclude
 - Track cash, adjust balances, add notes and tags or hide cash without losing entries
@@ -11,7 +12,7 @@ See your money clearly:
 - Explanations for individual account balances and history entries
 - Search and filter daily, monthly and yearly history. Recent matches open automatically.
 - Spot balance changes that recorded transactions don’t explain
-- Payment reasons such as transfers or subsidies, payment channels and matched merchants when available in bank messages; a one-time code alone never confirms a transaction
+- See payment reasons, channels and merchants when available. A one-time code alone never confirms a transaction.
 - Save private notes and reusable tags together; export your filtered view as CSV
 - Schedule payments and receipts, edit individual dues and see separate totals for what you owe and what’s owed to you
 - Reminder taps open and highlight the due payment with its name and amount visible; Android restrictions can delay delivery

@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 final class DebitReview {
-    private static final long WINDOW = 10 * 60_000L;
+    static final long WINDOW = 10 * 60_000L;
     record Example(LocalDate date, BigInteger amount, long gap, double score) {}
     final List<Example> examples;
 

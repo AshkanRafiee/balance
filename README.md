@@ -34,6 +34,7 @@ Balance has **no internet permission**. Your messages are processed on your phon
 | Benefit | What you can do |
 | --- | --- |
 | **Your money at a glance** | See balances across banks, choose which accounts count toward your total and Bank insights, and spot out-of-date figures. |
+| **Possible double charges** | With SMS and notification access, Balance checks incoming texts even when closed. It alerts you when two equal withdrawals from the same account within 10 minutes show a matching balance drop. Alerts are on by default. You can turn them off in Settings. |
 | **History you can make sense of** | Search and filter deposits and withdrawals, add private notes and tags, and see payment reasons such as transfers or subsidies when the bank provides them. |
 | **Bank insights (experimental)** | Enable under **Display** to check for possible double charges, including today’s, and spot recurring payments. Compare months and weeks, test a purchase against past weeks or plan for late deposits. |
 | **Clarity when something is missing** | Check the bank messages behind your figures when available. Spot balance changes the available transactions don't explain, without inventing missing payments. |
