@@ -3,11 +3,11 @@
     <string name="insights_repeats">کدام تراکنش‌ها ممکن است تکرار شوند؟</string>
     <string name="insights_credit">واریز %1$s</string>
     <string name="insights_debit">برداشت %1$s</string>
-    <string name="insights_repeats_note">این تاریخ‌ها را با موعد پرداخت‌هایتان مقایسه کنید. ممکن است مبلغ‌ها اتفاقی یکسان باشند یا تراکنش‌ها مربوط به حساب‌های مختلف باشند.</string>
+    <string name="insights_repeats_note">موعد پرداخت‌ها را بررسی کنید. تاریخ و مبلغ حتی در حساب‌های مختلف ممکن است اتفاقی یکی باشند.</string>
     <string name="insights_title">تحلیل بانکی</string>
     <string name="insights_retry">بارگذاری تحلیل انجام نشد. تلاش دوباره</string>
     <string name="insights_empty">در این تاریخ‌ها تراکنش بانکی ثبت نشده است.</string>
-    <string name="insights_partial">سابقه‌ی تراکنش‌ها کامل نیست. جمع مبلغ‌ها ممکن است کمتر از مقدار واقعی باشد.</string>
+    <string name="insights_partial">اطلاعات ابتدای دوره ناقص است. جمع مبالغ ممکن است کمتر از واقع باشد.</string>
     <string name="insights_more">در %1$s نسبت به %2$s، %3$s بیشتر برداشت کردید.</string>
     <string name="insights_less">در %1$s نسبت به %2$s، %3$s کمتر برداشت کردید.</string>
     <string name="insights_same">مجموع برداشت‌های %1$s و %2$s یکسان بود.</string>
@@ -24,7 +24,7 @@
     <string name="insights_more_info">نمایش جزئیات</string>
     <string name="insights_less_info">بستن جزئیات</string>
     <string name="insights_month">برداشت‌های این ماه</string>
-    <string name="insights_first_day">امروز اول ماه است. از فردا می‌توانید برداشت‌های این ماه را با ماه قبل مقایسه کنید.</string>
+    <string name="insights_first_day">مقایسه‌ی این ماه با ماه قبل از فردا شروع می‌شود.</string>
     <string name="insights_months">مقایسه‌ی دو ماه کامل گذشته</string>
     <string name="insights_short_month">ماه قبل کوتاه‌تر بود. برای مقایسه، برداشت‌های %1$s را حساب کردیم: %2$s.</string>
     <string name="insights_then">ماه قبل، %1$s: %2$s</string>

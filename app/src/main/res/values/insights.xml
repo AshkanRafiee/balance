@@ -3,11 +3,11 @@
     <string name="insights_repeats">What might repeat soon?</string>
     <string name="insights_credit">Deposit of %1$s</string>
     <string name="insights_debit">Withdrawal of %1$s</string>
-    <string name="insights_repeats_note">Check these dates against your bills. Matching amounts and dates can be a coincidence, even across accounts.</string>
+    <string name="insights_repeats_note">Check your bills. Dates and amounts can match by chance, even across accounts.</string>
     <string name="insights_title">Bank insights</string>
     <string name="insights_retry">Couldn’t load insights. Try again</string>
     <string name="insights_empty">No bank transactions recorded for these dates.</string>
-    <string name="insights_partial">Records start partway through these dates. Totals may be incomplete.</string>
+    <string name="insights_partial">Early records are missing. Totals may be incomplete.</string>
     <string name="insights_more">You withdrew %3$s more in %1$s than in %2$s.</string>
     <string name="insights_less">You withdrew %3$s less in %1$s than in %2$s.</string>
     <string name="insights_same">You withdrew the same amount in %1$s and %2$s.</string>
@@ -24,7 +24,7 @@
     <string name="insights_more_info">Show details</string>
     <string name="insights_less_info">Hide details</string>
     <string name="insights_month">Withdrawals this month</string>
-    <string name="insights_first_day">Today is the first day of the month. The first comparison will appear tomorrow.</string>
+    <string name="insights_first_day">This month’s comparison starts tomorrow.</string>
     <string name="insights_months">Last two full months</string>
     <string name="insights_short_month">Last month was shorter. For the same number of days this month (%1$s), you withdrew %2$s.</string>
     <string name="insights_then">Last month, %1$s: %2$s</string>

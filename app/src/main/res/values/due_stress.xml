@@ -1,10 +1,10 @@
 <resources>
     <string name="due_stress_title">Payments due in the next 30 days</string>
-    <string name="due_stress_summary">Only scheduled payments count here. Allow extra for everyday expenses.</string>
+    <string name="due_stress_summary">Only scheduled payments count. Budget separately for daily expenses.</string>
     <string name="due_stress_only">Amount to set aside: %1$s</string>
     <string name="due_stress_on_time">If money comes in on time: %1$s</string>
     <string name="due_stress_late">If money comes in 7 days late: %1$s</string>
     <string name="due_stress_none">If no money comes in: %1$s</string>
     <string name="due_stress_peak">%1$s · full amount needed by %2$s</string>
-    <string name="due_stress_scope">All unpaid commitments draw on the same funds. Money coming in can cover payments starting the next day. Overdue payments count today. Overdue money owed to you, account balances, everyday transactions and spending estimates are excluded.</string>
+    <string name="due_stress_scope">Unpaid commitments share one budget. Overdue bills count today. Money counts the day after it arrives. We exclude overdue income, balances, daily transactions and spending estimates.</string>
 </resources>

@@ -7,5 +7,5 @@
         <item quantity="one">Time between withdrawals: about %1$s minute</item>
         <item quantity="other">Time between withdrawals: about %1$s minutes</item>
     </plurals>
-    <string name="debit_review_note">Check both withdrawals on your bank statement. You may have meant to make both, or the money may have come from different accounts.</string>
+    <string name="debit_review_note">Check your statement. Both withdrawals may be intentional or from different accounts.</string>
 </resources>

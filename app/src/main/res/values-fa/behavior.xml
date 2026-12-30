@@ -2,7 +2,7 @@
     <string name="behavior_title">چند بار و هر بار چقدر برداشت کردید؟</string>
     <string name="behavior_days">از %2$s روز، در %1$s روز برداشت داشتید.</string>
     <string name="behavior_current">%3$s: %1$s برداشت، معمولاً هر بار %2$s</string>
-    <string name="behavior_typical">برداشت‌ها را از کم به زیاد مرتب می‌کنیم. مبلغ معمول، مبلغ وسط است و اگر دو مبلغ در وسط باشند، مبلغ کوچک‌تر را در نظر می‌گیریم.</string>
+    <string name="behavior_typical">مبلغ معمول، مبلغ میانی پس از مرتب‌سازی از کم به زیاد است. اگر دو مبلغ میانی باشد، کوچک‌تر را در نظر می‌گیریم.</string>
     <string name="behavior_peak">بیشترین مجموع برداشت در یک روز: %2$s در تاریخ %1$s</string>
     <string name="behavior_tied">بیشترین مجموع برداشت در یک روز %1$s بود. در چند روز به همین مبلغ رسیدید.</string>
     <string name="behavior_more">تعداد برداشت‌ها بیشتر شد، ولی مبلغ معمول هر برداشت ثابت ماند یا کمتر شد.</string>
