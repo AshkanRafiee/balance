@@ -11,7 +11,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 
 final class RepeatDebitNotification {
-    private static final String CHANNEL_ID = "repeat_debit";
+    static final String CHANNEL_ID = "repeat_debit";
     private static final int NOTIFICATION_ID = 1;
 
     private RepeatDebitNotification() {}

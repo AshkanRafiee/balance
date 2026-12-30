@@ -139,6 +139,7 @@
     <string name="repeat_alerts_label">هشدار برداشت تکراری</string>
     <string name="repeat_alerts_access">برای بررسی پیامک‌های جدید بانک روی همین گوشی، حتی وقتی برنامه بسته است، بالانس به اجازهٔ دریافت پیامک نیاز دارد. با دادن اجازهٔ نمایش اعلان‌ها، اگر در فاصلهٔ ۱۰ دقیقه دو برداشت با مبلغ یکسان گزارش شود، هشدار می‌گیرید. این گزینه را می‌توانید در بخش «نمایش» تغییر دهید.</string>
     <string name="repeat_alerts_off">خاموش کردن هشدار</string>
+    <string name="repeat_alerts_blocked">هشدار برداشت تکراری به مجوز پیامک و اعلان نیاز دارد. برای فعال‌سازی به بخش «نمایش» بروید.</string>
     <string name="onboarding_sms_denied">بعداً هم می‌توانید دسترسی به پیامک را فعال کنید. پول نقد و تعهدات بدون این مجوز هم کار می‌کنند.</string>
     <string name="onboarding_banks_title">موجودی‌های بانکی</string>
     <string name="onboarding_balance_example">نمونه · مجموع موجودی</string>

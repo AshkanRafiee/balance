@@ -44,7 +44,10 @@ final class RepeatAlertSettings {
     }
 
     static boolean needsAccess(Context context) {
-        return missingPermissions(context).length != 0
-            || !context.getSystemService(NotificationManager.class).areNotificationsEnabled();
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (missingPermissions(context).length != 0 || manager == null || !manager.areNotificationsEnabled())
+            return true;
+        var channel = manager.getNotificationChannel(RepeatDebitNotification.CHANNEL_ID);
+        return channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE;
     }
 }

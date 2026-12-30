@@ -218,6 +218,11 @@ public class MainActivity extends Activity {
         prefs.edit().putBoolean(REPEAT_ALERT_OFFERED, true).apply();
         String[] missing = RepeatAlertSettings.missingPermissions(this);
         if (missing.length == 0) return;
+        if (userInitiated) {
+            // Display already explains both permissions. Keep unsaved currency edits visible.
+            requestPermissions(missing, REPEAT_ALERT_REQUEST);
+            return;
+        }
         showDialog(new android.app.AlertDialog.Builder(this)
             .setTitle(R.string.repeat_alerts_label)
             .setMessage(R.string.repeat_alerts_access)
@@ -421,6 +426,8 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int r, String[] p, int[] g) {
         super.onRequestPermissionsResult(r, p, g);
+        if (r == REPEAT_ALERT_REQUEST && RepeatAlertSettings.needsAccess(this))
+            toast(R.string.repeat_alerts_blocked);
         if (r == SMS_REQUEST) {
             if (g.length > 0) rememberSmsDecision();
             boolean granted = g.length > 0
@@ -772,7 +779,17 @@ public class MainActivity extends Activity {
             });
             access.setOnClickListener(v -> {
                 if (!isResumedAndUnlocked()) return;
-                dismissDialogs();
+                if (RepeatAlertSettings.missingPermissions(this).length == 0) {
+                    Intent settings = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, RepeatDebitNotification.CHANNEL_ID);
+                    if (getSystemService(android.app.NotificationManager.class)
+                            .getNotificationChannel(RepeatDebitNotification.CHANNEL_ID) != null
+                            && settings.resolveActivity(getPackageManager()) != null) {
+                        startActivity(settings);
+                        return;
+                    }
+                }
                 openSmsSettings();
             });
             historySettings.addView(access);
