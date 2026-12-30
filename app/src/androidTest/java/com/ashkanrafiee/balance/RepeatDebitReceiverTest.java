@@ -2,7 +2,10 @@ package com.ashkanrafiee.balance;
 
 import static org.junit.Assert.*;
 
+import android.app.Notification;
+import android.app.NotificationManager;
 import android.content.Context;
+import android.os.SystemClock;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.junit.After;
 import org.junit.Before;
@@ -57,5 +60,30 @@ public class RepeatDebitReceiverTest {
         assertNull(RepeatDebitReceiver.parse("unknown", "انتقال:100-\nحساب:10004\nمانده:500", NOW));
         assertNull(RepeatDebitReceiver.parse("9830009417", "واریز:100+\nحساب:10004\nمانده:500", NOW));
         assertNull(RepeatDebitReceiver.parse("9830009417", "انتقال:100-\nمانده:500", NOW));
+    }
+
+    @Test public void alertUsesPrivateChannelAndRedactedLockScreen() {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        try {
+            assertTrue(RepeatDebitNotification.post(context));
+            long deadline = SystemClock.elapsedRealtime() + 5000;
+            do {
+                for (var posted : manager.getActiveNotifications()) {
+                    Notification n = posted.getNotification();
+                    if (!RepeatDebitNotification.CHANNEL_ID.equals(n.getChannelId())) continue;
+                    assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility);
+                    assertNotNull(n.contentIntent);
+                    assertNotNull(n.publicVersion);
+                    assertNull(n.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT));
+                    assertEquals(LocaleHelper.forSearch(context).getString(R.string.app_name),
+                        n.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE).toString());
+                    return;
+                }
+                SystemClock.sleep(50);
+            } while (SystemClock.elapsedRealtime() < deadline);
+            fail("Repeat withdrawal notification did not appear");
+        } finally {
+            RepeatDebitNotification.cancel(context);
+        }
     }
 }

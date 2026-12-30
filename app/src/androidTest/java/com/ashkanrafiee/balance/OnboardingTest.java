@@ -404,7 +404,8 @@ public class OnboardingTest {
                 while (v != null && !v.isClickable() && v.getParent() instanceof View parent) {
                     v = parent;
                 }
-                if (v != null && v.isEnabled() && v.performClick()) {
+                // CompoundButton toggles even when no OnClickListener consumes the click.
+                if (v != null && v.isEnabled() && (v.performClick() || v instanceof android.widget.CompoundButton)) {
                     done.set(true);
                     return;
                 }
