@@ -47,6 +47,24 @@ public class TransferDecisionsTest {
         assertFalse(cleared.hasDecision(debit));
     }
 
+    @Test public void onlyUniqueLiveConfirmationTakesPriorityOverRejection() throws Exception {
+        Transaction prior = new Transaction("Blu", "1", 900, -1000000, "prior");
+        TransferDecisions.set(context, debit, credit, REJECTED);
+        TransferDecisions.set(context, prior, credit, CONFIRMED);
+        for (int copies = 0; copies <= 2; copies++) {
+            TransferDecisions saved = TransferDecisions.load(context);
+            saved.observe(debit);
+            saved.observe(credit);
+            for (int i = 0; i < copies; i++) saved.observe(prior);
+            saved.resolvePartners();
+            Transaction selected = copies == 1 ? prior : debit;
+            assertEquals(selected.sig, saved.partner(credit).sig);
+            assertEquals(credit.sig, saved.partner(selected).sig);
+            assertNull(saved.partner(copies == 1 ? debit : prior));
+            assertEquals(REJECTED, saved.get(debit, credit));
+        }
+    }
+
     @Test public void encryptedChoiceFollowsGenerationAndReset() throws Exception {
         TransferDecisions.set(context, debit, credit, REJECTED);
         synchronized (BalanceData.class) {

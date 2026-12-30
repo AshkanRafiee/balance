@@ -43,6 +43,7 @@ final class OwnTransfers {
                 scan.observe(t);
                 rows.add(t);
             });
+            scan.decisions.resolvePartners();
             rows.sort(Comparator.comparingLong(t -> t.date));
             for (Transaction t : rows) {
                 if (cancel != null) cancel.throwIfCanceled();
@@ -55,6 +56,7 @@ final class OwnTransfers {
                     scan.observe(t);
                     stage.add(t);
                 });
+                scan.decisions.resolvePartners();
                 stage.chronological(scan::add, cancel);
             }
         }
@@ -111,7 +113,8 @@ final class OwnTransfers {
             if (j <= i || partner[j] != i) continue;
             Transaction a = group.get(i), b = group.get(j);
             if (metadata != null && feeScore(a.amount < 0 ? a : b, a.amount < 0 ? b : a) < 0) continue;
-            if (reserved(a, b) || reserved(b, a)) continue;
+            if (decisions != null && (confirmed(a) || confirmed(b)
+                    || decisions.get(a, b) == Status.REJECTED)) continue;
             group.set(i, project(a, b, Status.AUTOMATIC));
             group.set(j, project(b, a, Status.AUTOMATIC));
         }
@@ -119,11 +122,10 @@ final class OwnTransfers {
         group.clear();
     }
 
-    private boolean reserved(Transaction t, Transaction candidate) {
-        if (decisions == null || !decisions.hasDecision(t)) return false;
+    private boolean confirmed(Transaction t) {
+        if (!decisions.hasDecision(t)) return false;
         Transaction other = decisions.partner(t);
-        return other != null && (decisions.get(t, other) == Status.CONFIRMED
-            || decisions.get(t, candidate) == Status.REJECTED);
+        return other != null && decisions.get(t, other) == Status.CONFIRMED;
     }
 
     private static Transaction project(Transaction row, Transaction other, Status status) {

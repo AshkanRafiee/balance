@@ -3,6 +3,7 @@ package com.ashkanrafiee.balance;
 import android.content.Context;
 import android.util.JsonWriter;
 import com.ashkanrafiee.balance.TransferReview.Status;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 import org.json.JSONArray;
@@ -10,7 +11,10 @@ import org.json.JSONException;
 
 /** Snapshot for one ledger pass. Only an exact debit/credit pair inherits a choice. */
 final class TransferDecisions {
+    private record Link(String debit, String credit) {}
+
     private final Map<String, String> decisions;
+    private final ArrayDeque<Link> links = new ArrayDeque<>();
     private final Map<String, String> partners = new HashMap<>();
     private final Map<String, Transaction> present = new HashMap<>();
 
@@ -19,14 +23,11 @@ final class TransferDecisions {
         for (Map.Entry<String, String> entry : decisions.entrySet()) {
             JSONArray pair = new JSONArray(entry.getKey());
             String debit = pair.getJSONArray(0).toString(), credit = pair.getJSONArray(1).toString();
-            // A rejection rules out one pair. A later confirmation may share either endpoint.
-            if (Status.CONFIRMED.name().equals(entry.getValue())) {
-                partners.put(debit, credit);
-                partners.put(credit, debit);
-            } else {
-                partners.putIfAbsent(debit, credit);
-                partners.putIfAbsent(credit, debit);
-            }
+            partners.put(debit, null);
+            partners.put(credit, null);
+            Link link = new Link(debit, credit);
+            if (Status.CONFIRMED.name().equals(entry.getValue())) links.addFirst(link);
+            else links.addLast(link);
         }
     }
 
@@ -43,10 +44,19 @@ final class TransferDecisions {
             : new Transaction(t.bank, t.account, t.date, t.amount, t.sig));
     }
 
+    // Assign both review rows together after observation. Only live confirmations take priority.
+    void resolvePartners() {
+        for (Link link : links) {
+            if (present.get(link.debit) == null || present.get(link.credit) == null
+                    || partners.get(link.debit) != null || partners.get(link.credit) != null) continue;
+            partners.put(link.debit, link.credit);
+            partners.put(link.credit, link.debit);
+        }
+        links.clear();
+    }
+
     Transaction partner(Transaction t) {
-        String id = identity(t).toString(), other = partners.get(id);
-        if (present.get(id) == null || !id.equals(partners.get(other))) return null;
-        return present.get(other);
+        return present.get(partners.get(identity(t).toString()));
     }
 
     void writeBackup(JsonWriter json) throws Exception {
