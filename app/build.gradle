@@ -55,7 +55,7 @@ abstract class GenerateReleaseNotes extends DefaultTask {
 android { namespace = 'com.ashkanrafiee.balance'; compileSdk 37
     // Target 37 extends Android 17's three-hour OTP delay to standard bank SMS.
     // Keep 36 for this release; recheck delayed merchant matching before raising it.
-    defaultConfig { applicationId 'com.ashkanrafiee.balance'; minSdk 26; targetSdk 36; versionCode 38000; versionName '1.28.0'
+    defaultConfig { applicationId 'com.ashkanrafiee.balance'; minSdk 26; targetSdk 36; versionCode 39000; versionName '1.29.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

@@ -1,0 +1,3 @@
+- Get alerts for possible repeat withdrawals within 10 minutes, even when Balance is closed. Checks run on your phone and need incoming SMS and notification access. Turn alerts off in Display.
+- Review transfers between your accounts in History, including deposits up to 72 hours later. Encrypted backups keep your choices.
+- Bank insights shows possible repeat withdrawals today. Unusually large withdrawals no longer skew day rankings. Totals still include them.
