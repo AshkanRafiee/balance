@@ -136,6 +136,9 @@
     <string name="onboarding_sms_title">SMS access for bank balances</string>
     <string name="onboarding_sms_body">Balance uses SMS access to find bank balances and transactions. It processes messages from supported banks on this phone, without uploading them or needing an internet connection.</string>
     <string name="onboarding_sms_granted">SMS access is already enabled.</string>
+    <string name="repeat_alerts_label">Repeat withdrawal alerts</string>
+    <string name="repeat_alerts_access">Balance needs access to incoming SMS to check new bank messages on this phone, even when the app is closed. Allow notifications to get an alert if two withdrawals for the same amount are reported within 10 minutes. You can change this in Display.</string>
+    <string name="repeat_alerts_off">Turn off alerts</string>
     <string name="onboarding_sms_denied">You can enable SMS access later. Cash and commitments still work.</string>
     <string name="onboarding_banks_title">Bank balances</string>
     <string name="onboarding_balance_example">Example · Total balance</string>

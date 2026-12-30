@@ -88,6 +88,19 @@ public class OnboardingTest {
         assertTrue(waitUntil(() -> finished(OnboardingActivity.class), 5_000));
     }
 
+    @Test public void firstRunCanDisableRepeatAlertsBeforeGrantingAccess() throws Exception {
+        launchFirstRunGuide();
+        clickText(ctx.getString(R.string.onboarding_next));
+        assertOnScreenLiteral(OnboardingActivity.class, R.string.repeat_alerts_access);
+        assertTrue(RepeatAlertSettings.enabled(ctx));
+        clickText(ctx.getString(R.string.repeat_alerts_label));
+        assertFalse(RepeatAlertSettings.enabled(ctx));
+        clickText(ctx.getString(R.string.onboarding_back));
+        clickText(ctx.getString(R.string.onboarding_next));
+        clickText(ctx.getString(R.string.repeat_alerts_label));
+        assertTrue(RepeatAlertSettings.enabled(ctx));
+    }
+
     @Test public void swipeLeft_advancesThroughPages() throws Exception {
         launch(OnboardingActivity.class);
         assertOnScreen(OnboardingActivity.class, ctx.getString(R.string.onboarding_welcome_title));

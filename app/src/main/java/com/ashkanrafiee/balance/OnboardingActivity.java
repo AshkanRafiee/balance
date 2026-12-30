@@ -333,6 +333,8 @@ public final class OnboardingActivity extends Activity {
             R.string.onboarding_sms_body, true);
         if (hasSmsAccess()) addCenteredParagraph(R.string.onboarding_sms_granted, fg);
         else if (smsHandled) addCenteredParagraph(R.string.onboarding_sms_denied, fg);
+        content.addView(RepeatAlertSettings.toggle(this));
+        addCenteredParagraph(R.string.repeat_alerts_access, muted);
     }
 
     private void addCenteredIntro(int icon, int title, int body, boolean tinted) {

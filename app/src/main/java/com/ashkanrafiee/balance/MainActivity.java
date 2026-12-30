@@ -68,6 +68,8 @@ public class MainActivity extends Activity {
     }
     private static final int SMS_REQUEST = 10;
     private static final int ONBOARDING_REQUEST = 12;
+    private static final int REPEAT_ALERT_REQUEST = 13;
+    private static final String REPEAT_ALERT_OFFERED = "repeat_alert_offered";
     private static final String STATE_ONBOARDING_PENDING = "onboarding_pending";
     private static final String STATE_SMS_REQUESTED = "sms_requested";
     private static final String KEY_SMS_PERMISSION_HANDLED = "sms_permission_handled";
@@ -149,7 +151,7 @@ public class MainActivity extends Activity {
             pendingLockAction = null;
             updateSecureFlag();
             if (action != null) action.run();
-            showUpgradeNotes();
+            showStartupDialog();
             view.ensureCommitmentSummary();
             warmHistoryWhenIdle();
         });
@@ -185,8 +187,12 @@ public class MainActivity extends Activity {
         return updated && onboarded ? AboutActivity.UNKNOWN_PREVIOUS : 0;
     }
 
-    private void showUpgradeNotes() {
-        if (upgradeFrom == 0 || !hasWindowFocus() || activeDialog != null || !isResumedAndUnlocked()) return;
+    private void showStartupDialog() {
+        if (!hasWindowFocus() || activeDialog != null || !isResumedAndUnlocked()) return;
+        if (upgradeFrom == 0) {
+            offerRepeatAlerts(false);
+            return;
+        }
         int version = ScanDiagnostics.appVersionCode(this);
         var prefs = getPreferences(MODE_PRIVATE);
         if (version <= 0 || prefs.getInt(LAST_OPENED_VERSION, 0) >= version) return;
@@ -201,6 +207,28 @@ public class MainActivity extends Activity {
         showDialog(dialog);
         upgradeFrom = 0;
         prefs.edit().putInt(LAST_OPENED_VERSION, version).apply();
+    }
+
+    private void offerRepeatAlerts(boolean userInitiated) {
+        var prefs = getPreferences(MODE_PRIVATE);
+        if (!RepeatAlertSettings.enabled(this) || !isResumedAndUnlocked()) return;
+        if (!userInitiated && (prefs.getBoolean(REPEAT_ALERT_OFFERED, false)
+                || checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)) return;
+        // Remember even pre-granted access: revoking it later must not trigger another prompt.
+        prefs.edit().putBoolean(REPEAT_ALERT_OFFERED, true).apply();
+        String[] missing = RepeatAlertSettings.missingPermissions(this);
+        if (missing.length == 0) return;
+        showDialog(new android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.repeat_alerts_label)
+            .setMessage(R.string.repeat_alerts_access)
+            .setPositiveButton(R.string.lock_continue, (d, w) -> {
+                if (activeDialog == d && isResumedAndUnlocked() && RepeatAlertSettings.enabled(this))
+                    requestPermissions(missing, REPEAT_ALERT_REQUEST);
+            })
+            .setNegativeButton(R.string.repeat_alerts_off, (d, w) -> {
+                if (activeDialog == d && isResumedAndUnlocked()) RepeatAlertSettings.setEnabled(this, false);
+            })
+            .create());
     }
 
     /** On a fresh install, let the guide handle SMS permission before the dashboard refreshes. */
@@ -330,7 +358,7 @@ public class MainActivity extends Activity {
             pendingLockAction = null;
             lockOverlay.showLock();
         }
-        showUpgradeNotes();
+        showStartupDialog();
     }
 
     private String commitmentMagnitude(BigInteger amount) {
@@ -362,7 +390,7 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && view != null) view.invalidate();
-        if (hasFocus) showUpgradeNotes();
+        if (hasFocus) showStartupDialog();
     }
 
     private void requestSms() {
@@ -728,6 +756,27 @@ public class MainActivity extends Activity {
         detectTransfers.setChecked(BalanceData.getDetectInternalTransfers(this));
         detectTransfers.setOnClickListener(v -> confirmTransferDetection(detectTransfers));
         historySettings.addView(detectTransfers, ExpressiveUi.widthMatch(this, 0, 0));
+
+        CheckBox repeatAlerts = RepeatAlertSettings.toggle(this);
+        historySettings.addView(repeatAlerts, ExpressiveUi.widthMatch(this, 0, 0));
+        if (RepeatAlertSettings.needsAccess(this)) {
+            TextView explanation = new TextView(this);
+            explanation.setText(R.string.repeat_alerts_access);
+            historySettings.addView(explanation);
+            android.widget.Button access = new android.widget.Button(this);
+            access.setText(R.string.permission_open_settings);
+            access.setEnabled(repeatAlerts.isChecked());
+            repeatAlerts.setOnClickListener(v -> {
+                access.setEnabled(repeatAlerts.isChecked());
+                if (repeatAlerts.isChecked()) offerRepeatAlerts(true);
+            });
+            access.setOnClickListener(v -> {
+                if (!isResumedAndUnlocked()) return;
+                dismissDialogs();
+                openSmsSettings();
+            });
+            historySettings.addView(access);
+        }
 
         ScrollView displayScroll = new ScrollView(this);
         displayScroll.setFillViewport(true);
