@@ -693,6 +693,46 @@ final class MetadataStore {
         });
     }
 
+    // Keep pair decisions out of the single-transaction annotation namespace. The same metadata
+    // revision guards cached summaries, including reads still in flight when a decision changes.
+    private static final String TRANSFER_PREFIX = "transfer-v1:";
+
+    private static String transferIndex(Session s, String pair) {
+        return TRANSFER_PREFIX + s.lookup(ALL, TRANSFER_PREFIX + pair);
+    }
+
+    static Map<String, String> transferDecisions(Context context) throws Exception {
+        return access(context, ALL, false, false, s -> {
+            Map<String, String> decisions = new LinkedHashMap<>();
+            try (Cursor cursor = s.db.query(META, new String[]{"key", "value"}, "key GLOB ?",
+                    new String[]{TRANSFER_PREFIX + "*"}, null, null, null)) {
+                while (cursor.moveToNext()) {
+                    String index = cursor.getString(0);
+                    JSONObject row = new JSONObject(s.rows.decrypt(cursor.getString(1), index));
+                    String pair = row.getString("pair");
+                    if (!index.equals(transferIndex(s, pair)))
+                        throw new IllegalStateException("transfer decision identity mismatch");
+                    decisions.put(pair, row.getString("status"));
+                }
+            }
+            return decisions;
+        });
+    }
+
+    static void setTransferDecision(Context context, String pair, String status) throws Exception {
+        access(context, ALL, true, false, s -> {
+            String index = transferIndex(s, pair);
+            if (status == null) {
+                s.db.delete(META, "key=?", new String[]{index});
+            } else {
+                JSONObject row = new JSONObject().put("pair", pair).put("status", status);
+                putMeta(s.db, index, s.rows.encrypt(row.toString(), index));
+            }
+            s.touch();
+            return null;
+        });
+    }
+
     // Kept with the metadata transaction, so copying and retiring a route cannot be separated by
     // process death. Only repaired accounts' existing annotation keys enter this encrypted ledger.
     private static final String DOTTED_STATE_PREFIX = "dotted_account_v1:";
@@ -927,6 +967,7 @@ final class MetadataStore {
                             db.delete(TABLE, null, null);
                             db.delete(META, null, null);
                         } else {
+                            db.delete(META, "key GLOB ?", new String[]{TRANSFER_PREFIX + "*"});
                             db.delete(TABLE, "kind IN (?,?,?)",
                                 new String[]{Integer.toString(REASONS), Integer.toString(CHANNELS),
                                     Integer.toString(MERCHANTS)});
