@@ -12,40 +12,65 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /** Only live deliveries enter this window. Scans, restores and imports never send alerts. */
 public final class RepeatDebitReceiver extends BroadcastReceiver {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
-    private static final String KEY = "repeat_debit_window";
+    private static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor();
+    static final String KEY = "repeat_debit_window";
     private static final int MAX_ROWS = 64;
 
     @Override public void onReceive(Context context, Intent intent) {
         if (!Telephony.Sms.Intents.SMS_RECEIVED_ACTION.equals(intent.getAction())) return;
         Context app = context.getApplicationContext();
         long now = System.currentTimeMillis();
-        PendingResult pending = goAsync();
-        WORKER.execute(() -> {
-            try {
-                if (!RepeatAlertSettings.enabled(app) || RepeatAlertSettings.needsAccess(app)) return;
-                SmsMessage[] parts = Telephony.Sms.Intents.getMessagesFromIntent(intent);
-                if (parts == null || parts.length == 0 || parts[0] == null) return;
-                String sender = parts[0].getOriginatingAddress();
-                if (sender == null || BankRules.resolve(sender) == null) return;
-                StringBuilder body = new StringBuilder();
-                for (SmsMessage part : parts) {
-                    if (part == null || !sender.equals(part.getOriginatingAddress())
-                            || part.getMessageBody() == null) return;
-                    body.append(part.getMessageBody());
-                }
-                Transaction debit = parse(sender, body.toString(), now);
-                if (debit != null && record(app, debit, now) && RepeatAlertSettings.enabled(app))
-                    RepeatDebitNotification.post(app);
-            } catch (Exception unavailable) {
-                Log.w("RepeatDebitReceiver", "Could not check incoming withdrawal");
-            } finally {
-                pending.finish();
+        dispatch(8_000, goAsync()::finish, finished -> {
+            if (!RepeatAlertSettings.enabled(app) || RepeatAlertSettings.needsAccess(app)) return;
+            SmsMessage[] parts = Telephony.Sms.Intents.getMessagesFromIntent(intent);
+            if (parts == null || parts.length == 0 || parts[0] == null) return;
+            String sender = parts[0].getOriginatingAddress();
+            if (sender == null || BankRules.resolve(sender) == null) return;
+            StringBuilder body = new StringBuilder();
+            for (SmsMessage part : parts) {
+                if (part == null || !sender.equals(part.getOriginatingAddress())
+                        || part.getMessageBody() == null) return;
+                body.append(part.getMessageBody());
             }
+            Transaction debit = parse(sender, body.toString(), now);
+            if (debit != null && record(app, debit, now, finished)
+                    && RepeatAlertSettings.enabled(app) && !finished.getAsBoolean())
+                RepeatDebitNotification.post(app);
         });
+    }
+
+    interface Check { void run(BooleanSupplier finished) throws Exception; }
+
+    // A restore can block the serial worker past Android's broadcast deadline.
+    static void dispatch(long timeoutMs, Runnable finish, Check check) {
+        AtomicBoolean finished = new AtomicBoolean();
+        Runnable once = () -> {
+            if (finished.compareAndSet(false, true)) finish.run();
+        };
+        try {
+            var timeout = TIMER.schedule(once, timeoutMs, TimeUnit.MILLISECONDS);
+            WORKER.execute(() -> {
+                try {
+                    if (!finished.get()) check.run(finished::get);
+                } catch (Exception unavailable) {
+                    Log.w("RepeatDebitReceiver", "Could not check incoming withdrawal");
+                } finally {
+                    once.run();
+                    timeout.cancel(false);
+                }
+            });
+        } catch (RuntimeException unavailable) {
+            once.run();
+            Log.w("RepeatDebitReceiver", "Could not schedule withdrawal check");
+        }
     }
 
     static Transaction parse(String sender, String body, long now) {
@@ -60,7 +85,12 @@ public final class RepeatDebitReceiver extends BroadcastReceiver {
     }
 
     static boolean record(Context context, Transaction debit, long now) throws Exception {
+        return record(context, debit, now, () -> false);
+    }
+
+    static boolean record(Context context, Transaction debit, long now, BooleanSupplier finished) throws Exception {
         synchronized (BalanceData.class) {
+            if (finished.getAsBoolean()) return false;
             return record(DataGeneration.dataPrefs(context), debit, now);
         }
     }

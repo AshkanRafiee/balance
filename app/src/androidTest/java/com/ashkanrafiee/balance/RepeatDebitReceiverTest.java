@@ -11,16 +11,47 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
 public class RepeatDebitReceiverTest {
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private static final long NOW = 1_800_000_000_000L;
 
     @Before @After public void reset() {
-        DataGeneration.dataPrefs(context).edit().remove("repeat_debit_window").commit();
+        DataGeneration.dataPrefs(context).edit().remove(RepeatDebitReceiver.KEY).commit();
     }
 
     private Transaction parse(String balance, long time) {
         return RepeatDebitReceiver.parse("9830009417", "بانک ملی\nانتقال:1,250,000-\nحساب:10004\nمانده:" + balance, time);
+    }
+
+    @Test public void restoreLockCannotDelayBroadcastOrCauseLateWrite() throws Exception {
+        Transaction debit = parse("8,750,000", NOW);
+        assertNotNull(debit);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch released = new CountDownLatch(1);
+        AtomicInteger finishes = new AtomicInteger();
+        synchronized (BalanceData.class) {
+            RepeatDebitReceiver.dispatch(1_000, () -> {
+                finishes.incrementAndGet();
+                released.countDown();
+            }, finished -> {
+                started.countDown();
+                RepeatDebitReceiver.record(context, debit, NOW, finished);
+            });
+            assertTrue(started.await(3, TimeUnit.SECONDS));
+            assertTrue(released.await(3, TimeUnit.SECONDS));
+        }
+        // A failed check queued behind the blocked one must also finish promptly.
+        CountDownLatch failed = new CountDownLatch(1);
+        RepeatDebitReceiver.dispatch(8_000, failed::countDown, finished -> {
+            throw new IllegalStateException();
+        });
+        assertTrue(failed.await(3, TimeUnit.SECONDS));
+        assertEquals(1, finishes.get());
+        assertFalse(DataGeneration.dataPrefs(context).contains(RepeatDebitReceiver.KEY));
     }
 
     @Test public void explicitDebitsSurviveSeparateDeliveriesAndRedelivery() throws Exception {
@@ -33,7 +64,7 @@ public class RepeatDebitReceiverTest {
         assertTrue(RepeatDebitReceiver.record(context, second, NOW));
         assertFalse(RepeatDebitReceiver.record(context, second, NOW));
         assertFalse(RepeatDebitReceiver.record(context, first, NOW));
-        String saved = DataGeneration.dataPrefs(context).getString("repeat_debit_window", "");
+        String saved = DataGeneration.dataPrefs(context).getString(RepeatDebitReceiver.KEY, "");
         assertEquals(2, BalanceData.deserializeTransactions(BalanceData.decryptStorePayload(saved)).size());
     }
 
