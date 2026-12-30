@@ -137,6 +137,24 @@ public class OwnTransferHistoryTest {
         assertTotals(0, FEE);
     }
 
+    @Test public void repeatedPrincipalSuppressesSlowSuggestionAndMissingPartnerDoesNotBlockFastPair()
+            throws Exception {
+        long amount = 12_345_678L;
+        Transaction old = new Transaction("Saman", "222", midnight() - 10 * 86400_000L, amount, "old");
+        Transaction sent = new Transaction("Mellat", "111", midnight(), -amount - 1234, "sent");
+        Transaction late = new Transaction("Saman", "222", midnight() + 8 * 3600_000L, amount, "late");
+        Transaction fast = new Transaction("Blu", "333", midnight() + 60_000, amount, "fast");
+        assertTrue(BalanceData.writeTransactions(context, Arrays.asList(old, sent, late)));
+        ArrayList<Transaction> rows = new ArrayList<>();
+        try (MetadataStore.LookupSession metadata = MetadataStore.LookupSession.open(context)) {
+            OwnTransfers.read(context, 1, metadata, null, rows::add);
+        }
+        assertTrue(rows.stream().allMatch(t -> t.transferReview == null));
+        TransferDecisions.set(context, sent, late, TransferReview.Status.CONFIRMED);
+        assertTrue(BalanceData.writeTransactions(context, Arrays.asList(sent, fast)));
+        assertHistory(request("Mellat", HistoryActivity.Filter.ALL), 1, 0, -1234);
+    }
+
     @Test public void matchingPrecedesBankAndDateFilters() throws Exception {
         seed(midnight() - 10_000L);
         BalanceData.setDetectInternalTransfers(context, true);
